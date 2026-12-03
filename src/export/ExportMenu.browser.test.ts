@@ -164,7 +164,8 @@ describe("Print with speaker notes (decision 114)", () => {
   });
 });
 
-const footer = () => page.getByRole("menuitemcheckbox", { name: "Title in footer" });
+// A checked item's name ends in the "✓" its CSS draws, so the name is matched at its start.
+const footer = () => page.getByRole("menuitemcheckbox", { name: /^Title in footer/ });
 
 /** Picks Download HTML and returns the footer option the exporter received. */
 async function download() {
