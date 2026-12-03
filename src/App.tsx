@@ -134,6 +134,9 @@ const FOLLOW_STATUS: Record<RemoteStatus, () => string> = {
   closed: m.follow_closed,
 };
 
+/** The map has reported no frame: before its first report, and off the map. */
+const NO_FRAME = { frame: null, title: null };
+
 /** Narrow screens move the palette trigger and theme into the overflow menu. */
 const PHONE = "(max-width: 640px)";
 
@@ -358,6 +361,17 @@ export function App() {
     setMapFrame(null);
     setLinkFrame(null);
   }
+  // The same report, kept at once: the room's state for a move that changes the frame and the
+  // slide is built in the map's own task, before the render that brings `mapFrame` (host.ts).
+  const mapNowRef = useRef<{ frame: string | null; title: string | null }>(NO_FRAME);
+  const onMapFrame = useCallback((report: { frame: string; head: boolean }) => {
+    mapNowRef.current = { frame: roomFrame(report), title: null };
+    setMapFrame(report);
+  }, []);
+  const mapNow = useCallback(() => mapNowRef.current, []);
+  useEffect(() => {
+    if (view !== "map") mapNowRef.current = NO_FRAME;
+  }, [view]);
 
   useUrlSync({
     // A follower shows the presenter's slide (RemoteFollower), never one the URL or a rebuild remembers.
@@ -889,7 +903,7 @@ export function App() {
               deckLevels={selection.plan.levels}
               request={mapRequest}
               onCurrent={onMapCurrent}
-              onFrame={setMapFrame}
+              onFrame={onMapFrame}
               openFrame={linkFrame}
               laser={mapLaser}
               onLaserChange={setMapLaser}
@@ -1051,6 +1065,7 @@ export function App() {
             countdown={presenterCountdown}
             mapView={view === "map"}
             mapFrame={view === "map" ? roomFrame(mapFrame) : null}
+            mapNow={mapNow}
             onMapStep={onMapStep}
             isOpen={join.isOpen}
             onOpenChange={join.onOpenChange}

@@ -24,6 +24,8 @@ interface RemotePresenterProps {
   mapView?: boolean;
   /** The map's current frame id while it shows, null until the map has reported one (decision 153). */
   mapFrame?: string | null;
+  /** The map's frame and its title as they are now, for a state built before the next render (host.ts). */
+  mapNow: () => { frame: string | null; title: string | null };
   /** A remote's Next or Previous while the presenter is on the map; false when the map did not take it (decision 152). */
   onMapStep: (direction: 1 | -1) => boolean;
   isOpen: boolean;
@@ -52,6 +54,7 @@ export function RemotePresenter({
   countdown = null,
   mapView = false,
   mapFrame = null,
+  mapNow,
   onMapStep,
   isOpen,
   onOpenChange,
@@ -109,6 +112,7 @@ export function RemotePresenter({
     countdown,
     mapView,
     mapFrame,
+    mapNow,
     onMapStep,
   });
   useStageLaser(controller, remote.laser);

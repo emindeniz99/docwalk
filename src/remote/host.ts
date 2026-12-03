@@ -113,6 +113,14 @@ interface RemoteHostOptions {
    */
   mapFrame?: string | null;
   /**
+   * The map's current frame and its title as they are now, read when a state is
+   * built. `mapFrame` is the same frame one render later, which is too late for
+   * the state a deck change sends in the task that changed both: that state
+   * would name the new slide and the old frame. Without it a state reads
+   * `mapFrame`.
+   */
+  mapNow?: () => { frame: string | null; title: string | null };
+  /**
    * Takes a remote's `step` while the presenter is in the map view, in place of
    * the deck's pages: the map walks its route, and the deck follows at section
    * level (decision 152). It returns whether the map took the step; when it did
@@ -243,6 +251,7 @@ export function useRemoteHost({
   countdown = null,
   mapView = false,
   mapFrame = null,
+  mapNow,
   onMapStep,
 }: RemoteHostOptions): RemoteHost {
   /** Null while a new room's keys are generated (none stored, a duplicated tab, a taken seat). */
@@ -266,6 +275,10 @@ export function useRemoteHost({
   const levelRef = useRef(level);
   const mapViewRef = useRef(mapView);
   const mapFrameRef = useRef(mapFrame);
+  /** The frame the last state begun named, so a frame the deck's change already sent is not sent again. */
+  const sentFrameRef = useRef<string | null>(null);
+  /** True while a remote's step or goto is applied: its one state goes out after the map and the deck have both moved. */
+  const quietRef = useRef(false);
   /** Counts states begun, so a state's retries can tell a newer one has been sent. */
   const sendSeq = useRef(0);
   const markdownRef = useRef(markdown);
@@ -276,7 +289,7 @@ export function useRemoteHost({
   const countdownRef = useRef(countdown);
   /** What the phones were last sent: null for nothing or a cleared clock, undefined when a send did not go out. */
   const sentCountdownRef = useRef<Countdown | null | undefined>(null);
-  const callbacks = useRef({ onAgentEdit, onAgentEditRefused, onMapStep });
+  const callbacks = useRef({ onAgentEdit, onAgentEditRefused, onMapStep, mapNow });
   useLayoutEffect(() => {
     if (controller !== controllerRef.current) builtForRef.current = controller ? markdown : null;
     controllerRef.current = controller;
@@ -285,7 +298,7 @@ export function useRemoteHost({
     markdownRef.current = markdown;
     allowRef.current = allowAgentEdits;
     countdownRef.current = countdown;
-    callbacks.current = { onAgentEdit, onAgentEditRefused, onMapStep };
+    callbacks.current = { onAgentEdit, onAgentEditRefused, onMapStep, mapNow };
   });
   useEffect(() => {
     if (!controller || builtForRef.current !== markdownRef.current) return;
@@ -300,6 +313,10 @@ export function useRemoteHost({
     if (!conn || !deck || !slide) return;
     const link = docLinkRef.current;
     const lvl = levelRef.current;
+    const frame = mapViewRef.current
+      ? (callbacks.current.mapNow?.().frame ?? mapFrameRef.current)
+      : null;
+    sentFrameRef.current = frame;
     const state: Extract<RemoteMessage, { type: "state" }> = {
       type: "state",
       current: slide.address,
@@ -309,12 +326,7 @@ export function useRemoteHost({
       docLink: link ?? null,
       docLinkTooLong: link === null,
       level: typeof lvl === "object" ? [...lvl] : lvl,
-      ...(mapViewRef.current
-        ? {
-            view: "map" as const,
-            ...(mapFrameRef.current === null ? {} : { frame: mapFrameRef.current }),
-          }
-        : {}),
+      ...(mapViewRef.current ? { view: "map" as const, ...(frame === null ? {} : { frame }) } : {}),
     };
     // A later state supersedes this one: its retries must not go out behind it (decision 153).
     const mine = ++sendSeq.current;
@@ -495,18 +507,23 @@ export function useRemoteHost({
         }
         case "step":
         case "goto": {
-          const before = deck?.current()?.address;
           const mapStep = callbacks.current.onMapStep;
-          if (message.type === "goto") deck?.goTo(message.address);
-          // On the map the map takes the step, if it can (decision 152).
-          else if (!(mapViewRef.current && mapStep?.(message.direction))) {
-            if (message.direction === 1) deck?.next();
-            else deck?.prev();
+          // The deck's own announcement waits: on the map one press may move the frame
+          // and the slide, and a state sent between the two would name the old frame.
+          quietRef.current = true;
+          try {
+            if (message.type === "goto") deck?.goTo(message.address);
+            // On the map the map takes the step, if it can (decision 152).
+            else if (!(mapViewRef.current && mapStep?.(message.direction))) {
+              if (message.direction === 1) deck?.next();
+              else deck?.prev();
+            }
+          } finally {
+            quietRef.current = false;
           }
-          // A move announces itself; a press that moved nothing (the last
-          // slide, an unknown address, a step inside one frame column of the
-          // map) still gets an answer.
-          if (deck?.current()?.address === before) void sendState();
+          // One state answers every press, also one that moved nothing (the last slide,
+          // an unknown address), so a remote can tell the presenter is there.
+          void sendState();
           break;
         }
         case "laser":
@@ -579,16 +596,23 @@ export function useRemoteHost({
 
   // Subscribing announces the current slide at once, and again on every change,
   // including after the deck is rebuilt, the doc link changes or the presenter
-  // enters or leaves the map, which changes no slide (decision 150), or moves to another
-  // frame of the map, which may change none either (decision 153).
+  // enters or leaves the map, which changes no slide (decision 150).
   const ready = room !== null;
   useEffect(() => {
     if (!ready || !controller) return;
     docLinkRef.current = docLink;
     mapViewRef.current = mapView;
+    return controller.onChange(() => {
+      if (!quietRef.current) void sendState();
+    });
+  }, [ready, controller, docLink, mapView, sendState]);
+
+  // Another frame of the map may change no slide and still sends a state (decision 153).
+  // A frame that came with a slide change went out in that change's state already.
+  useEffect(() => {
     mapFrameRef.current = mapFrame;
-    return controller.onChange(() => void sendState());
-  }, [ready, controller, docLink, mapView, mapFrame, sendState]);
+    if (ready && mapView && mapFrame !== sentFrameRef.current) void sendState();
+  }, [ready, mapView, mapFrame, sendState]);
 
   // A change of the countdown reaches the phones at once, also the one that ends it.
   useEffect(() => {
