@@ -543,6 +543,24 @@ describe("the whole map (decision 145, Keys)", () => {
       expect(new Set(asked.calls.flat()).size).toBeLessThan(count);
     },
   );
+
+  // Decision 176: a fitted frame is the pane's width less the margins, so on a 360 px phone it
+  // is 312 px wide, under 157's 320 px. That threshold is for frames zoomed out, where nothing
+  // can be read; at the scale the map opens and reads at, a diagram must draw on any pane.
+  test(
+    "a 360 px pane draws the diagram of the frame it opens on",
+    { timeout: 60_000 },
+    async () => {
+      const doc = ["## One", "", ...diagram("LR"), "", "## Two", "", para("Two", 2), ""].join("\n");
+      const m = await mountRoute(doc, { size: { width: 360, height: 640 } });
+      const one = frameEl(m.container, "one");
+      expect(one.getBoundingClientRect().width, "the fitted frame on screen").toBeLessThan(320);
+      expectAt(m, fittedTo(m, "one"));
+      await expect
+        .poll(() => one.querySelector(".docwalk-diagram svg"), { timeout: 20_000 })
+        .not.toBeNull();
+    },
+  );
 });
 
 const WIDE = [
