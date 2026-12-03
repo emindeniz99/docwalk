@@ -178,6 +178,46 @@ test("a comment resolved and reopened without an edit does not read edited (deci
   await expect(item.locator(".docwalk-comments-meta")).not.toContainText("edited");
 });
 
+/** Starts presenting from the header and waits for the present view. */
+async function present(page: Page) {
+  await page.getByRole("button", { name: "Present" }).first().click();
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "present");
+}
+
+/** Leaves presenting with Escape, as app.spec does on every engine. */
+async function stopPresenting(page: Page) {
+  await page.locator(".reveal").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "edit");
+}
+
+test("text typed in the panel is still there after presenting (decision 135)", async ({ page }) => {
+  // Presenting unmounted the whole panel, and a half-written comment with it.
+  await openWithDoc(page);
+  const box = panel(page).getByRole("textbox", { name: "New comment" });
+  await box.fill("Half a thought");
+  await present(page);
+  await expect(panel(page)).toBeHidden();
+  await stopPresenting(page);
+  await expect(panel(page)).toBeVisible();
+  await expect(box).toHaveValue("Half a thought");
+});
+
+test("a commented diagram node does not glow while presenting (decision 94)", async ({ page }) => {
+  // Comment marks are off while presenting: the audience sees the slide as written.
+  await openWithDoc(page);
+  await addComment(page, /API gateway \(api_gw\)/, "Do we need a gateway?");
+  const glowing = () =>
+    page
+      .locator(".docwalk-deck-pane g.node")
+      .evaluateAll((nodes) => nodes.filter((n) => getComputedStyle(n).filter !== "none").length);
+  await expect.poll(glowing).toBe(1);
+  await present(page);
+  await expect.poll(glowing).toBe(0);
+  await stopPresenting(page);
+  await expect.poll(glowing).toBe(1);
+});
+
 test("export the sidecar, refuse a hostile one, import a valid one", async ({ page }, info) => {
   await openWithDoc(page);
   await addComment(page, "Goals", "Exported comment");
