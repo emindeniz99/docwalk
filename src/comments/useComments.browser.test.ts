@@ -1,4 +1,4 @@
-import { act, createElement as h } from "react";
+import { act, createElement as h, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { LoadedDocument } from "../inputs/types";
@@ -454,6 +454,59 @@ describe("a share link pasted into the address bar (decision 65)", () => {
     await settle();
     expect((await (await openCommentStore()).read(shownKey!)).comments).toEqual([]);
     page.unmount();
+  });
+});
+
+/** The hook with a step that runs inside the commit, before the hook's own effects run. */
+function Racing({
+  doc,
+  report,
+  afterCommit,
+}: {
+  doc: LoadedDocument;
+  report: (api: CommentsApi) => void;
+  afterCommit?: (() => void) | undefined;
+}) {
+  report(useComments({ doc, onNotice: (notice) => notices.push(notice) }));
+  useLayoutEffect(() => afterCommit?.(), [afterCommit]);
+  return null;
+}
+
+describe("two edits in quick succession (decision 65)", () => {
+  afterEach(() => {
+    releaseDraft();
+    clearDraft();
+  });
+
+  test("keep the document's comments when the second arrives before the first is taken in", async () => {
+    // The hook compared the rendered text with the last edit it was told of.
+    // An edit that arrives after a render has committed and before the hook's
+    // effect has run (an agent write, an editor flush outside a key event)
+    // made the first text look like another document: a linked document then
+    // took a new key, and its comments were gone from the panel.
+    const opened = `# Linked ${crypto.randomUUID()}\n\n## Goals\n\nA.\n`;
+    const api: { current: CommentsApi | null } = { current: null };
+    const report = (a: CommentsApi) => (api.current = a);
+    const show = (markdown: string, kind: "fragment" | "paste", afterCommit?: () => void) =>
+      act(() =>
+        root!.render(h(Racing, { doc: { markdown, source: { kind } }, report, afterCommit })),
+      );
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    show(opened, "fragment");
+    await ready(api);
+    const key = api.current!.key;
+    act(() => void api.current!.add(heading, "Keep me"));
+
+    const first = `${opened}B`;
+    const second = `${first}C`;
+    api.current!.markEdit(first);
+    show(first, "paste", () => api.current!.markEdit(second));
+    show(second, "paste");
+    await settle();
+    expect(api.current!.key).toBe(key);
+    expect(api.current!.comments.map((c) => c.text)).toEqual(["Keep me"]);
   });
 });
 
