@@ -644,6 +644,27 @@ export function App() {
     </IconButton>
   );
 
+  // A phone's way to the outline, in a bar above the reading view; the map puts it at the start
+  // of its own bar (decision 178). Presenting the map shows its pane alone (decision 154).
+  const outlineBar = outlineSheet && !mapPresented && (
+    <>
+      <Button className="docwalk-button" onPress={() => setOutlineOpen(true)}>
+        <TableOfContents size={16} aria-hidden="true" />
+        {m.outline_label()}
+      </Button>
+      <span className="docwalk-document-bar-section">{current?.title ?? ""}</span>
+      <OutlineSheet isOpen={outlineOpen} onOpenChange={setOutlineOpen}>
+        {workspace.available && <FilesPanel workspace={workspace} />}
+        <Outline
+          slides={slides}
+          current={current}
+          onSelect={goTo}
+          commentCounts={comments.outlineCounts}
+        />
+      </OutlineSheet>
+    </>
+  );
+
   return (
     <div
       className="docwalk-app"
@@ -803,23 +824,8 @@ export function App() {
             </div>
           </aside>
         )}
-        {outlineSheet && !mapPresented && (
-          <div className="docwalk-document-bar">
-            <Button className="docwalk-button" onPress={() => setOutlineOpen(true)}>
-              <TableOfContents size={16} aria-hidden="true" />
-              {m.outline_label()}
-            </Button>
-            <span className="docwalk-document-bar-section">{current?.title ?? ""}</span>
-            <OutlineSheet isOpen={outlineOpen} onOpenChange={setOutlineOpen}>
-              {workspace.available && <FilesPanel workspace={workspace} />}
-              <Outline
-                slides={slides}
-                current={current}
-                onSelect={goTo}
-                commentCounts={comments.outlineCounts}
-              />
-            </OutlineSheet>
-          </div>
+        {view === "document" && outlineBar && (
+          <div className="docwalk-document-bar">{outlineBar}</div>
         )}
         {phone && view === "edit" && !follow && (
           <div ref={paneSwitchRef} className="docwalk-pane-switch">
@@ -910,6 +916,7 @@ export function App() {
               laser={mapLaser}
               onLaserChange={setMapLaser}
               presenting={{ on: mapPresented, start: () => void presentMap(), stop: exitMap }}
+              barStart={outlineBar}
             />
           </Suspense>
         )}

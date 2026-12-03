@@ -1,5 +1,6 @@
 import type { Root } from "mdast";
 import {
+  type ReactNode,
   type Ref,
   useEffect,
   useEffectEvent,
@@ -94,7 +95,7 @@ export interface MapHandle {
   focus: () => void;
 }
 
-/** The presenter's control on the map (decision 154): "Present the map", and Exit while presented. */
+/** The presenter's control above the map (decisions 154 and 178): "Present the map", and Exit while presented. */
 export interface MapPresenting {
   /** The map is presented full screen, or in the window when full screen is refused. */
   on: boolean;
@@ -174,13 +175,19 @@ export interface MapViewProps {
    */
   follow?: boolean;
   /**
-   * The presenter's "Present the map" control (decision 154): a button in a
-   * corner of the pane, outside the scaled layer, that turns into Exit while
-   * `on`. A follow screen's map is given none. While `on` the pane has its new
-   * size (the app hides the header and the outline), and the map fits its
-   * current frame to it, as at opening, and again when it leaves.
+   * The presenter's "Present the map" control (decision 154): a button at the
+   * end of a slim bar above the pane, where it covers no frame (decision 178),
+   * that turns into Exit while `on`. A follow screen's map is given none.
+   * While `on` the pane has its new size (the app hides the header and the
+   * outline), and the map fits its current frame to it, as at opening, and
+   * again when it leaves.
    */
   presenting?: MapPresenting;
+  /**
+   * What the app puts at the start of that bar: a phone's outline button, so
+   * a narrow screen has one bar above the map, not two (decision 178).
+   */
+  barStart?: ReactNode;
 }
 
 interface Point {
@@ -294,8 +301,8 @@ function sameSelection(a: SelectionKey, b: SelectionKey): boolean {
   return a === b || (a !== null && b !== null && a.every((part, i) => part === b[i]));
 }
 
-/** The pane's own buttons: "Back to presenter" and "Present the map" (decisions 150 and 154). */
-const BUTTONS = ".docwalk-map-back, .docwalk-map-present";
+/** The pane's own button: "Back to presenter" (decision 150). */
+const BUTTONS = ".docwalk-map-back";
 
 /** The id of the frame that holds `el`. */
 const frameOf = (el: Element): string | undefined =>
@@ -841,8 +848,8 @@ function mountMap(
 
   const onPointerDown = (event: PointerEvent) => {
     selectedAtPress = selectionKey();
-    // The map's own buttons are theirs: a finger or a mouse on one pans nothing and points at
-    // nothing, laser or not, so Exit works while the laser is on.
+    // The map's own button is its own: a finger or a mouse on it pans nothing and points at
+    // nothing.
     const onButton = (event.target as Element).closest(BUTTONS) !== null;
     laserPress = laser !== null && !onButton;
     if (!camera || onButton) return;
@@ -1385,8 +1392,9 @@ const NO_LEVELS: readonly number[] = [];
 
 /**
  * "Present the map", and Exit while it is presented (decision 154): a 44 px
- * target over a corner of the pane. Exit names its key in a tooltip, as on the
- * slides (decision 133), for a keyboard; a tablet with no keyboard has the button.
+ * target at the end of the bar above the pane (decision 178). Exit names its
+ * key in a tooltip, as on the slides (decision 133), for a keyboard; a tablet
+ * with no keyboard has the button.
  */
 function PresentMapButton({
   on,
@@ -1401,12 +1409,14 @@ function PresentMapButton({
   // there, so neither the app's Escape nor the pane's laser ever sees it. A listener on the
   // same node still runs: while Exit's tooltip is open that Escape leaves here, as on the
   // slides (ExitButton, App.tsx), unless the laser is on: that Escape is the laser's
-  // (decisions 149 and 154), and the map stays presented.
+  // (decisions 149 and 154), and the map stays presented. The same holds for an Escape
+  // pressed on Exit itself, which sits outside the pane and its laser key.
   useEffect(() => {
     if (!on) return;
     const onKey = (event: KeyboardEvent) => {
       const tooltipOpen = button.current?.hasAttribute("aria-describedby") ?? false;
-      if (event.key !== "Escape" || event.defaultPrevented || !tooltipOpen) return;
+      const onExit = event.target === button.current;
+      if (event.key !== "Escape" || event.defaultPrevented || !(tooltipOpen || onExit)) return;
       // Handled here, once: the laser going off re-renders at once, and a key left to go on would
       // find the pane's laser already off and the app's Escape ending the presenting too.
       event.stopPropagation();
@@ -1456,6 +1466,7 @@ export default function MapView({
   onLaserChange,
   follow = false,
   presenting,
+  barStart,
 }: MapViewProps) {
   const plan = useMemo(() => mapPlan(root), [root]);
   const loadRemoteImages = useLoadRemoteImages();
@@ -1528,27 +1539,35 @@ export default function MapView({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
   }, [plan, loadRemoteImages, locale]);
   return (
-    <section ref={paneRef} className="docwalk-map-pane" aria-label={m.map_region()} tabIndex={0}>
-      {/* Before the layer, so it is the first Tab stop after the pane; outside the scaled layer. */}
-      {roaming && (
-        <Button
-          className="docwalk-button docwalk-map-back"
-          data-variant="primary"
-          onPress={() => {
-            // The button goes with the roam: focus stays on the map, not on <body>.
-            paneRef.current?.focus({ preventScroll: true });
-            controller.current?.back();
-          }}
-        >
-          {m.map_back_to_presenter()}
-        </Button>
+    <div className="docwalk-map-view">
+      {/* Above the pane, never over it: nothing here covers a frame (decision 178). */}
+      {(presenting || barStart) && (
+        <div className="docwalk-document-bar docwalk-map-bar">
+          {barStart}
+          {presenting && (
+            <PresentMapButton {...presenting} laser={laser} laserOff={() => askLaser(false)} />
+          )}
+        </div>
       )}
-      {presenting && (
-        <PresentMapButton {...presenting} laser={laser} laserOff={() => askLaser(false)} />
-      )}
-      <div ref={layerRef} className="docwalk-map-layer" />
-      {/* The current frame's title and place (decision 145); outside the scaled layer. */}
-      <p ref={statusRef} role="status" className="docwalk-map-status" />
-    </section>
+      <section ref={paneRef} className="docwalk-map-pane" aria-label={m.map_region()} tabIndex={0}>
+        {/* Before the layer, so it is the first Tab stop after the pane; outside the scaled layer. */}
+        {roaming && (
+          <Button
+            className="docwalk-button docwalk-map-back"
+            data-variant="primary"
+            onPress={() => {
+              // The button goes with the roam: focus stays on the map, not on <body>.
+              paneRef.current?.focus({ preventScroll: true });
+              controller.current?.back();
+            }}
+          >
+            {m.map_back_to_presenter()}
+          </Button>
+        )}
+        <div ref={layerRef} className="docwalk-map-layer" />
+        {/* The current frame's title and place (decision 145); outside the scaled layer. */}
+        <p ref={statusRef} role="status" className="docwalk-map-status" />
+      </section>
+    </div>
   );
 }
