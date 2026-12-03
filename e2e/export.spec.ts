@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { docLink, ready, SHORT_DOC } from "./helpers";
 
@@ -185,4 +186,152 @@ test("a whiteboard with marks prints as one more page after its section, and not
   await page.getByRole("menuitem", { name: "Print or save as PDF" }).click();
   await expect(page.locator("iframe[data-docwalk-print]")).toHaveCount(1);
   await expect(boards).toHaveCount(0);
+});
+
+/** A section long enough to split over several pages on every engine. */
+const LONG = Array.from({ length: 30 }, (_, i) => `Line ${i + 1} of the long section.`).join(
+  "\n\n",
+);
+
+/** `docLink(markdown)` with a query in front of its `#doc=` fragment. */
+const withQuery = (query: string, markdown: string) => `/?${query}${docLink(markdown).slice(1)}`;
+
+test("printed pages are numbered as the deck counts its slides: the chosen sections only, every page of a split one (decisions 100, 181)", async ({
+  page,
+}) => {
+  // "Slide 7" on paper must be slide 7 in the room: the numbers follow the deck's counter.
+  await page.addInitScript(() => {
+    window.print = () => {};
+  });
+  const markdown = `# Deck\n\nIntro.\n\n## Alpha\n\nA.\n\n## Bravo\n\n${LONG}\n\n## Charlie\n\nC.\n`;
+  await ready(page, withQuery("sections=bravo,charlie", markdown));
+  const counter = await page.locator(".docwalk-preview-head strong").textContent();
+  const total = Number(/\/\s*(\d+)/.exec(counter ?? "")?.[1]);
+  // Bravo needs two pages at least, and Charlie one.
+  expect(total).toBeGreaterThanOrEqual(3);
+
+  await exportAs(page, "Print or save as PDF");
+  const pages = page
+    .frameLocator("iframe[data-docwalk-print]")
+    .locator("main > .docwalk-export-page");
+  await expect(pages).toHaveCount(total);
+  await expect(pages.locator(".docwalk-export-number")).toHaveText(
+    Array.from({ length: total }, (_, i) => `${i + 1} / ${total}`),
+  );
+  // Number 1 is Bravo's first page, not the cover, and a continuation page has a number of its own.
+  await expect(pages.first()).toContainText("Bravo");
+  await expect(pages.first()).not.toContainText("Intro.");
+  await expect(pages.nth(1)).toContainText("continued");
+  await expect(pages.last()).toContainText("Charlie");
+});
+
+test("Title in footer prints the document title on each slide page, as text even when it reads like markup (decision 181)", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.print = () => {};
+  });
+  // The backslash makes the tag text in Markdown, so the title holds it literally.
+  await ready(
+    page,
+    docLink('# Ledger \\<img src=x onerror="window.pwned=1"> & co\n\n## A\n\nA.\n'),
+  );
+  const title = 'Ledger <img src=x onerror="window.pwned=1"> & co';
+  const frame = page.frameLocator("iframe[data-docwalk-print]");
+
+  // Off by default: the number alone.
+  await exportAs(page, "Print or save as PDF");
+  await expect(frame.locator(".docwalk-export-number")).toHaveText(["1 / 2", "2 / 2"]);
+  await expect(frame.locator(".docwalk-export-title")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Title in footer" }).click();
+  await page.getByRole("menuitem", { name: "Print or save as PDF" }).click();
+  await expect(frame.locator(".docwalk-export-title")).toHaveText([title, title]);
+  await expect(frame.locator(".docwalk-export-footer img")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as Window & { pwned?: number }).pwned)).toBeUndefined();
+});
+
+interface Bookmark {
+  title: string;
+  children: Bookmark[];
+}
+
+/** The object number a PDF dictionary names under `key` (`/Key N 0 R`). */
+const pdfRef = (body: string, key: string) => new RegExp(`/${key} (\\d+) 0 R`).exec(body)?.[1];
+
+/** A bookmark's `/Title`: a literal `(…)` string, or UTF-16 in hex for anything beyond ASCII. */
+function pdfTitle(body: string): string {
+  const hex = /\/Title <FEFF([0-9A-F]*)>/i.exec(body)?.[1];
+  if (hex !== undefined) return Buffer.from(hex, "hex").swap16().toString("utf16le");
+  return (/\/Title \(((?:\\.|[^\\)])*)\)/.exec(body)?.[1] ?? "").replace(/\\([\\()])/g, "$1");
+}
+
+/**
+ * The outline (bookmarks) of a PDF that Chromium's Skia writer made: PDF 1.4,
+ * no object streams, so every dictionary reads as plain text between
+ * `N 0 obj` and `endobj`.
+ */
+function pdfOutline(pdf: Buffer): Bookmark[] {
+  const objects = new Map<string, string>();
+  for (const match of pdf
+    .toString("latin1")
+    .matchAll(/(\d+) 0 obj\s*<<((?:(?!endobj)[\s\S])*?)>>\s*endobj/g)) {
+    objects.set(match[1] ?? "", match[2] ?? "");
+  }
+  const list = (first: string | undefined): Bookmark[] => {
+    const items: Bookmark[] = [];
+    for (let id = first; id; id = pdfRef(objects.get(id) ?? "", "Next")) {
+      const body = objects.get(id) ?? "";
+      items.push({ title: pdfTitle(body), children: list(pdfRef(body, "First")) });
+    }
+    return items;
+  };
+  const catalog = [...objects.values()].find((body) => body.includes("/Type /Catalog")) ?? "";
+  const root = pdfRef(catalog, "Outlines");
+  return root ? list(pdfRef(objects.get(root) ?? "", "First")) : [];
+}
+
+test("the HTML file printed with an outline gives one bookmark per chosen section, its sub-headings under it (decision 181)", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  // Chrome's print dialog writes no outline; headless Chromium does from the headings, and
+  // Playwright's page.pdf is that path. A split section, a part after a thematic break and a
+  // footnote must not add "Bravo · continued", "Charlie · continued" or "Footnotes".
+  test.skip(
+    browserName !== "chromium",
+    "page.pdf, Chromium's headless printing, is Chromium's only",
+  );
+  const markdown = [
+    "# Deck\n\nIntro.",
+    "## Alpha\n\nLeft out.",
+    "## Bravo\n\nBravo has a footnote.[^1]\n\n### Detail",
+    LONG,
+    "## Charlie\n\nC.\n\n---\n\nAfter the break.",
+    "[^1]: The footnote.\n",
+  ].join("\n\n");
+  // The part after the thematic break is a section of its own (`charlie-part-2`: the heading counts as part 1).
+  await ready(page, withQuery("sections=deck,bravo,charlie,charlie-part-2", markdown));
+  await expect(page.locator(".docwalk-sections-trigger")).toContainText("4 of 5");
+  const download = page.waitForEvent("download");
+  await exportAs(page, "Download HTML");
+  // Saved under its own name: a download's temporary file has no extension, and Chromium
+  // opens a file:// URL without one as text.
+  const file = test.info().outputPath("deck.html");
+  await (await download).saveAs(file);
+
+  const printer = await context.newPage();
+  await printer.goto(pathToFileURL(file).href);
+  const pdf = await printer.pdf({ outline: true, tagged: true, preferCSSPageSize: true });
+  expect(pdfOutline(pdf)).toEqual([
+    {
+      title: "Deck",
+      children: [
+        { title: "Bravo", children: [{ title: "Detail", children: [] }] },
+        { title: "Charlie", children: [] },
+      ],
+    },
+  ]);
 });

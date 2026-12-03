@@ -5,6 +5,7 @@ import { page, userEvent } from "vitest/browser";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { ExportMenu, STATUS_FADE_MS, type ExportMenuProps } from "./ExportMenu";
+import { exportHtml as buildHtml } from "./html";
 import type { ExportOptions } from "./types";
 
 // The exporters have their own tests (export.browser.test.ts); here only the
@@ -160,5 +161,34 @@ describe("Print with speaker notes (decision 114)", () => {
     await pick("Print with speaker notes");
     expect(asked).toHaveBeenLastCalledWith(false, true);
     expect(asked).toHaveBeenCalledTimes(5);
+  });
+});
+
+const footer = () => page.getByRole("menuitemcheckbox", { name: "Title in footer" });
+
+/** Picks Download HTML and returns the footer option the exporter received. */
+async function download() {
+  const calls = vi.mocked(buildHtml).mock.calls.length;
+  await userEvent.click(page.getByRole("menuitem", { name: "Download HTML" }));
+  await expect.poll(() => vi.mocked(buildHtml).mock.calls.length).toBe(calls + 1);
+  return vi.mocked(buildHtml).mock.lastCall?.[0].footer;
+}
+
+describe("Title in footer (decision 181)", () => {
+  test("starts unchecked; once checked, the exports carry the footer until the viewer unchecks it", async () => {
+    // Viewer state in the menu, never in the Markdown (rule 1): the exporter gets it as an option.
+    const el = mountWith(options);
+    await userEvent.click(trigger(el));
+    await expect.element(footer()).toHaveAttribute("aria-checked", "false");
+    expect(await download()).toBe(false);
+
+    await userEvent.click(trigger(el));
+    await userEvent.click(footer());
+    // The menu stays open on the toggle, as for Include marks.
+    await expect.element(footer()).toHaveAttribute("aria-checked", "true");
+    expect(await download()).toBe(true);
+    await userEvent.click(trigger(el));
+    await expect.element(footer()).toHaveAttribute("aria-checked", "true");
+    expect(await download()).toBe(true);
   });
 });
