@@ -80,12 +80,19 @@ export const CommentSchema = v.pipe(
     author: v.optional(AuthorSchema),
     created: Timestamp,
     updated: Timestamp,
+    edited: v.optional(Timestamp),
     resolved: v.boolean(),
   }),
   v.transform((c) => {
     const limit = trustedLimit();
     const updated = c.updated > limit ? (c.created > limit ? 0 : c.created) : c.updated;
-    return { ...c, created: c.created > limit ? updated : Math.min(c.created, updated), updated };
+    return {
+      ...c,
+      created: c.created > limit ? updated : Math.min(c.created, updated),
+      updated,
+      // The text cannot have changed after the comment last did (decision 185).
+      ...(c.edited === undefined ? {} : { edited: Math.min(c.edited, updated) }),
+    };
   }),
 );
 
@@ -212,6 +219,7 @@ export function commentsFile(
       ...(c.author === undefined ? {} : { author: c.author }),
       created: c.created,
       updated: c.updated,
+      ...(c.edited === undefined ? {} : { edited: c.edited }),
       resolved: c.resolved,
     })),
     ...(deleted.length === 0

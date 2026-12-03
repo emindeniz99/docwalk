@@ -416,13 +416,17 @@ export function useComments({
     },
     [change],
   );
+  // `edited` is the time the text last changed (decisions 171 and 185): an edit
+  // that keeps the text changes nothing, and a resolve leaves the time alone.
   const update = useCallback(
     (id: string, text: string) =>
       change((set) => ({
         ...set,
-        comments: set.comments.map((c) =>
-          c.id === id ? { ...c, text, updated: Math.max(Date.now(), c.updated + 1) } : c,
-        ),
+        comments: set.comments.map((c) => {
+          if (c.id !== id || c.text === text) return c;
+          const updated = Math.max(Date.now(), c.updated + 1);
+          return { ...c, text, updated, edited: updated };
+        }),
       })),
     [change],
   );
@@ -430,9 +434,18 @@ export function useComments({
     (id: string, resolved: boolean) =>
       change((set) => ({
         ...set,
-        comments: set.comments.map((c) =>
-          c.id === id ? { ...c, resolved, updated: Math.max(Date.now(), c.updated + 1) } : c,
-        ),
+        comments: set.comments.map((c) => {
+          if (c.id !== id) return c;
+          // Nothing on this comment has changed since it was written, so its text dates from
+          // then; without the field, the reopen would read as an edit under the old rule.
+          const untouched = c.edited === undefined && c.updated === c.created;
+          return {
+            ...c,
+            ...(untouched ? { edited: c.created } : {}),
+            resolved,
+            updated: Math.max(Date.now(), c.updated + 1),
+          };
+        }),
       })),
     [change],
   );

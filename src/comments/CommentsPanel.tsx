@@ -667,7 +667,12 @@ function CommentItem({
     setDraftState(next);
     drafts.set(comment.id, next);
   };
-  const edited = comment.updated > comment.created && !comment.resolved;
+  // The text's own time when the comment has one (decisions 171 and 185). Without it
+  // `updated` is all there is, and a resolve moves that too (decision 135).
+  const edited =
+    comment.edited === undefined
+      ? comment.updated > comment.created && !comment.resolved
+      : comment.edited > comment.created;
   const locale = useLocale();
 
   // Save and Cancel take the focused button away: focus goes to the button
