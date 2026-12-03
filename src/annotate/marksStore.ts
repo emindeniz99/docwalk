@@ -3,10 +3,12 @@
  * address, keyed `[doc, slide]`, so a stroke rewrites one slide and deleting
  * a document's marks is one key range. Nothing leaves the browser (rule 8).
  *
- * IndexedDB can be missing (some private modes) or blocked; then marks live
- * in memory for this page, as they did before they were saved. What a load
+ * IndexedDB can be missing (some private modes), blocked or silent (an open
+ * that never answers, decision 186); then marks live in memory for this
+ * page, as they did before they were saved. What a load
  * returns is unchecked: `readSlides` (savedMarks.ts) validates it.
  */
+import { OPEN_TIMEOUT_MS } from "../comments/store";
 import { MAX_SAVED_SLIDES, memoryMarksStore, type MarksStore } from "./savedMarks";
 
 export const MARKS_DB = "docwalk-marks";
@@ -23,6 +25,12 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 function openDb(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, DB_VERSION);
+    // An open that never answers counts as no IndexedDB (decision 186).
+    let givenUp = false;
+    const timer = setTimeout(() => {
+      givenUp = true;
+      reject(new Error("IndexedDB open did not answer"));
+    }, OPEN_TIMEOUT_MS);
     req.addEventListener("upgradeneeded", () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(SLIDES)) {
@@ -30,12 +38,24 @@ function openDb(name: string): Promise<IDBDatabase> {
       }
     });
     req.addEventListener("success", () => {
+      clearTimeout(timer);
+      // This page went on without it: an open connection would only hold up other tabs.
+      if (givenUp) {
+        req.result.close();
+        return;
+      }
       // Let another tab upgrade or delete the database instead of blocking it forever.
       req.result.addEventListener("versionchange", () => req.result.close());
       resolve(req.result);
     });
-    req.addEventListener("error", () => reject(req.error ?? new Error("IndexedDB open failed")));
-    req.addEventListener("blocked", () => reject(new Error("IndexedDB open blocked")));
+    req.addEventListener("error", () => {
+      clearTimeout(timer);
+      reject(req.error ?? new Error("IndexedDB open failed"));
+    });
+    req.addEventListener("blocked", () => {
+      clearTimeout(timer);
+      reject(new Error("IndexedDB open blocked"));
+    });
   });
 }
 
