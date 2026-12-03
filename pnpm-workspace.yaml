@@ -29,4 +29,4 @@ overrides:
   # downgrade. 3.x converts through Pele with no Mermaid and no live DOM, and
   # keeps the same `parseMermaidToExcalidraw` API, so Excalidraw's own copy
   # follows the one canvas mode uses (decision 54).
-  "@excalidraw/excalidraw>@excalidraw/mermaid-to-excalidraw": "3.1.0"
+  "@excalidraw/excalidraw>@excalidraw/mermaid-to-excalidraw": "3.6.0"
