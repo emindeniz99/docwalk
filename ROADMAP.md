@@ -487,6 +487,15 @@ Later rounds:
   against the slide under the board. On touch the tooltip never opens, so the
   icon Exit shows no Esc hint there. With Exit's tooltip open, Escape exits
   through Exit's own action and focus lands on the deck.
+- Playwright stays at 1.64.1 (2026-12-03, `deps/minor-and-patch-2026-12`).
+  Its 1.65.1 release drives a Firefox 159 build (revision 1572) whose
+  content process dies on signal 11 when a script reads
+  `ariaLabelledByElements` on the share dialog's link field. axe's `label`
+  rule makes that read, so 14 Firefox e2e tests failed on Dependabot's PR
+  #11; Firefox 157 (1.64.1) reads the same field on the same build. A bare
+  page with that markup did not crash. Dependabot's minor-and-patch group
+  will offer 1.65.x again: take it once `e2e/a11y.spec.ts` passes on its
+  Firefox build, or narrow the page down and report the crash upstream.
 
 ## Next up
 
