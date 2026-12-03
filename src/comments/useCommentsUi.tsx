@@ -114,9 +114,10 @@ export function useCommentsUi({
   );
   const openCount = useMemo(() => api.comments.filter((c) => !c.resolved).length, [api.comments]);
 
+  // No glow on commented nodes while comments are off (decision 94): the audience sees the slide.
   useEffect(() => {
-    if (controller) markDiagramNodes(controller.stage(), index, api.comments);
-  }, [controller, index, api.comments]);
+    if (controller) markDiagramNodes(controller.stage(), index, enabled ? api.comments : []);
+  }, [controller, index, api.comments, enabled]);
 
   // Markers beside the headings of the current slide, in a layer of their own on the stage
   // (decision 94). Absent when comments are off: a follower screen, presenting.
@@ -172,23 +173,24 @@ export function useCommentsUi({
       <CommentChip count={currentCount} onPress={() => show(true, defaultAnchor)} />
     ) : null;
 
-  const panel: ReactNode =
-    enabled && mounted ? (
-      <Suspense fallback={null}>
-        <CommentsPanel
-          isOpen={open}
-          onClose={() => show(false)}
-          sheet={sheet}
-          api={api}
-          index={index}
-          nodes={nodes}
-          defaultAnchor={defaultAnchor}
-          focusAnchor={focusAnchor}
-          onGoTo={(sectionId) => goTo(`${sectionId}/1`)}
-          sidecarName={doc ? sidecarFileName(doc.source, title) : "document.comments.json"}
-        />
-      </Suspense>
-    ) : null;
+  // Mounted, and closed, while comments are off: the panel keeps typed text while it is
+  // mounted (decision 135), and presenting would otherwise drop it.
+  const panel: ReactNode = mounted ? (
+    <Suspense fallback={null}>
+      <CommentsPanel
+        isOpen={open && enabled}
+        onClose={() => show(false)}
+        sheet={sheet}
+        api={api}
+        index={index}
+        nodes={nodes}
+        defaultAnchor={defaultAnchor}
+        focusAnchor={focusAnchor}
+        onGoTo={(sectionId) => goTo(`${sectionId}/1`)}
+        sidecarName={doc ? sidecarFileName(doc.source, title) : "document.comments.json"}
+      />
+    </Suspense>
+  ) : null;
 
   const share: ShareComments = useMemo(
     () => ({
