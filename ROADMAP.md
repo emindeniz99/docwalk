@@ -496,6 +496,8 @@ Later rounds:
   page with that markup did not crash. Dependabot's minor-and-patch group
   will offer 1.65.x again: take it once `e2e/a11y.spec.ts` passes on its
   Firefox build, or narrow the page down and report the crash upstream.
+  The steps and a script that reproduces it:
+  `docs/research/2026-12-03-firefox-159-aria-crash.md`.
 
 ## Next up
 
