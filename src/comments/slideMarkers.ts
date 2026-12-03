@@ -69,22 +69,54 @@ export function attachSlideMarkers(
   let index: AnchorIndex | null = null;
   let comments: readonly DocComment[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * The buttons on the layer by heading slug. A layout places the button of a heading that
+   * stays marked again instead of making a new one, so focus stays on it (decision 175).
+   */
+  const buttons = new Map<string, { button: HTMLButtonElement; count: Text }>();
+
+  function buttonFor(slug: string) {
+    let made = buttons.get(slug);
+    if (!made) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = SLIDE_MARKER_CLASS;
+      const count = document.createTextNode("");
+      button.append(markerIcon(), count);
+      button.addEventListener("click", () => onOpen(slug));
+      made = { button, count };
+      buttons.set(slug, made);
+    }
+    return made;
+  }
 
   function run() {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
-    layer.replaceChildren();
+    const shown = place();
+    for (const [slug, { button }] of buttons) {
+      if (shown.has(slug)) continue;
+      button.remove();
+      buttons.delete(slug);
+    }
+  }
+
+  /** Places a button beside each heading of the current slide with open comments; returns the slugs. */
+  function place(): Set<string> {
+    const shown = new Set<string>();
     const slide = current();
     const page = slide ? pageOf(stage, slide) : null;
-    if (!index || !page) return;
+    if (!index || !page) return shown;
     const counts = openCounts(comments, index);
-    if (counts.size === 0) return;
+    if (counts.size === 0) return shown;
 
     const box = stage.getBoundingClientRect();
     // The stage is laid out at its design size and scaled by a transform.
     const scale = box.width / (stage.offsetWidth || STAGE_WIDTH) || 1;
     const grow = Math.max(1, 1 / scale);
     const body = page.querySelector<HTMLElement>(".docwalk-slide-body")?.getBoundingClientRect();
+    // In heading order. A button already in its place is not moved: moving it drops its focus.
+    let next = layer.firstChild;
     for (const target of index.headings) {
       const n = counts.get(anchorKey({ kind: "heading", slug: target.slug })) ?? 0;
       const heading = n > 0 ? anchorTarget(page, target.slug) : null;
@@ -95,13 +127,12 @@ export function attachSlideMarkers(
       if (line.height === 0 || (body && (middle < body.top || middle > body.bottom))) continue;
 
       const rtl = getComputedStyle(heading).direction === "rtl";
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = SLIDE_MARKER_CLASS;
+      const { button, count } = buttonFor(target.slug);
+      if (button === next) next = button.nextSibling;
+      else layer.insertBefore(button, next);
+      shown.add(target.slug);
       button.setAttribute("aria-label", m.comments_marker({ count: n, title: target.title }));
-      button.append(markerIcon(), document.createTextNode(String(n)));
-      button.addEventListener("click", () => onOpen(target.slug));
-      layer.append(button);
+      count.data = String(n);
 
       const y = (middle - box.top) / scale;
       let x = rtl ? (line.left - box.left) / scale - GAP : (line.right - box.left) / scale + GAP;
@@ -113,6 +144,7 @@ export function attachSlideMarkers(
       button.style.transformOrigin = rtl ? "100% 50%" : "0 50%";
       button.style.transform = `translate(${rtl ? "-100%" : "0"}, -50%) scale(${grow})`;
     }
+    return shown;
   }
 
   function schedule() {
