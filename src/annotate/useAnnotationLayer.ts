@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import type { DeckController, SlideInfo } from "../deck/controller";
 import { m } from "../paraglide/messages.js";
 import type { ThemeChoice } from "../shell/theme";
@@ -118,20 +118,39 @@ export function useAnnotationLayer({
   }, [penColor, theme, layerReady]);
   // The whiteboard of the section on screen (decision 110). The layer is the source of truth:
   // it opens and closes, and the `board` events it sends set `boardState`.
+  // A board asked for before the layer is up, or while a rebuild has no deck, waits for both
+  // (decision 187), so the press is not lost; a second toggle or Escape takes it back.
+  const [boardWanted, setBoardWanted] = useState(false);
   const toggleBoard = useCallback(() => {
     const layer = layerRef.current;
-    if (!layer) return;
-    if (layer.board()) {
+    if (layer?.board()) {
       layer.setBoard(null);
       return;
     }
     const section = controller?.current()?.sectionId;
-    if (!section) return;
+    if (boardWanted || !layer || !section) {
+      setBoardWanted(!boardWanted);
+      return;
+    }
     layer.setBoard({ key: boardKey(section), address: boardAddress(section) });
     // The first touch should draw: with no drawing tool chosen, the pen is.
     if (layer.board()) setMode((chosen) => (chosen === "off" ? "pen" : chosen));
-  }, [controller]);
+  }, [controller, boardWanted]);
+  const openWantedBoard = useEffectEvent(() => {
+    const section = controller?.current()?.sectionId;
+    if (!boardWanted || !section) return;
+    layerRef.current?.setBoard({ key: boardKey(section), address: boardAddress(section) });
+  });
+  useEffect(() => {
+    if (layerReady) openWantedBoard();
+  }, [layerReady]);
+  // The board the request waited for is open: as with the toggle, the pen is chosen.
+  if (boardWanted && boardPage !== null) {
+    setBoardWanted(false);
+    if (mode === "off") setMode("pen");
+  }
   // The deck pane is hidden in the document view and the map; a board there would be open on nothing.
+  if (boardWanted && (view === "document" || view === "map")) setBoardWanted(false);
   useEffect(() => {
     if (view === "document" || view === "map") layerRef.current?.setBoard(null);
   }, [view]);
@@ -141,7 +160,7 @@ export function useAnnotationLayer({
       setMode,
       undo: () => layerRef.current?.undo(),
       redo: () => layerRef.current?.redo(),
-      board: { open: boardPage !== null, toggle: toggleBoard },
+      board: { open: boardPage !== null || boardWanted, toggle: toggleBoard },
     },
     // Presenting, the keys work anywhere. In the edit view the toolbar is on screen
     // too, so they work while focus is in the deck pane (the slide or the toolbar).
