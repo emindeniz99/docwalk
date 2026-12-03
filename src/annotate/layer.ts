@@ -1,4 +1,10 @@
-import { createDrauu, type Drauu, type DrawingMode, type EraserModel } from "@drauu/core";
+import {
+  createDrauu,
+  type Drauu,
+  type DrawingMode,
+  type EraserModel,
+  type Operation,
+} from "@drauu/core";
 import "./layer.css";
 import {
   MAX_STROKE_POINTS,
@@ -361,11 +367,31 @@ export function createAnnotationLayer(
     }
   }
 
-  /** Tells observers what the current slide shows; `reset` marks that the slide just changed. */
-  function reportMarks(reset: boolean) {
-    const slide = slideOf.get(active);
+  /** Tells observers what a drawing (the current slide's) shows; `reset` marks that the slide just changed. */
+  function reportMarks(reset: boolean, drawing = active) {
+    const slide = slideOf.get(drawing);
     if (slide == null || observers.size === 0) return;
-    notify({ kind: "marks", slide, strokes: visibleStrokes(active), reset });
+    notify({ kind: "marks", slide, strokes: visibleStrokes(drawing), reset });
+  }
+
+  /**
+   * Stops a drag that a change of slide or the whiteboard cuts short. A stroke
+   * still being drawn belongs to no page and is dropped. An eraser drag has
+   * already taken the strokes it crossed off the screen, and drauu records it
+   * only at pointerup, which never comes now: it ends here as if released, so
+   * the erase is one undo step and the slide's saved record hears what is left
+   * (decision 105).
+   */
+  function cutShort(drawing: Drauu) {
+    if (drawing.drawing && drawing.mode === "eraseLine") {
+      // `onEnd` hands back no step when the drag erased nothing (`quietEraser`).
+      const step = (drawing.model as EraserModel).onEnd() as Operation | false;
+      // drauu's own pointerup does exactly this; no public call does.
+      if (step) (drawing as unknown as { commit: (op: Operation) => void }).commit(step);
+      drawing.drawing = false;
+      reportMarks(false, drawing);
+    }
+    abandonStroke(drawing);
   }
 
   /** Only the current slide's surface is shown and takes pointer events (layer.css). */
@@ -486,7 +512,7 @@ export function createAnnotationLayer(
       closeBoard(false);
     }
     // A stroke still being drawn on the slide belongs to neither page.
-    abandonStroke(slideDrawing);
+    cutShort(slideDrawing);
     let drawing = drawings.get(next.key);
     if (!drawing) {
       drawing = createDrawing();
@@ -508,7 +534,7 @@ export function createAnnotationLayer(
     const open = board;
     if (!open) return;
     // A stroke still being drawn on the board is cancelled while the board is still the active drawing.
-    abandonStroke(open.drawing);
+    cutShort(open.drawing);
     board = null;
     open.uncover();
     root.removeAttribute("data-board");
@@ -608,7 +634,7 @@ export function createAnnotationLayer(
         refreshEraser();
       } else {
         // A stroke still being drawn when the slide changes belongs to no slide.
-        abandonStroke(slideDrawing);
+        cutShort(slideDrawing);
         let drawing = drawings.get(next);
         if (!drawing) {
           drawing = createDrawing();
