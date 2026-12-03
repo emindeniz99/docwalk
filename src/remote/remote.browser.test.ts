@@ -472,7 +472,11 @@ describe("room connection", () => {
 });
 
 /** A presenter on the map, with a remote joined and the join-time states settled. */
-async function onTheMap(onMapStep: (direction: 1 | -1) => boolean, controller = fakeController(3)) {
+async function onTheMap(
+  onMapStep: (direction: 1 | -1) => boolean,
+  controller = fakeController(3),
+  onMapGoTo?: (sectionId: string) => void,
+) {
   const relay = new FakeRelay();
   const host = mountHost({
     controller,
@@ -482,6 +486,7 @@ async function onTheMap(onMapStep: (direction: 1 | -1) => boolean, controller = 
     base: BASE,
     mapView: true,
     onMapStep,
+    ...(onMapGoTo ? { onMapGoTo } : {}),
   });
   const remote = peer(relay, await joinCreds(host, "remote"), "remote");
   await vi.waitFor(() => expect(ofType(remote, "state").length).toBeGreaterThan(0));
@@ -945,12 +950,22 @@ describe("presenter host", () => {
       expect(ofType(remote, "state").length).toBe(before + 1);
     });
 
-    test("a goto still names a deck address on the map", async () => {
+    test("a goto still names a deck address on the map, and the map is told the section, the current one too", async () => {
+      // The map follows a goto to that section's frame. A goto to the section the deck is
+      // on changes no slide, so the deck's change cannot tell the map: the host does.
       const onMapStep = vi.fn<(direction: 1 | -1) => boolean>(() => true);
-      const { remote, controller } = await onTheMap(onMapStep);
+      const onMapGoTo = vi.fn<(sectionId: string) => void>();
+      const { remote, controller } = await onTheMap(onMapStep, fakeController(3), onMapGoTo);
       await remote.conn.send({ type: "goto", address: "section-2/1" });
       await vi.waitFor(() => expect(controller.goTo).toHaveBeenCalledWith("section-2/1"));
       expect(onMapStep).not.toHaveBeenCalled();
+      await remote.conn.send({ type: "goto", address: "section-2/1" });
+      await vi.waitFor(() => expect(onMapGoTo.mock.calls).toEqual([["section-2"], ["section-2"]]));
+      // An address the deck lacks moves nothing, so the map hears nothing.
+      const before = ofType(remote, "state").length;
+      await remote.conn.send({ type: "goto", address: "nowhere/1" });
+      await vi.waitFor(() => expect(ofType(remote, "state").length).toBeGreaterThan(before));
+      expect(onMapGoTo).toHaveBeenCalledTimes(2);
     });
 
     test("on the slides a step still turns pages, and the map's handler hears nothing", async () => {

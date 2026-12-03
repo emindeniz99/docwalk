@@ -1305,6 +1305,24 @@ describe("a step from the phone remote (decision 152)", () => {
     expect(m.calls).toEqual(reported);
   });
 
+  test("a remote's goto to the section already current takes the map off a ### frame to that section's frame", async () => {
+    // Decision 152: on the map a goto moves the deck and the map follows to that section's
+    // frame. The deck is on the section already, so its slide never changes and nothing
+    // else would tell the map: the presenter asked for "Alpha" and kept seeing "Alpha two".
+    const m = await mountRoute(ROUTE, { current: "alpha", feedback: true });
+    await m.step(1);
+    await m.step(1);
+    expect(currentIds(m.container)).toEqual(["alpha-two"]);
+    outside.handle!.goTo("alpha");
+    await frames(2);
+    expect(currentIds(m.container)).toEqual(["alpha"]);
+    expectAt(m, fittedTo(m, "alpha"));
+    expect(m.reports.at(-1), "the room and the link read the head frame").toEqual({
+      frame: "alpha",
+      head: true,
+    });
+  });
+
   test("every frame is reached once in document order by steps alone, and back again", async () => {
     const m = await mountRoute(ROUTE);
     const seen = [currentIds(m.container)[0]];
