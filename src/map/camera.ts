@@ -156,10 +156,20 @@ export function clamp(camera: Camera, bounds: Size, pane: Size): Camera {
 }
 
 /**
- * The opening camera (decision 142): the frame fitted to the pane's width
- * inside `FIT_MARGIN`, never above scale 1, its top `FIT_MARGIN` below the
- * pane's top and centred across. A pane with no width or a frame with no
- * width gives scale 1. The result is clamped.
+ * The scale that fits a frame `frameWidth` map units wide to the pane's width
+ * inside `FIT_MARGIN`, never above 1: the reading scale (decisions 142 and
+ * 176). A pane with no width or a frame with no width gives 1.
+ */
+export function fitScale(frameWidth: number, pane: Size): number {
+  const p = sizeOf(pane);
+  const width = length(frameWidth);
+  const inner = p.width - 2 * margin(p.width);
+  return p.width > 0 && width > 0 ? Math.min(1, inner / width) : 1;
+}
+
+/**
+ * The opening camera (decision 142): the frame at `fitScale`, its top
+ * `FIT_MARGIN` below the pane's top and centred across. The result is clamped.
  */
 export function fitFrame(
   rect: Pick<FrameRect, "x" | "y" | "width">,
@@ -168,8 +178,7 @@ export function fitFrame(
 ): Camera {
   const p = sizeOf(pane);
   const width = length(rect.width);
-  const inner = p.width - 2 * margin(p.width);
-  const scale = p.width > 0 && width > 0 ? Math.min(1, inner / width) : 1;
+  const scale = fitScale(width, p);
   const camera = {
     x: (p.width - width * scale) / 2 - coord(rect.x) * scale,
     y: margin(p.height) - coord(rect.y) * scale,

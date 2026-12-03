@@ -27,6 +27,7 @@ import {
   FIT_MARGIN,
   fitAll,
   fitFrame,
+  fitScale,
   framesNear,
   holdTop,
   pan,
@@ -198,10 +199,11 @@ function markScrollable(frame: HTMLElement): void {
 }
 
 /**
- * A frame narrower than this on screen (CSS pixels, a quarter of `FRAME_WIDTH`, a scale of
- * 0.25) draws no new diagram: its labels cannot be read (decision 157). One drawn stays.
+ * Zoomed out below this scale (a frame a quarter of `FRAME_WIDTH`, 320 CSS pixels, on screen)
+ * a frame draws no new diagram: its labels cannot be read (decision 157). One drawn stays.
+ * A frame at the pane's fitted scale or above always draws, however narrow the pane (176).
  */
-const MIN_DIAGRAM_WIDTH = FRAME_WIDTH / 4;
+const MIN_DIAGRAM_SCALE = 1 / 4;
 
 /** The current frame's ring, in CSS pixels on screen at every zoom (map.css). */
 const RING_PX = 3;
@@ -508,7 +510,7 @@ function mountMap(
     // is too narrow on screen to read a diagram in it: the whole map of a long document would
     // otherwise ask for every diagram at once. Naming no frames also releases a failed one.
     if (!move) {
-      const readable = FRAME_WIDTH * camera.scale >= MIN_DIAGRAM_WIDTH;
+      const readable = camera.scale >= Math.min(MIN_DIAGRAM_SCALE, fitScale(FRAME_WIDTH, paneSize));
       void handle.drawDiagrams(readable ? framesNear(placement, camera, paneSize) : []);
     }
   };
