@@ -55,6 +55,8 @@ interface DeckProps {
    * 1280x720, so pagination and slide addresses are the same in both frames.
    */
   fill?: boolean;
+  /** Add the agenda slide (decision 183); a switch rebuilds the deck. */
+  agenda?: boolean;
 }
 
 /** reveal.js margin, as a fraction of the stage: the card frame leaves a visible stage around the slide (DESIGN.md, Colors). */
@@ -100,7 +102,7 @@ function localizeRevealChrome(revealEl: HTMLElement): void {
  * with DOM APIs and handed to reveal.js, which mutates it freely; React
  * reconciling that subtree would fight reveal (decision 27).
  */
-export function Deck({ plan, locale, onReport, onReady, fill = false }: DeckProps) {
+export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = false }: DeckProps) {
   const host = useRef<HTMLDivElement>(null);
   const reveal = useRef<{ deck: InstanceType<typeof Reveal>; el: HTMLElement } | null>(null);
   // Read when a deck initializes, so a rebuild while presenting keeps the frame.
@@ -133,7 +135,7 @@ export function Deck({ plan, locale, onReport, onReady, fill = false }: DeckProp
     revealEl.setAttribute("aria-label", m.deck_label());
     const slidesEl = document.createElement("div");
     slidesEl.className = "slides";
-    const slides = buildSlides(built, { loadRemoteImages });
+    const slides = buildSlides(built, { loadRemoteImages, agenda });
     slidesEl.append(...slides);
     revealEl.append(slidesEl);
     root.replaceChildren(revealEl);
@@ -264,7 +266,7 @@ export function Deck({ plan, locale, onReport, onReady, fill = false }: DeckProp
     };
     // `locale` is read through Paraglide while building; it is here to rebuild on a switch.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [built, locale, onReport, onReady, loadRemoteImages]);
+  }, [built, locale, onReport, onReady, loadRemoteImages, agenda]);
 
   // Switching frames re-scales the slide in place; nothing is re-measured.
   useEffect(() => {

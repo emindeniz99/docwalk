@@ -1,3 +1,4 @@
+import { AGENDA_ID, agendaEntries, agendaIndex } from "../sectioning/agenda";
 import type { Section, SectionPlan } from "../sectioning/sectionize";
 import { nodesToHtml, type HtmlOptions, type RenderContext } from "../render/toHtml";
 import "../render/content.css";
@@ -72,11 +73,60 @@ function unnestSections(body: HTMLElement): void {
 }
 
 /**
+ * The agenda slide (decision 183): a numbered list of the sections
+ * `agendaEntries` names, each a link to its section, or `null` when there are
+ * fewer than two. A heading's text goes in as a text node, never as markup.
+ * A list longer than the slide is split by item like any list (paginate.ts).
+ */
+export function buildAgenda(plan: SectionPlan): HTMLElement | null {
+  const entries = agendaEntries(plan);
+  if (entries.length === 0) return null;
+  const el = document.createElement("section");
+  el.dataset["docwalkId"] = AGENDA_ID;
+  el.dataset["kind"] = "agenda";
+  el.dataset["title"] = m.deck_agenda();
+
+  const slide = document.createElement("div");
+  slide.className = "docwalk-slide";
+  const body = document.createElement("div");
+  body.className = "docwalk-slide-body";
+  const title = document.createElement("h2");
+  title.textContent = m.deck_agenda();
+  const list = document.createElement("ol");
+  list.className = "docwalk-agenda";
+  for (const section of entries) {
+    const link = document.createElement("a");
+    link.setAttribute("href", `#${section.id}`);
+    link.textContent = section.title || section.id;
+    const item = document.createElement("li");
+    item.append(link);
+    list.append(item);
+  }
+  body.append(title, list);
+  slide.append(body);
+
+  const diagnostic = document.createElement("p");
+  diagnostic.className = "docwalk-overflow";
+  diagnostic.setAttribute("role", "status");
+  diagnostic.hidden = true;
+  slide.append(diagnostic);
+  el.append(slide);
+  return el;
+}
+
+/**
  * Every slide gets the document's heading anchors (so a link to a sub-heading
  * finds its slide) and its definitions (so a footnote or link reference
- * resolves on the slide that uses it, wherever it is defined).
+ * resolves on the slide that uses it, wherever it is defined). With `agenda`,
+ * the agenda slide goes where `agendaIndex` puts it.
  */
-export function buildSlides(plan: SectionPlan, options: HtmlOptions = {}): HTMLElement[] {
+export function buildSlides(
+  plan: SectionPlan,
+  { agenda = false, ...options }: HtmlOptions & { agenda?: boolean } = {},
+): HTMLElement[] {
   const context = { ...options, headingIds: plan.headingIds, definitions: plan.definitions };
-  return plan.sections.map((s) => buildSlide(s, context));
+  const slides = plan.sections.map((s) => buildSlide(s, context));
+  const agendaSlide = agenda ? buildAgenda(plan) : null;
+  if (agendaSlide) slides.splice(agendaIndex(plan, agendaEntries(plan)), 0, agendaSlide);
+  return slides;
 }

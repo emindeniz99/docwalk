@@ -814,8 +814,8 @@ the countdown on a phone, saved marks, comments), with findings written here.
 
 Every feature ranked in [`docs/feature-gaps.md`](./docs/feature-gaps.md)
 for the last round is built. On 2026-11-16 the owner picked three for the next
-round, from that file's candidates; none is urgent. Items 1 and 2 are built;
-3 is not started. Each
+round, from that file's candidates; none is urgent. Items 1, 2 and 3 are
+built. Each
 starts with a decision row (the lead's range, 170 onward), then failing tests,
 then code.
 
@@ -863,10 +863,26 @@ then code.
      `role="none"` and the hidden print frame (`aria-hidden`, `inert`) when it
      builds that tree; a real print dialog in any engine (the tests stub
      `print()`); Safari.
-3. **An agenda slide and section progress.** An optional agenda slide built
-   from the headings, and a small "section 3 of 8" progress mark while
-   presenting. Both come from the structure, with no new Markdown syntax
-   (rule 1), and both can be switched off in the viewer.
+3. Done 2026-12-03 (decision 183, the lead's reading; waits for the owner):
+   **an agenda slide and section progress.** More actions › Show an agenda
+   slide (off by default) adds a slide after the cover that lists the deck's
+   chosen sections at its top slide level, each a link, addressed
+   `Agenda/<n>` and split by item when it is long. Show section progress when
+   presenting (on by default) puts "Section 3 of 8" in the presenting bar
+   after the counter; it counts sections, not pages. The palette has both
+   switches, and both live in `localStorage`. The presenter window builds the
+   agenda from the addresses the bridge sends; a follower adds it once the
+   presenter's address names it. Tests: `src/sectioning/agenda.test.ts` (15),
+   `src/deck/agenda.browser.test.ts` (4), `e2e/agenda.spec.ts` (10, three
+   engines).
+   - Left open, each the owner's call: the default (off for the agenda, on
+     for the mark); a follower's agenda lists every section, not the
+     presenter's choice (decision 100's limit); the mark leaves the bar on a
+     landscape head under 1120 px, so a 1024 by 768 projector and a phone on
+     its side never show it; the palette's text search also finds a title on
+     the agenda page.
+   - Not verified: a real phone, tablet or projector; a screen reader (the
+     mark is plain text in the bar, read in order after the counter).
 
 After that round, re-check the survey as its "Re-check" section says.
 
