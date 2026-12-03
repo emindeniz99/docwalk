@@ -368,6 +368,73 @@ describe("the sidecar format with tombstones, names and diagram signatures", () 
     expect(parseCommentsText(file([{ ...comment(), author }])).ok).toBe(false);
   });
 
+  test("the time of the last text change round-trips after `updated` (decisions 171 and 185)", () => {
+    // Without it the panel cannot tell a reopened comment from an edited one.
+    const c = comment({ updated: 1_700_000_000_900, edited: 1_700_000_000_500 });
+    const text = serializeComments([c]);
+    expect(Object.keys((JSON.parse(text) as { comments: object[] }).comments[0]!)).toEqual([
+      "id",
+      "anchor",
+      "text",
+      "created",
+      "updated",
+      "edited",
+      "resolved",
+    ]);
+    expect(parseCommentsText(text)).toEqual({ ok: true, comments: [c], deleted: [] });
+  });
+
+  test("a comment without `edited` is written and read without the key, as before 171", () => {
+    // An older build's file reads unchanged, and a comment never resolved or
+    // edited here writes exactly what an older build reads.
+    expect(
+      Object.keys(
+        (JSON.parse(serializeComments([comment()])) as { comments: object[] }).comments[0]!,
+      ),
+    ).not.toContain("edited");
+    const parsed = parseCommentsText(file([comment()]));
+    expect(parsed.ok && "edited" in parsed.comments[0]!).toBe(false);
+  });
+
+  test.each([
+    ["a negative time", -1],
+    ["a time that is not a whole number", 1.5],
+    ["a time that is not a date", Number.MAX_VALUE],
+    ["text", "yesterday"],
+  ])("refuses `edited` as %s, like any other time", (_name, edited) => {
+    expect(parseCommentsText(file([{ ...comment(), edited }])).ok).toBe(false);
+  });
+
+  test("`edited` is never after `updated`: a later one, forged or skewed, reads as `updated`", () => {
+    // The text cannot have changed after the comment last changed; a forged
+    // time must not make a comment read "edited" more than its own copy says.
+    vi.useFakeTimers({ now: 1_800_000_000_000 });
+    try {
+      const forged = parseCommentsText(
+        file([{ ...comment(), updated: 1_700_000_000_400, edited: 8.64e15 }]),
+      );
+      expect(forged.ok && forged.comments[0]?.edited).toBe(1_700_000_000_400);
+      const late = parseCommentsText(
+        file([{ ...comment(), updated: 1_700_000_000_400, edited: 1_700_000_000_500 }]),
+      );
+      expect(late.ok && late.comments[0]?.edited).toBe(1_700_000_000_400);
+      // A second parse of what the first returned changes nothing.
+      const again = parseCommentsText(serializeComments(late.ok ? late.comments : []));
+      expect(again.ok && again.comments[0]?.edited).toBe(1_700_000_000_400);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a merge keeps the `edited` of the copy that wins", () => {
+    // Text and its time travel together: the newer copy brings both.
+    const mine = comment({ id: "a", text: "changed", created: 10, updated: 30, edited: 30 });
+    const theirs = comment({ id: "a", created: 10, updated: 40, edited: 10, resolved: true });
+    expect(merge([mine], [theirs])?.comments).toEqual([theirs]);
+    expect(merge([theirs], [mine])?.comments).toEqual([theirs]);
+    expect(merge([], [mine])?.comments).toEqual([mine]);
+  });
+
   test("a diagram signature is optional on a node anchor and must be short hex", () => {
     const node = { kind: "node", heading: "arch", diagram: 0, node: "a" };
     const withSig = parseCommentsText(

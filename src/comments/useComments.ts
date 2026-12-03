@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { LoadedDocument } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
 import { draftHeld, draftWouldBeReplaced } from "../share/draft";
+import { isDocHash, readFragment } from "../share/fragment";
 import { readAuthor, writeAuthor } from "./author";
 import { contentKey, DRAFT_ALIAS, legacySourceKey, sourceKey } from "./identity";
 import { commentsParam, decodeComments, hashWithoutComments } from "./payload";
@@ -137,7 +138,14 @@ export function useComments({
 
   // ---- Comments a share link carries ------------------------------------
   // Read at once: the link's hash is rewritten as the deck navigates.
-  const pending = useRef<{ raw: string; set: CommentSet | null } | null>(null);
+  /**
+   * `forDoc` is the text of the document a `#doc=…&c=…` link opens (null when
+   * it is damaged): its comments wait for that document, not the one on screen
+   * when the link was pasted into this tab's address bar.
+   */
+  const pending = useRef<{ raw: string; set: CommentSet | null; forDoc?: string | null } | null>(
+    null,
+  );
   /** Whether the current document came from a link (share fragment, `?src=`, `?repo=`). */
   const linkDoc = useRef(false);
   /** Merges the link's comments once both they and the document's own have loaded. */
@@ -145,19 +153,22 @@ export function useComments({
   const readLink = useCallback((hash: string) => {
     const raw = commentsParam(hash);
     if (raw === null) return;
-    const entry: { raw: string; set: CommentSet | null } = { raw, set: null };
+    const entry: NonNullable<typeof pending.current> = { raw, set: null };
     pending.current = entry;
-    void decodeComments(raw).then((result) => {
-      if (pending.current !== entry) return;
-      if (!result.ok) {
-        pending.current = null;
-        replaceHash(hashWithoutComments(location.hash));
-        notify.current({ message: result.message, tone: "error" });
-        return;
-      }
-      entry.set = { comments: result.comments, deleted: result.deleted };
-      applyPending.current();
-    });
+    void Promise.all([decodeComments(raw), isDocHash(hash) ? readFragment(hash) : undefined]).then(
+      ([result, forDoc]) => {
+        if (pending.current !== entry) return;
+        if (!result.ok) {
+          pending.current = null;
+          replaceHash(hashWithoutComments(location.hash));
+          notify.current({ message: result.message, tone: "error" });
+          return;
+        }
+        entry.set = { comments: result.comments, deleted: result.deleted };
+        if (forDoc !== undefined) entry.forDoc = forDoc;
+        applyPending.current();
+      },
+    );
   }, []);
   const [startHash] = useState(() => location.hash);
   useEffect(() => {
@@ -249,6 +260,13 @@ export function useComments({
       const entry = pending.current;
       const { key, comments, deleted } = stateRef.current;
       if (!entry?.set || key === null) return;
+      // Not this link's document yet: the one it opens is still loading, or was not opened.
+      if (
+        entry.forDoc !== undefined &&
+        (doc?.source.kind !== "fragment" || doc.markdown !== entry.forDoc)
+      ) {
+        return;
+      }
       pending.current = null;
       replaceHash(hashWithoutComments(location.hash));
       if (!linkDoc.current) {
@@ -284,19 +302,27 @@ export function useComments({
   });
 
   // ---- Document identity ---------------------------------------------------
-  const editedTo = useRef<string | null>(null);
+  /**
+   * Texts edits have produced and no render has shown yet, oldest first. A
+   * second edit can arrive after the first one's render and before this hook's
+   * effect sees it, so the effect looks for the text among them, not only at
+   * the last one.
+   */
+  const editedTo = useRef<string[]>([]);
   const aliased = useRef<string | null>(null);
   const markEdit = useCallback((markdown: string) => {
-    editedTo.current = markdown;
+    editedTo.current.push(markdown);
   }, []);
 
   useEffect(() => {
     if (!store) return;
     const key = stateRef.current.key;
-    if (doc && editedTo.current !== null && editedTo.current === doc.markdown && key !== null) {
+    const edit = doc ? editedTo.current.indexOf(doc.markdown) : -1;
+    if (doc && edit !== -1 && key !== null) {
       // An edit: same document, same comments. If the edit made it the draft,
-      // the draft alias finds these comments again after a reload.
-      editedTo.current = null;
+      // the draft alias finds these comments again after a reload. Later edits
+      // wait for their own render.
+      editedTo.current.splice(0, edit + 1);
       const own = doc.source.kind === "paste" || doc.source.kind === "file";
       if (own && aliased.current !== key && !draftWouldBeReplaced()) {
         aliased.current = key;
@@ -304,7 +330,7 @@ export function useComments({
       }
       return;
     }
-    editedTo.current = null;
+    editedTo.current = [];
     let live = true;
     // No mutation may land on the previous document's key while this one loads.
     stateRef.current = EMPTY;
@@ -416,13 +442,17 @@ export function useComments({
     },
     [change],
   );
+  // `edited` is the time the text last changed (decisions 171 and 185): an edit
+  // that keeps the text changes nothing, and a resolve leaves the time alone.
   const update = useCallback(
     (id: string, text: string) =>
       change((set) => ({
         ...set,
-        comments: set.comments.map((c) =>
-          c.id === id ? { ...c, text, updated: Math.max(Date.now(), c.updated + 1) } : c,
-        ),
+        comments: set.comments.map((c) => {
+          if (c.id !== id || c.text === text) return c;
+          const updated = Math.max(Date.now(), c.updated + 1);
+          return { ...c, text, updated, edited: updated };
+        }),
       })),
     [change],
   );
@@ -430,9 +460,18 @@ export function useComments({
     (id: string, resolved: boolean) =>
       change((set) => ({
         ...set,
-        comments: set.comments.map((c) =>
-          c.id === id ? { ...c, resolved, updated: Math.max(Date.now(), c.updated + 1) } : c,
-        ),
+        comments: set.comments.map((c) => {
+          if (c.id !== id) return c;
+          // Nothing on this comment has changed since it was written, so its text dates from
+          // then; without the field, the reopen would read as an edit under the old rule.
+          const untouched = c.edited === undefined && c.updated === c.created;
+          return {
+            ...c,
+            ...(untouched ? { edited: c.created } : {}),
+            resolved,
+            updated: Math.max(Date.now(), c.updated + 1),
+          };
+        }),
       })),
     [change],
   );

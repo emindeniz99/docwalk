@@ -2,9 +2,10 @@
  * Comment storage in IndexedDB (decision 55): one record per document
  * identity, plus aliases (the draft slot). Nothing leaves the browser.
  *
- * IndexedDB can be missing (some private modes), blocked or full. Then the
- * store keeps comments in memory for this page and says so (`persistent`
- * is false), instead of failing: the panel tells the user to export.
+ * IndexedDB can be missing (some private modes), blocked, full or silent (an
+ * open that never answers, decision 186). Then the store keeps comments in
+ * memory for this page and says so (`persistent` is false), instead of
+ * failing: the panel tells the user to export.
  * What it reads back is validated like any other input (decision 46).
  */
 import * as v from "valibot";
@@ -72,9 +73,20 @@ function committed(tx: IDBTransaction): Promise<void> {
   });
 }
 
+/**
+ * How long an IndexedDB open may go unanswered before IndexedDB counts as
+ * missing for this page (decision 186). Saved marks use it too.
+ */
+export const OPEN_TIMEOUT_MS = 5000;
+
 function openDb(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, DB_VERSION);
+    let givenUp = false;
+    const timer = setTimeout(() => {
+      givenUp = true;
+      reject(new Error("IndexedDB open did not answer"));
+    }, OPEN_TIMEOUT_MS);
     req.addEventListener("upgradeneeded", () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(DOCS)) db.createObjectStore(DOCS, { keyPath: "key" });
@@ -82,12 +94,24 @@ function openDb(name: string): Promise<IDBDatabase> {
         db.createObjectStore(ALIASES, { keyPath: "name" });
     });
     req.addEventListener("success", () => {
+      clearTimeout(timer);
+      // This page went on without it: an open connection would only hold up other tabs.
+      if (givenUp) {
+        req.result.close();
+        return;
+      }
       // Let another tab upgrade or delete the database instead of blocking it forever.
       req.result.addEventListener("versionchange", () => req.result.close());
       resolve(req.result);
     });
-    req.addEventListener("error", () => reject(req.error ?? new Error("IndexedDB open failed")));
-    req.addEventListener("blocked", () => reject(new Error("IndexedDB open blocked")));
+    req.addEventListener("error", () => {
+      clearTimeout(timer);
+      reject(req.error ?? new Error("IndexedDB open failed"));
+    });
+    req.addEventListener("blocked", () => {
+      clearTimeout(timer);
+      reject(new Error("IndexedDB open blocked"));
+    });
   });
 }
 

@@ -156,6 +156,104 @@ test("a document whose saved comments cannot be read says so instead of claiming
   );
 });
 
+/** Shows a fixed list of comments in the side panel. */
+function showList(comments: DocComment[]) {
+  const api: CommentsApi = {
+    comments,
+    deleted: [],
+    ready: true,
+    key: "sha256:test",
+    legacyKey: null,
+    unidentified: false,
+    persistent: true,
+    unreadable: false,
+    author: "",
+    setAuthor: () => {},
+    markEdit: () => {},
+    add: () => true,
+    update: () => {},
+    remove: () => {},
+    setResolved: () => {},
+    importFile: async () => ({ message: "", tone: "info" }),
+  };
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  act(() =>
+    root!.render(
+      h(CommentsPanel, {
+        isOpen: true,
+        onClose: () => {},
+        sheet: false,
+        api,
+        index,
+        nodes: new Map(),
+        defaultAnchor: null,
+        focusAnchor: null,
+        onGoTo: () => {},
+        sidecarName: "doc.comments.json",
+      }),
+    ),
+  );
+}
+
+/** The meta line ("date · edited · resolved") of the comment that says `text`. */
+const metaOf = (text: string) =>
+  [...document.querySelectorAll(".docwalk-comments-item")]
+    .find((item) => item.querySelector(".docwalk-comments-text")?.textContent === text)
+    ?.querySelector(".docwalk-comments-meta")?.textContent;
+
+/** The filter button that lists resolved comments. */
+const resolvedFilter = () =>
+  [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) =>
+    b.textContent?.startsWith("Resolved"),
+  )!;
+
+describe('"edited" means the text changed (decisions 171 and 185)', () => {
+  const at = 1_700_000_000_000;
+  const goals: Anchor = { kind: "heading", slug: "goals" };
+  const c = (text: string, over: Partial<DocComment>): DocComment => ({
+    id: text.replaceAll(" ", "-"),
+    anchor: goals,
+    text,
+    created: at,
+    updated: at,
+    resolved: false,
+    ...over,
+  });
+
+  test("a reopened comment whose text never changed does not read edited", () => {
+    // Reopening moved `updated`; the text still dates from the comment's creation.
+    showList([c("Reopened", { updated: at + 2, edited: at })]);
+    expect(metaOf("Reopened")).toBeDefined();
+    expect(metaOf("Reopened")).not.toContain("edited");
+  });
+
+  test("a comment whose text changed reads edited, open or resolved", async () => {
+    showList([
+      c("Changed", { updated: at + 5, edited: at + 5 }),
+      c("Changed then resolved", { updated: at + 9, edited: at + 5, resolved: true }),
+    ]);
+    expect(metaOf("Changed")).toContain("edited");
+    await userEvent.click(resolvedFilter());
+    await expect.poll(() => metaOf("Changed then resolved")).toContain("edited");
+  });
+
+  test("a comment written before 171 has no field and reads as it did", async () => {
+    // Shared links and sidecar files from older builds keep their old label.
+    showList([
+      c("Old and changed", { updated: at + 5 }),
+      c("Old and untouched", {}),
+      c("Old and resolved", { updated: at + 5, resolved: true }),
+    ]);
+    expect(metaOf("Old and changed")).toContain("edited");
+    expect(metaOf("Old and untouched")).not.toContain("edited");
+    await userEvent.click(resolvedFilter());
+    await expect.poll(() => metaOf("Old and resolved")).toBeDefined();
+    expect(metaOf("Old and resolved")).not.toContain("edited");
+  });
+});
+
 /** A comment on node `node` of the one diagram under Goals. */
 const on = (node: string, id: string, created: number): DocComment => ({
   id,

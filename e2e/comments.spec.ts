@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { deflateRawSync } from "node:zlib";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { docLink, ready, replaceSource } from "./helpers";
@@ -156,6 +157,109 @@ test("edit, resolve and delete a comment", async ({ page }) => {
   await expect(panel(page).getByText("No resolved comments.")).toBeVisible();
   // Focus does not fall to the page when the comment's buttons go away.
   await expect(panel(page).getByRole("heading", { name: "Comments" })).toBeFocused();
+});
+
+test("a comment resolved and reopened without an edit does not read edited (decisions 171, 185)", async ({
+  page,
+}) => {
+  // "edited" says the text changed; a reopen changed only the comment's state.
+  await openWithDoc(page);
+  await addComment(page, "Goals", "Untouched text");
+  const item = panel(page).locator(".docwalk-comments-item");
+  await item.getByRole("button", { name: "Resolve comment" }).click();
+  await panel(page).getByRole("radio", { name: "Resolved (1)" }).click();
+  await item.getByRole("button", { name: "Reopen comment" }).click();
+  await panel(page).getByRole("radio", { name: "Open (1)" }).click();
+  await expect(item).toContainText("Untouched text");
+  await expect(item.locator(".docwalk-comments-meta")).not.toContainText("edited");
+  // A reload reads the stored copy, which must carry the same answer.
+  await page.reload();
+  await page.getByRole("button", { name: /^Comments/ }).click();
+  await expect(item).toContainText("Untouched text");
+  await expect(item.locator(".docwalk-comments-meta")).not.toContainText("edited");
+});
+
+/** Starts presenting from the header and waits for the present view. */
+async function present(page: Page) {
+  await page.getByRole("button", { name: "Present" }).first().click();
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "present");
+}
+
+/** Leaves presenting with Escape, as app.spec does on every engine. */
+async function stopPresenting(page: Page) {
+  await page.locator(".reveal").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "edit");
+}
+
+test("text typed in the panel is still there after presenting (decision 135)", async ({ page }) => {
+  // Presenting unmounted the whole panel, and a half-written comment with it.
+  await openWithDoc(page);
+  const box = panel(page).getByRole("textbox", { name: "New comment" });
+  await box.fill("Half a thought");
+  await present(page);
+  await expect(panel(page)).toBeHidden();
+  await stopPresenting(page);
+  await expect(panel(page)).toBeVisible();
+  await expect(box).toHaveValue("Half a thought");
+});
+
+test("a commented diagram node does not glow while presenting (decision 94)", async ({ page }) => {
+  // Comment marks are off while presenting: the audience sees the slide as written.
+  await openWithDoc(page);
+  await addComment(page, /API gateway \(api_gw\)/, "Do we need a gateway?");
+  const glowing = () =>
+    page
+      .locator(".docwalk-deck-pane g.node")
+      .evaluateAll((nodes) => nodes.filter((n) => getComputedStyle(n).filter !== "none").length);
+  await expect.poll(glowing).toBe(1);
+  await present(page);
+  await expect.poll(glowing).toBe(0);
+  await stopPresenting(page);
+  await expect.poll(glowing).toBe(1);
+});
+
+test("a link with comments pasted over another linked document gives them to the new one (decision 65)", async ({
+  page,
+}) => {
+  // Pasting a share link into the address bar changes only the hash. The
+  // link's comments decoded before the new document took over, and merged
+  // into the document still on screen.
+  const OTHER = "# Other plan\n\n## Goals\n\nElsewhere.\n";
+  const carried = deflateRawSync(
+    JSON.stringify({
+      format: "docwalk-comments",
+      version: 1,
+      comments: [
+        {
+          id: "carried-by-the-link",
+          anchor: { kind: "heading", slug: "goals" },
+          text: "Carried by the link",
+          created: 1_700_000_000_000,
+          updated: 1_700_000_000_000,
+          resolved: false,
+        },
+      ],
+    }),
+  ).toString("base64url");
+  await ready(page, docLink(OTHER));
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(2);
+  await page.evaluate(
+    (hash) => {
+      location.hash = hash;
+    },
+    `${docLink(DOC).slice(1)}&c=${carried}`,
+  );
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(4);
+  await page.getByRole("button", { name: /^Comments/ }).click();
+  await expect(panel(page).getByText("Carried by the link")).toBeVisible();
+
+  // The document that was on screen keeps none of them.
+  await page.evaluate((hash) => {
+    location.hash = hash;
+  }, docLink(OTHER).slice(1));
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(2);
+  await expect(panel(page).getByText("No open comments.")).toBeVisible();
 });
 
 test("export the sidecar, refuse a hostile one, import a valid one", async ({ page }, info) => {

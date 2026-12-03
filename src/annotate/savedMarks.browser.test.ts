@@ -288,7 +288,46 @@ describe("Delete saved marks", () => {
   });
 });
 
+/**
+ * Stands in for an IndexedDB whose open never answers (Safari on iOS 14.6 and
+ * macOS 11.4 shipped one), and lets the test answer it late.
+ */
+function silentOpen() {
+  const listeners = new Map<string, () => void>();
+  const db = { close: vi.fn<() => void>(), addEventListener: () => {} };
+  const request = {
+    result: db,
+    addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+  };
+  const open = vi
+    .spyOn(IDBFactory.prototype, "open")
+    .mockImplementation(() => request as unknown as IDBOpenDBRequest);
+  return { db, open, answer: () => listeners.get("success")?.() };
+}
+
 describe("the IndexedDB store", () => {
+  test("an open that never answers gives a memory store after 5 seconds (decision 186)", async () => {
+    // The annotation layer is built once the document's marks are in: with the
+    // open left waiting it never came up, and the pen and laser were gone.
+    const { db, open, answer } = silentOpen();
+    vi.useFakeTimers();
+    try {
+      let store: MarksStore | null = null;
+      void openMarksStore(freshDb()).then((s) => (store = s));
+      await vi.advanceTimersByTimeAsync(4900);
+      expect(store).toBeNull();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(store).not.toBeNull();
+      expect(store!.persistent).toBe(false);
+      // A database that opens after that is closed, so it holds up no other tab.
+      answer();
+      expect(db.close).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+      open.mockRestore();
+    }
+  });
+
   test("a clear that writes a replacement is one transaction: a record the store refuses leaves both keys as they were (decision 132)", async () => {
     const store = await openMarksStore(freshDb());
     await store.put(rec("old", "x/1"));

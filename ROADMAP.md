@@ -819,12 +819,15 @@ smallest first; each needs a failing test before code:
   now wait until the phone holds both answers. Alone on two busy cores it
   passed 40 of 40 before and after; with the hello window stretched to
   400 ms the old tests failed 9 and 10 of 10, the new ones 0 of 10.
-- Comments: a reopened comment reads "edited" although its text never changed.
-  A comment stores one time for any change, and a reopen must move it for
-  merges to work, so the label needs a stored time of the last text change
-  (an optional `edited` field in `DocComment`, set by `update` only). The
-  owner chose that field on 2026-11-16 (decision 171): build it, test first. Drafts typed in the panel are
-  lost when presenting starts, because the whole panel unmounts there.
+- Comments: done 2026-12-03 (merged) (decisions 171 and 185).
+  A comment remembers when its text last changed: `update` sets `edited` when
+  the text changes, and the first resolve of a comment nothing has touched
+  sets it to `created`, since 171 alone left such a comment reading "edited"
+  after a reopen (185). The panel shows "edited" from the field and keeps the
+  old rule for a comment without it. The sidecar, the link, IndexedDB and
+  merges keep it, bounded by `updated`; saving the text a comment already has
+  changes nothing. Text typed in the panel now survives presenting: the panel
+  stays mounted, closed, while comments are off.
 - Flaky whiteboard test, fixed 2026-12-03 (decision 187): CI's WebKit failed
   `e2e/map.spec.ts:135`, which presses W right after the slide count shows,
   with no board open. The annotation layer comes up 10 to 220 ms after that
@@ -845,23 +848,42 @@ smallest first; each needs a failing test before code:
   `localStorage`, so no `storage` event crosses between them. A -1 at line
   190 needs the layer off the deck pane after `penLayerOn` saw it, which only
   a second rebuild of the same deck explains; nothing found starts one.
-- Eraser (drauu 1.0): a drag cut short by a slide change or the whiteboard
-  toggle removes strokes from the screen and not from the saved record, so they
-  return after a reload. This sits in drauu's eraser model and is left. (An
-  eraser click that erased nothing no longer adds an undo step: `layer.ts`
-  hands drauu none, 2026-11-14.)
+- Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
+  the whiteboard toggle took strokes off the screen and not out of the saved
+  record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
+  as if released: one undo step, and the slide's record hears what is left.
+  (An eraser click that erased nothing adds no undo step: `layer.ts` hands
+  drauu none, 2026-11-14.)
 - Fixed 2026-11-14 on `fix/next-up-2`: Start pressed twice with an invalid
   countdown target announces the message each time; an image-only line of a
   code view is named by its alt text (138); a blocked image in the table view
   is no button.
-- Suspected, not shown from the code: a `#doc=…&c=…` link pasted into a tab
-  that shows another document may merge its comments into the wrong one; two
-  fast edits may detach a draft's comments; the glow on commented diagram nodes
-  shows while presenting; a link or file can overwrite a local comment's text
-  if it knows the id (row 65's "last edit wins"); a stage constructor that
-  throws leaves the page inert under an empty focus overlay; saved marks are
-  left out of an export when a slide's text changed after the last rebuild; the
-  annotation layer is never built if IndexedDB never answers.
+- Suspected items, checked 2026-12-03 on `feat/comment-edited`, each fix after
+  a test that failed first:
+  - Fixed: a `#doc=…&c=…` link pasted into a tab that showed another linked
+    document merged its comments into that document (the e2e test failed 4 of
+    4 on Chromium). The comments now wait for the document the link opens.
+  - Fixed: two fast edits. An edit that landed after the first edit's render
+    and before the comments hook's effect made the first text read as another
+    document, and a linked document took a new key. The hook keeps every edit
+    no render has shown yet.
+  - Fixed: the glow on commented diagram nodes showed while presenting; it now
+    clears while comments are off (94) and comes back after.
+  - Fixed (186): an IndexedDB open that never answers left comments without a
+    key and the annotation layer unbuilt. Each store gives the open 5 seconds,
+    then keeps to memory for the page.
+  - Works as row 65 says: a link or file that carries a comment's id with a
+    later `updated` replaces that comment's text here (`mergeSets`, "last edit
+    wins"). Holding such a copy back until the user agrees, as 119 does for
+    deletions, would change the rule; that is the owner's call.
+  - Confirmed from the code, not fixed: a stage constructor that throws.
+    `mountView` in `src/deck/focus.ts` makes the page inert and mounts the
+    overlay before it calls `makeStage`, and nothing catches a throw there, so
+    the page stays inert under an overlay with no toolbar and no key handler.
+    The fix (undo both and rethrow) needs a test that makes a real stage
+    throw first.
+  - Not reached: saved marks left out of an export when a slide's text
+    changed after the last rebuild.
 
 - Left by the fixes of 132: a comment stored before 132 under GitHub's old
   `-1` slug of a second heading with an empty slug, or on a diagram node under
@@ -871,11 +893,13 @@ smallest first; each needs a failing test before code:
   their fingerprint held the diagnostic's text, which `src/annotate/markKeys.ts`
   now leaves out, and marking the slide again replaces them (a one-time loss,
   noted in row 132); Delete saved marks closes an open whiteboard; a held file or
-  paste draft gets its alias when it opens, not at its first edit; on a layout
-  that types `+` or `-` with AltGr the zoom keys do nothing in the view (the
-  buttons work); when the old and the new key of a `?src=` document hold more
-  than 500 comments together, the move of 120 fails at every open and the old
-  key stays. Marks do the same past 105's caps (decision 137).
+  paste draft gets its alias when it opens, not at its first edit; when the
+  old and the new key of a `?src=` document hold more than 500 comments
+  together, the move of 120 fails at every open and the old key stays. Marks
+  do the same past 105's caps (decision 137). Fixed 2026-12-03: on a layout
+  that types `+` or `-` with AltGr the view's zoom keys did nothing, because
+  Windows reports AltGr as Ctrl and Alt; a key with the AltGraph state now
+  counts as plain. Not reached in that round: the old `-1` slugs.
 
 Still owed, by hand: the new features on a Mac trackpad, an iPhone and an
 iPad (focus views and their pan and zoom, the tour, the whiteboard and stylus,

@@ -33,6 +33,12 @@ export interface DocComment {
   /** Milliseconds since the epoch. */
   created: number;
   updated: number;
+  /**
+   * When the text last changed (decisions 171 and 185), never after `updated`.
+   * Absent on a comment never edited or resolved here, and on every comment an
+   * older build wrote; the panel keeps the old "edited" rule for those.
+   */
+  edited?: number | undefined;
   resolved: boolean;
 }
 

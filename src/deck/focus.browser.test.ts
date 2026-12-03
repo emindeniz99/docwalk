@@ -389,6 +389,19 @@ describe("the zoom keys leave the browser's own shortcuts alone (decisions 87 an
     press("=");
     expect(textScale(view)).toBeCloseTo(fit, 5);
   });
+
+  test("a + or - typed with AltGr zooms: Windows reports AltGr as Ctrl and Alt held", async () => {
+    // On a layout that types + or - with AltGr, the modifier check took the
+    // key for the browser's page zoom, and the view's zoom keys did nothing
+    // there. The browser does not page-zoom on AltGr either.
+    const { view } = await openKind(SHORT_CODE, "code");
+    const fit = textScale(view);
+    const altGr = { ctrlKey: true, altKey: true, modifierAltGraph: true } as KeyboardEventInit;
+    press("-", altGr);
+    expect(textScale(view)).toBeCloseTo(fit - 0.25, 5);
+    press("+", altGr);
+    expect(textScale(view)).toBeCloseTo(fit, 5);
+  });
 });
 
 describe("Safari's pinch gesture events (decision 127)", () => {

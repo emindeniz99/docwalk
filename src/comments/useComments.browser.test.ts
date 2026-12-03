@@ -1,4 +1,4 @@
-import { act, createElement as h } from "react";
+import { act, createElement as h, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { LoadedDocument } from "../inputs/types";
@@ -11,6 +11,7 @@ import {
   releaseDraft,
   saveDraft,
 } from "../share/draft";
+import { encodeDoc } from "../share/fragment";
 import { buildAnchorIndex, resolveAnchor } from "./anchors";
 import { AUTHOR_KEY } from "./author";
 import { contentKey, DRAFT_ALIAS } from "./identity";
@@ -206,6 +207,67 @@ describe("deleting a comment", () => {
   });
 });
 
+describe("when a comment's text last changed (decisions 171 and 185)", () => {
+  // A comment stores one `updated` for any change, and a reopen must move it
+  // for merges to work, so "edited" needs a time of its own.
+  test("resolving and reopening a comment never edited records that its text dates from its creation", async () => {
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    act(() => void api.current!.add(heading, "Plain"));
+    const added = api.current!.comments[0]!;
+    // Nothing has changed yet: the comment is written as a build before 171 wrote it.
+    expect("edited" in added).toBe(false);
+    act(() => api.current!.setResolved(added.id, true));
+    act(() => api.current!.setResolved(added.id, false));
+    const reopened = api.current!.comments[0]!;
+    expect(reopened.updated).toBeGreaterThan(added.created);
+    expect(reopened.edited).toBe(added.created);
+    await settle();
+    expect((await (await openCommentStore()).read(keyOf(doc))).comments).toEqual([reopened]);
+  });
+
+  test("an edit that changes the text moves `edited` with `updated`", async () => {
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    act(() => void api.current!.add(heading, "First take"));
+    const id = api.current!.comments[0]!.id;
+    act(() => api.current!.update(id, "Second take"));
+    const changed = api.current!.comments[0]!;
+    expect(changed.edited).toBe(changed.updated);
+    expect(changed.edited).toBeGreaterThan(changed.created);
+    // A later reopen moves `updated` and leaves the text's time alone.
+    act(() => api.current!.setResolved(id, true));
+    act(() => api.current!.setResolved(id, false));
+    expect(api.current!.comments[0]!.edited).toBe(changed.edited);
+    expect(api.current!.comments[0]!.updated).toBeGreaterThan(changed.updated);
+  });
+
+  test("saving the text a comment already has changes nothing", async () => {
+    // Otherwise Save without a change would read as an edit, or, on a comment
+    // without the field, move `updated` past `created` under the old rule.
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    act(() => void api.current!.add(heading, "Unchanged"));
+    const added = api.current!.comments[0]!;
+    act(() => api.current!.update(added.id, "Unchanged"));
+    expect(api.current!.comments[0]).toEqual(added);
+  });
+
+  test("a comment edited before 171 gets no field from a resolve: its text's time is unknown", async () => {
+    // `updated` after `created` may be an edit or a reopen; the old rule keeps reading it.
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    const old = comment({ updated: 1_700_000_060_000 });
+    await act(() => api.current!.importFile(sidecar([old])));
+    act(() => api.current!.setResolved(old.id, true));
+    expect("edited" in api.current!.comments[0]!).toBe(false);
+  });
+});
+
 describe("a ?src= document's key (decision 120)", () => {
   test("is the address without its query, and comments under the old key move to it once", async () => {
     const path = `https://docs.example/${crypto.randomUUID()}.md`;
@@ -361,6 +423,92 @@ function mountSwappable(doc: LoadedDocument) {
   render(doc);
   return { api, render, unmount: () => act(() => own.unmount()) };
 }
+
+describe("a share link pasted into the address bar (decision 65)", () => {
+  afterEach(() => history.replaceState(null, "", location.pathname));
+
+  test("waits for the document it opens, and never merges into the one on screen", async () => {
+    // Pasting `#doc=…&c=…` changes only the hash. The link's comments decode
+    // in a few milliseconds; the document behind them is decoded and rendered
+    // after that, so the comments merged into the document still on screen.
+    const shown: LoadedDocument = {
+      markdown: `# On screen ${crypto.randomUUID()}\n\n## Goals\n\nA.\n`,
+      source: { kind: "fragment" },
+    };
+    const linked = `# Linked ${crypto.randomUUID()}\n\n## Goals\n\nB.\n`;
+    const page = mountSwappable(shown);
+    await ready(page.api);
+    const shownKey = page.api.current!.key;
+
+    const hash = `#doc=${await encodeDoc(linked)}&c=${await encodeComments([comment()])}`;
+    history.replaceState(null, "", hash);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await settle(100);
+    expect(page.api.current!.key).toBe(shownKey);
+    expect(page.api.current!.comments).toEqual([]);
+    expect(notices).toEqual([]);
+
+    page.render({ markdown: linked, source: { kind: "fragment" } });
+    await expect.poll(() => page.api.current!.comments.map((c) => c.id)).toEqual([comment().id]);
+    expect(page.api.current!.key).toBe(await contentKey(linked));
+    await settle();
+    expect((await (await openCommentStore()).read(shownKey!)).comments).toEqual([]);
+    page.unmount();
+  });
+});
+
+/** The hook with a step that runs inside the commit, before the hook's own effects run. */
+function Racing({
+  doc,
+  report,
+  afterCommit,
+}: {
+  doc: LoadedDocument;
+  report: (api: CommentsApi) => void;
+  afterCommit?: (() => void) | undefined;
+}) {
+  report(useComments({ doc, onNotice: (notice) => notices.push(notice) }));
+  useLayoutEffect(() => afterCommit?.(), [afterCommit]);
+  return null;
+}
+
+describe("two edits in quick succession (decision 65)", () => {
+  afterEach(() => {
+    releaseDraft();
+    clearDraft();
+  });
+
+  test("keep the document's comments when the second arrives before the first is taken in", async () => {
+    // The hook compared the rendered text with the last edit it was told of.
+    // An edit that arrives after a render has committed and before the hook's
+    // effect has run (an agent write, an editor flush outside a key event)
+    // made the first text look like another document: a linked document then
+    // took a new key, and its comments were gone from the panel.
+    const opened = `# Linked ${crypto.randomUUID()}\n\n## Goals\n\nA.\n`;
+    const api: { current: CommentsApi | null } = { current: null };
+    const report = (a: CommentsApi) => (api.current = a);
+    const show = (markdown: string, kind: "fragment" | "paste", afterCommit?: () => void) =>
+      act(() =>
+        root!.render(h(Racing, { doc: { markdown, source: { kind } }, report, afterCommit })),
+      );
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    show(opened, "fragment");
+    await ready(api);
+    const key = api.current!.key;
+    act(() => void api.current!.add(heading, "Keep me"));
+
+    const first = `${opened}B`;
+    const second = `${first}C`;
+    api.current!.markEdit(first);
+    show(first, "paste", () => api.current!.markEdit(second));
+    show(second, "paste");
+    await settle();
+    expect(api.current!.key).toBe(key);
+    expect(api.current!.comments.map((c) => c.text)).toEqual(["Keep me"]);
+  });
+});
 
 describe("a heading whose GitHub slug is empty (decision 132)", () => {
   test("keeps its comment over a reload, and the comment exports and shares", async () => {

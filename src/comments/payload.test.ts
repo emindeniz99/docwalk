@@ -80,6 +80,20 @@ describe("share round trip", () => {
     });
   });
 
+  test("a link carries the time a comment's text last changed (decisions 171 and 185)", async () => {
+    // The recipient's panel must tell an edited comment from a reopened one, as the sender's did.
+    const timed: DocComment[] = [
+      { ...comments[0]!, updated: 5, edited: 1, resolved: false },
+      { ...comments[1]!, updated: 6, edited: 6 },
+    ];
+    const hash = `#c=${await encodeComments(timed)}`;
+    expect(await decodeComments(commentsParam(hash)!)).toEqual({
+      ok: true,
+      comments: timed,
+      deleted: [],
+    });
+  });
+
   test("a link carries the deletions too, so an old link cannot bring a deleted comment back", async () => {
     const deleted = [{ id: "c9", deleted: 99 }];
     const hash = `#c=${await encodeComments(comments, deleted)}`;
