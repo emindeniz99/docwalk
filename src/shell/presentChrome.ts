@@ -48,6 +48,8 @@ const CHROME_HINT_KEY = "docwalk.presentControlsHintSeen";
 const CARD_FRAME_KEY = "docwalk.presentCardFrame";
 /** Set ("true") when the viewer turned the agenda slide on (decision 183). */
 const AGENDA_KEY = "docwalk.agendaSlide";
+/** Set ("true") when the viewer turned the section progress mark off (decision 183). */
+const NO_PROGRESS_KEY = "docwalk.hideSectionProgress";
 
 /** The bar above the slide: counter, address, overview, Exit and the tools. */
 const BAR = ".docwalk-preview-head";
@@ -236,10 +238,16 @@ export function usePresentFrame(): PresentFrame {
 }
 
 let agendaSlide: boolean | null = null;
+let sectionProgress: boolean | null = null;
 
 function getAgendaSlide(): boolean {
   agendaSlide ??= read(AGENDA_KEY);
   return agendaSlide;
+}
+
+function getSectionProgress(): boolean {
+  sectionProgress ??= !read(NO_PROGRESS_KEY);
+  return sectionProgress;
 }
 
 /**
@@ -255,6 +263,17 @@ export function setAgendaSlide(on: boolean): void {
 
 export function useAgendaSlide(): boolean {
   return useSyncExternalStore(subscribe, getAgendaSlide, () => false);
+}
+
+/** "Show section progress when presenting" (decision 183): on by default, so only "off" is stored. */
+export function setSectionProgress(on: boolean): void {
+  sectionProgress = on;
+  write(NO_PROGRESS_KEY, !on);
+  for (const listener of listeners) listener();
+}
+
+export function useSectionProgress(): boolean {
+  return useSyncExternalStore(subscribe, getSectionProgress, () => true);
 }
 
 // ---- The hook -------------------------------------------------------------

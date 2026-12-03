@@ -44,7 +44,7 @@ import { SourceBanner } from "./inputs/SourceBanner";
 import { usePresenterWindow } from "./presenter/usePresenterWindow";
 import type { RemoteStatus } from "./remote/client";
 import { useRemoteRoom } from "./remote/useRemoteRoom";
-import { AGENDA_ID } from "./sectioning/agenda";
+import { AGENDA_ID, sectionProgress } from "./sectioning/agenda";
 import { applySelection } from "./sectioning/selection";
 import { parseMarkdown, sectionize, type LevelOption } from "./sectioning/sectionize";
 import { useDraftAutosave } from "./share/draft";
@@ -70,7 +70,7 @@ import { useDocument } from "./shell/useDocument";
 import { useLazyDialog } from "./shell/useLazyDialog";
 import { useMediaQuery } from "./shell/useMediaQuery";
 import { usePhonePane } from "./shell/usePhonePane";
-import { useAgendaSlide } from "./shell/presentChrome";
+import { useAgendaSlide, useSectionProgress } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
 import type { View } from "./shell/view";
 import { readInitialSections, useUrlSync } from "./url/useUrlSync";
@@ -341,6 +341,13 @@ export function App() {
   const agendaOn = useAgendaSlide();
   const [followAgenda, setFollowAgenda] = useState(false);
   if (follow && !followAgenda && presenterSection === AGENDA_ID) setFollowAgenda(true);
+  // "Section 3 of 8" while presenting: sections of the chosen set, numbered as on the agenda.
+  const progressOn = useSectionProgress();
+  const progress = useMemo(() => sectionProgress(selection.plan), [selection.plan]);
+  const sectionNumber =
+    view === "present" && progressOn && current
+      ? progress.numbers.get(current.sectionId)
+      : undefined;
   // reveal.js lays out on window resize, so nudge it when the deck comes back.
   useEffect(() => {
     if (!follow) return;
@@ -574,6 +581,7 @@ export function App() {
     setTheme,
     frame,
     agenda: agendaOn,
+    sectionProgress: progressOn,
     resolved,
     setLevel,
     locale,
@@ -918,6 +926,12 @@ export function App() {
                   ? "0 / 0"
                   : "…"}
             </strong>
+            {/* Text, not a live region: reveal.js already announces each slide (decision 183). */}
+            {sectionNumber !== undefined && (
+              <span className="docwalk-section-mark">
+                {m.present_section_progress({ n: sectionNumber, total: progress.total })}
+              </span>
+            )}
             <span className="docwalk-preview-address">{current?.address ?? ""}</span>
             {/* The header is gone on a follow screen (decision 113): its status and theme button live here. */}
             {follow && !followMap && subline}

@@ -1162,6 +1162,27 @@ kbd {
   }
 }
 
+/*
+ * "Section 3 of 8" while presenting (decision 183), after the page counter.
+ * It takes about 110 px with three-digit numbers, and the whole row with it
+ * about 1110 px (decision 133's row without it: 985 px). So in landscape a
+ * head under 1120 px leaves it out, as 133 leaves out the address, and the
+ * bar keeps one row. In portrait the bar may take another row: a phone's
+ * stage has room above the slide.
+ */
+.docwalk-section-mark {
+  flex: none;
+  white-space: nowrap;
+}
+
+@media (orientation: landscape) {
+  @container docwalk-present-pane (width < 1120px) {
+    .docwalk-app[data-view="present"] .docwalk-section-mark {
+      display: none;
+    }
+  }
+}
+
 .docwalk-preview-head[hidden] {
   display: none;
 }

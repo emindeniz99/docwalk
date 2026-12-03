@@ -6,6 +6,7 @@ import {
   Maximize,
   PanelTopDashed,
   PenLine,
+  Signpost,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -27,9 +28,11 @@ import {
   setAgendaSlide,
   setKeepChromeVisible,
   setPresentFrame,
+  setSectionProgress,
   useAgendaSlide,
   useKeepChromeVisible,
   usePresentFrame,
+  useSectionProgress,
 } from "./presentChrome";
 import { useMediaQuery } from "./useMediaQuery";
 
@@ -45,6 +48,7 @@ const KEEP_CONTROLS = "keep-present-controls";
 const FILL_SCREEN = "present-fill-screen";
 const STYLUS_DRAWS = "stylus-draws";
 const AGENDA_SLIDE = "agenda-slide";
+const SECTION_PROGRESS = "section-progress";
 
 /** Secondary header actions in one React Aria menu, so the header fits a phone. */
 export function MoreMenu({ actions }: { actions: MoreAction[] }) {
@@ -53,6 +57,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
   const fillScreen = usePresentFrame() === "fill";
   const stylusDraws = useStylusDraws();
   const agendaSlide = useAgendaSlide();
+  const sectionProgress = useSectionProgress();
   const editor = useStoredEditorChoice();
   const coarse = useMediaQuery(COARSE_POINTER);
   const locale = useLocale();
@@ -76,7 +81,8 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
             )}
           </MenuSection>
           {/* Checkbox items (decision 33's "always load" setting, decision 75's
-              presenting controls, decision 77's frame, decision 183's agenda), so their state is announced. */}
+              presenting controls, decision 77's frame, decision 183's agenda and
+              progress mark), so their state is announced. */}
           <MenuSection
             selectionMode="multiple"
             selectedKeys={[
@@ -85,6 +91,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
               ...(fillScreen ? [FILL_SCREEN] : []),
               ...(stylusDraws ? [STYLUS_DRAWS] : []),
               ...(agendaSlide ? [AGENDA_SLIDE] : []),
+              ...(sectionProgress ? [SECTION_PROGRESS] : []),
             ]}
             onSelectionChange={(keys) => {
               const on = (key: string) => keys === "all" || keys.has(key);
@@ -95,6 +102,8 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
                 setPresentFrame(on(FILL_SCREEN) ? "fill" : "card");
               if (on(STYLUS_DRAWS) !== stylusDraws) setStylusDraws(on(STYLUS_DRAWS));
               if (on(AGENDA_SLIDE) !== agendaSlide) setAgendaSlide(on(AGENDA_SLIDE));
+              if (on(SECTION_PROGRESS) !== sectionProgress)
+                setSectionProgress(on(SECTION_PROGRESS));
             }}
           >
             <MenuItem
@@ -157,7 +166,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
                 </>
               )}
             </MenuItem>
-            {/* Decision 183: the agenda slide, off by default. */}
+            {/* Decision 183: the agenda slide (off by default) and the section progress mark. */}
             <MenuItem id={AGENDA_SLIDE} textValue={m.more_agenda()} className="docwalk-menu-item">
               {({ isSelected }) => (
                 <>
@@ -167,6 +176,22 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
                     <ListOrdered size={16} aria-hidden="true" />
                   )}
                   {m.more_agenda()}
+                </>
+              )}
+            </MenuItem>
+            <MenuItem
+              id={SECTION_PROGRESS}
+              textValue={m.more_section_progress()}
+              className="docwalk-menu-item"
+            >
+              {({ isSelected }) => (
+                <>
+                  {isSelected ? (
+                    <Check size={16} aria-hidden="true" />
+                  ) : (
+                    <Signpost size={16} aria-hidden="true" />
+                  )}
+                  {m.more_section_progress()}
                 </>
               )}
             </MenuItem>
