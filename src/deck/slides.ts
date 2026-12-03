@@ -15,6 +15,8 @@ export function buildSlide(section: Section, options: RenderContext = {}): HTMLE
   el.dataset["docwalkId"] = section.id;
   el.dataset["kind"] = section.kind;
   el.dataset["title"] = section.title;
+  // The overflow check reports a slide with its section's source line (decision 180).
+  el.dataset["line"] = String(section.line);
 
   const slide = document.createElement("div");
   slide.className = "docwalk-slide";

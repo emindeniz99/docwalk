@@ -846,17 +846,31 @@ the countdown on a phone, saved marks, comments), with findings written here.
 
 Every feature ranked in [`docs/feature-gaps.md`](./docs/feature-gaps.md)
 for the last round is built. On 2026-11-16 the owner picked three for the next
-round, from that file's candidates; none is urgent and none is started. Each
+round, from that file's candidates; none is urgent. Item 1 is built; 2 and 3
+are not started. Each
 starts with a decision row (the lead's range, 170 onward), then failing tests,
 then code.
 
-1. **Overflow check from the command line and CI.** A command such as
-   `docwalk check README.md` renders a document in a headless browser with
-   docwalk's own pagination and reports every slide that carries an overflow
-   note or a diagram error, with its section address, and exits non-zero when
-   there are any. A team can run it on a pull request that changes a design
-   doc. No tool in the survey does this; deckrun's lint is textual only.
-   Measure in a real browser (rule 4), never by counting lines.
+1. Done 2026-12-03 (decision 180, the lead's reading; waits for the owner):
+   **the overflow check from the command line and CI.** `docwalk-check`, a
+   third workspace package in `check/`, renders each file with the app's own
+   build in headless Chromium and reports every slide with an overflow note
+   and every diagram that could not be drawn, as
+   `file:line  kind  <section-id>/<n>  note`; `--format json` and
+   `--format github` (annotations) are the machine forms. Exit 0 clean, 1
+   findings, 2 a broken run. The document enters as the draft, every request
+   to another origin is aborted, and the deck writes each section's source
+   line on its slides (`data-line`). Tests: `e2e/check.spec.ts` (7, the built
+   bin, Chromium) and `check/src/*.test.ts` (15).
+   - Left open, each the owner's call: publishing `docwalk-check` to npm
+     (the tarball is 5.9 MB, since it carries the app's build); a reusable
+     workflow for other repositories; a list of accepted findings, since a
+     "too small to read" diagram note fails the check like any other;
+     loading relative images from the document's folder, which the check
+     counts and does not measure today; the block's own line in place of the
+     section's.
+   - Not verified: Firefox and WebKit (the check is Chromium only); a
+     Playwright older or newer than 1.64.1; Windows and macOS.
 2. **Page numbers, a footer and bookmarks in the PDF export.** Slide numbers
    on each page, an optional footer with the document title, and PDF bookmarks
    from the section headings (Marp's `--pdf-outlines` is the model). The
