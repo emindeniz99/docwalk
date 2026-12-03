@@ -24,6 +24,13 @@ updates:
       semver-major-days: 30
       semver-minor-days: 7
       semver-patch-days: 7
+    ignore:
+      # @types/node describes the Node that runs the code: 24, from
+      # .tool-versions and `devEngines.runtime` in package.json. Types for a
+      # later major let code call APIs Node 24 lacks and still typecheck.
+      # Raise this bound in the same change that moves .tool-versions.
+      - dependency-name: "@types/node"
+        versions: [">=25"]
 
   # The workflows pin every action to a commit SHA; this keeps the pins and
   # their tag comments current.
