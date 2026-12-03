@@ -825,10 +825,26 @@ smallest first; each needs a failing test before code:
   (an optional `edited` field in `DocComment`, set by `update` only). The
   owner chose that field on 2026-11-16 (decision 171): build it, test first. Drafts typed in the panel are
   lost when presenting starts, because the whole panel unmounts there.
+- Flaky whiteboard test, fixed 2026-12-03 (decision 187): CI's WebKit failed
+  `e2e/map.spec.ts:135`, which presses W right after the slide count shows,
+  with no board open. The annotation layer comes up 10 to 220 ms after that
+  (412 ms on WebKit with two busy cores), and W pressed before it did nothing,
+  so a presenter's press was lost too. W and the toggle now leave a request
+  the layer takes when it comes up. On two busy cores the test passed 40 of
+  40 on WebKit before the fix and 40 of 40 after. With a 1.5 s delay built
+  into the layer's start it failed 10 of 10 on each engine before and passed
+  10 of 10 after; under the same delay three `e2e/whiteboard.spec.ts` tests
+  and the board test in `e2e/export.spec.ts` failed before and passed after.
 - Flaky candidate, found 2026-12-03, not reproduced: `src/App.browser.test.ts`,
   "pen marks across a deck rebuild" (line 190) expected the pen layer and got
   -1 once in the full `pnpm check` at load 17 on 4 cores; it passed 5 of 5
-  alone. Reproduce under load (CONTRIBUTING point 5) before changing it.
+  alone. On two busy cores it passed 40 of 40 alone, and in the whole file
+  20 of 20. The layer's start is not the cause: with the 1.5 s delay above the
+  test still passes, since `penLayerOn` waits for the layer. Another test file
+  switching the language is not either: Vitest's browser files do not share
+  `localStorage`, so no `storage` event crosses between them. A -1 at line
+  190 needs the layer off the deck pane after `penLayerOn` saw it, which only
+  a second rebuild of the same deck explains; nothing found starts one.
 - Eraser (drauu 1.0): a drag cut short by a slide change or the whiteboard
   toggle removes strokes from the screen and not from the saved record, so they
   return after a reload. This sits in drauu's eraser model and is left. (An
