@@ -158,6 +158,26 @@ test("edit, resolve and delete a comment", async ({ page }) => {
   await expect(panel(page).getByRole("heading", { name: "Comments" })).toBeFocused();
 });
 
+test("a comment resolved and reopened without an edit does not read edited (decisions 171, 185)", async ({
+  page,
+}) => {
+  // "edited" says the text changed; a reopen changed only the comment's state.
+  await openWithDoc(page);
+  await addComment(page, "Goals", "Untouched text");
+  const item = panel(page).locator(".docwalk-comments-item");
+  await item.getByRole("button", { name: "Resolve comment" }).click();
+  await panel(page).getByRole("radio", { name: "Resolved (1)" }).click();
+  await item.getByRole("button", { name: "Reopen comment" }).click();
+  await panel(page).getByRole("radio", { name: "Open (1)" }).click();
+  await expect(item).toContainText("Untouched text");
+  await expect(item.locator(".docwalk-comments-meta")).not.toContainText("edited");
+  // A reload reads the stored copy, which must carry the same answer.
+  await page.reload();
+  await page.getByRole("button", { name: /^Comments/ }).click();
+  await expect(item).toContainText("Untouched text");
+  await expect(item.locator(".docwalk-comments-meta")).not.toContainText("edited");
+});
+
 test("export the sidecar, refuse a hostile one, import a valid one", async ({ page }, info) => {
   await openWithDoc(page);
   await addComment(page, "Goals", "Exported comment");

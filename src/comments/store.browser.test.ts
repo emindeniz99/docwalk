@@ -142,6 +142,17 @@ describe("merging into the stored record (decisions 65 and 95)", () => {
     expect(await again.load("k")).toEqual([]);
   });
 
+  test("the time a comment's text last changed survives a merge and reopening (decisions 171 and 185)", async () => {
+    // The store reads every record through the schema, which drops unknown
+    // keys: a field it does not know would be gone after the first reload.
+    const name = dbName();
+    const reopened = { ...comment, id: "r", updated: 4, edited: 1 };
+    const changed = { ...second, updated: 6, edited: 6 };
+    await (await openCommentStore(name)).merge("k", { comments: [reopened, changed], deleted: [] });
+    const again = await openCommentStore(name);
+    expect(await again.read("k")).toEqual({ comments: [reopened, changed], deleted: [] });
+  });
+
   test("a record written before tombstones existed reads with none", async () => {
     const name = dbName();
     const store = await openCommentStore(name);

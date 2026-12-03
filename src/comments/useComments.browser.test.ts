@@ -206,6 +206,67 @@ describe("deleting a comment", () => {
   });
 });
 
+describe("when a comment's text last changed (decisions 171 and 185)", () => {
+  // A comment stores one `updated` for any change, and a reopen must move it
+  // for merges to work, so "edited" needs a time of its own.
+  test("resolving and reopening a comment never edited records that its text dates from its creation", async () => {
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    act(() => void api.current!.add(heading, "Plain"));
+    const added = api.current!.comments[0]!;
+    // Nothing has changed yet: the comment is written as a build before 171 wrote it.
+    expect("edited" in added).toBe(false);
+    act(() => api.current!.setResolved(added.id, true));
+    act(() => api.current!.setResolved(added.id, false));
+    const reopened = api.current!.comments[0]!;
+    expect(reopened.updated).toBeGreaterThan(added.created);
+    expect(reopened.edited).toBe(added.created);
+    await settle();
+    expect((await (await openCommentStore()).read(keyOf(doc))).comments).toEqual([reopened]);
+  });
+
+  test("an edit that changes the text moves `edited` with `updated`", async () => {
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    act(() => void api.current!.add(heading, "First take"));
+    const id = api.current!.comments[0]!.id;
+    act(() => api.current!.update(id, "Second take"));
+    const changed = api.current!.comments[0]!;
+    expect(changed.edited).toBe(changed.updated);
+    expect(changed.edited).toBeGreaterThan(changed.created);
+    // A later reopen moves `updated` and leaves the text's time alone.
+    act(() => api.current!.setResolved(id, true));
+    act(() => api.current!.setResolved(id, false));
+    expect(api.current!.comments[0]!.edited).toBe(changed.edited);
+    expect(api.current!.comments[0]!.updated).toBeGreaterThan(changed.updated);
+  });
+
+  test("saving the text a comment already has changes nothing", async () => {
+    // Otherwise Save without a change would read as an edit, or, on a comment
+    // without the field, move `updated` past `created` under the old rule.
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    act(() => void api.current!.add(heading, "Unchanged"));
+    const added = api.current!.comments[0]!;
+    act(() => api.current!.update(added.id, "Unchanged"));
+    expect(api.current!.comments[0]).toEqual(added);
+  });
+
+  test("a comment edited before 171 gets no field from a resolve: its text's time is unknown", async () => {
+    // `updated` after `created` may be an edit or a reopen; the old rule keeps reading it.
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    const old = comment({ updated: 1_700_000_060_000 });
+    await act(() => api.current!.importFile(sidecar([old])));
+    act(() => api.current!.setResolved(old.id, true));
+    expect("edited" in api.current!.comments[0]!).toBe(false);
+  });
+});
+
 describe("a ?src= document's key (decision 120)", () => {
   test("is the address without its query, and comments under the old key move to it once", async () => {
     const path = `https://docs.example/${crypto.randomUUID()}.md`;
