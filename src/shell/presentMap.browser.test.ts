@@ -106,11 +106,11 @@ const pane = () => document.querySelector<HTMLElement>(".docwalk-map-pane");
 const viewChoice = (el: HTMLElement, name: string) =>
   [...el.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === name)!;
 const presentMapButton = () =>
-  [...document.querySelectorAll<HTMLElement>(".docwalk-map-pane button")].find(
+  [...document.querySelectorAll<HTMLElement>(".docwalk-map-view button")].find(
     (b) => b.textContent === "Present the map",
   );
 const exitButton = () =>
-  [...document.querySelectorAll<HTMLElement>(".docwalk-map-pane button")].find(
+  [...document.querySelectorAll<HTMLElement>(".docwalk-map-view button")].find(
     (b) => b.textContent === "Exit",
   );
 const currentFrame = () =>
@@ -283,7 +283,7 @@ describe("leaving", () => {
     await expect.poll(() => shown(header(el))).toBe(true);
     // Decision 178: the page leaves the full screen it asked for, or the reader is left in a
     // full-screen document view with no Exit anywhere.
-    await expect.poll(() => document.fullscreenElement, "full screen ends too").toBeNull();
+    await expect.poll(() => document.fullscreenElement).toBeNull();
   });
 
   test("leaving presented slides by a palette command ends their full screen too (decision 178)", async () => {
