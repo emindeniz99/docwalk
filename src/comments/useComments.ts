@@ -302,19 +302,27 @@ export function useComments({
   });
 
   // ---- Document identity ---------------------------------------------------
-  const editedTo = useRef<string | null>(null);
+  /**
+   * Texts edits have produced and no render has shown yet, oldest first. A
+   * second edit can arrive after the first one's render and before this hook's
+   * effect sees it, so the effect looks for the text among them, not only at
+   * the last one.
+   */
+  const editedTo = useRef<string[]>([]);
   const aliased = useRef<string | null>(null);
   const markEdit = useCallback((markdown: string) => {
-    editedTo.current = markdown;
+    editedTo.current.push(markdown);
   }, []);
 
   useEffect(() => {
     if (!store) return;
     const key = stateRef.current.key;
-    if (doc && editedTo.current !== null && editedTo.current === doc.markdown && key !== null) {
+    const edit = doc ? editedTo.current.indexOf(doc.markdown) : -1;
+    if (doc && edit !== -1 && key !== null) {
       // An edit: same document, same comments. If the edit made it the draft,
-      // the draft alias finds these comments again after a reload.
-      editedTo.current = null;
+      // the draft alias finds these comments again after a reload. Later edits
+      // wait for their own render.
+      editedTo.current.splice(0, edit + 1);
       const own = doc.source.kind === "paste" || doc.source.kind === "file";
       if (own && aliased.current !== key && !draftWouldBeReplaced()) {
         aliased.current = key;
@@ -322,7 +330,7 @@ export function useComments({
       }
       return;
     }
-    editedTo.current = null;
+    editedTo.current = [];
     let live = true;
     // No mutation may land on the previous document's key while this one loads.
     stateRef.current = EMPTY;
