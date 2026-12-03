@@ -326,6 +326,17 @@ describe("annotation layer (decision 29)", () => {
   });
 });
 
+/** Starts an eraser drag down the middle of the slide, across a stroke drawn along it, and leaves it held. */
+function eraseHalfway(host: HTMLElement) {
+  layer!.setMode("pen");
+  stroke(host, [40, 150], [360, 150]);
+  layer!.setMode("eraser");
+  const svg = host.querySelector(DRAW) as SVGSVGElement;
+  pointer("pointerdown", svg, 200, 40);
+  for (let y = 60; y <= 260; y += 20) pointer("pointermove", svg, 200, y);
+  expect(marks(host)).toBe(0);
+}
+
 describe("what the layer reports to the mirror (decision 88)", () => {
   /** Observes the layer on a slide `a/1` and collects what it reports. */
   function observed() {
@@ -465,6 +476,36 @@ describe("what the layer reports to the mirror (decision 88)", () => {
     layer!.setKey("b/1#def", "b/1");
     expect(events.some((e) => e.kind === "cancel")).toBe(true);
     expect(ends(events)).toEqual([]);
+  });
+
+  test.each([
+    ["a change of slide", () => layer!.setKey("b/1#def", "b/1")],
+    ["opening the whiteboard", () => layer!.setBoard(BOARD)],
+  ])("an eraser drag cut short by %s reports what it erased, as one undo step", (_name, cut) => {
+    // drauu takes each crossed stroke off the screen as the eraser moves and
+    // records the drag only at pointerup, which a cut drag never gets. The
+    // slide's saved record (decision 105) kept the strokes, so they came back
+    // after a reload, and undo could not bring them back before it.
+    const { host, events } = observed();
+    eraseHalfway(host);
+    events.length = 0;
+    cut();
+    expect(events).toContainEqual({ kind: "marks", slide: "a/1", strokes: [], reset: false });
+    if (layer!.board()) layer!.setBoard(null);
+    else layer!.setKey("a/1#abc", "a/1");
+    expect(marks(host)).toBe(0);
+    layer!.setMode("pen");
+    layer!.undo();
+    expect(marks(host)).toBe(1);
+  });
+
+  test("an eraser drag cut short by closing the whiteboard reports what it erased on the board", () => {
+    const { host, events } = observed();
+    layer!.setBoard(BOARD);
+    eraseHalfway(host);
+    events.length = 0;
+    layer!.setBoard(null);
+    expect(events).toContainEqual({ kind: "marks", slide: "a/board", strokes: [], reset: false });
   });
 
   test("marks dropped by a rebuild are reported for their slide, but not for the slide on screen", () => {
