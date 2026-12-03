@@ -84,6 +84,12 @@ export interface MapHandle {
    * something else with the press.
    */
   step: (direction: 1 | -1) => boolean;
+  /**
+   * A remote's goto (decision 152): the frame of the deck section `sectionId`,
+   * with the move, also when the deck was on that section already and the map
+   * on one of its `###` frames.
+   */
+  goTo: (sectionId: string) => void;
   /** Keyboard focus to the pane, so the route's keys work at once (decision 154). */
   focus: () => void;
 }
@@ -315,7 +321,7 @@ interface MapController {
   setPresented: (on: boolean) => void;
   /** Keyboard focus to the pane. */
   focus: () => void;
-  /** A section the reader chose in the shell: its frame, with the move, whatever is current. */
+  /** A section the reader chose in the shell, or a remote's goto: its frame, with the move, whatever is current. */
   request: (sectionId: string) => void;
   /** The phone remote's Next or Previous (decision 152): the key's move, from wherever focus is. False when the map is not ready. */
   step: (direction: 1 | -1) => boolean;
@@ -1464,6 +1470,7 @@ export default function MapView({
     ref,
     () => ({
       step: (direction) => controller.current?.step(direction) ?? false,
+      goTo: (sectionId) => controller.current?.request(sectionId),
       focus: () => controller.current?.focus(),
     }),
     [],

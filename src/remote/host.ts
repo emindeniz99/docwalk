@@ -128,6 +128,12 @@ interface RemoteHostOptions {
    * step turns the deck's pages, so no press is lost.
    */
   onMapStep?: (direction: 1 | -1) => boolean;
+  /**
+   * A remote's `goto` took the deck to this section while the presenter is in
+   * the map view: the map follows to that section's frame (decision 152). The
+   * deck's own change cannot say so when it was on that section already.
+   */
+  onMapGoTo?: (sectionId: string) => void;
 }
 
 export interface RemoteHost {
@@ -253,6 +259,7 @@ export function useRemoteHost({
   mapFrame = null,
   mapNow,
   onMapStep,
+  onMapGoTo,
 }: RemoteHostOptions): RemoteHost {
   /** Null while a new room's keys are generated (none stored, a duplicated tab, a taken seat). */
   const [creds, setCreds] = useState(readStoredCredentials);
@@ -287,7 +294,7 @@ export function useRemoteHost({
   const countdownRef = useRef(countdown);
   /** What the phones were last sent: null for nothing or a cleared clock, undefined when a send did not go out. */
   const sentCountdownRef = useRef<Countdown | null | undefined>(null);
-  const callbacks = useRef({ onAgentEdit, onAgentEditRefused, onMapStep, mapNow });
+  const callbacks = useRef({ onAgentEdit, onAgentEditRefused, onMapStep, onMapGoTo, mapNow });
   useLayoutEffect(() => {
     if (controller !== controllerRef.current) builtForRef.current = controller ? markdown : null;
     controllerRef.current = controller;
@@ -296,7 +303,7 @@ export function useRemoteHost({
     markdownRef.current = markdown;
     allowRef.current = allowAgentEdits;
     countdownRef.current = countdown;
-    callbacks.current = { onAgentEdit, onAgentEditRefused, onMapStep, mapNow };
+    callbacks.current = { onAgentEdit, onAgentEditRefused, onMapStep, onMapGoTo, mapNow };
   });
   useEffect(() => {
     if (!controller || builtForRef.current !== markdownRef.current) return;
@@ -500,7 +507,12 @@ export function useRemoteHost({
           // and the slide, and a state sent between the two would name the old frame.
           quietRef.current = true;
           try {
-            if (message.type === "goto") deck?.goTo(message.address);
+            if (message.type === "goto") {
+              // On the map the map follows to the section's frame (decision 152).
+              const section = deck?.goTo(message.address) ? deck.current()?.sectionId : undefined;
+              if (mapViewRef.current && section !== undefined)
+                callbacks.current.onMapGoTo?.(section);
+            }
             // On the map the map takes the step, if it can (decision 152).
             else if (!(mapViewRef.current && mapStep?.(message.direction))) {
               if (message.direction === 1) deck?.next();

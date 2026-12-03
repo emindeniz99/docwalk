@@ -499,6 +499,8 @@ export function App() {
     (direction: 1 | -1) => mapRef.current?.step(direction) ?? false,
     [],
   );
+  // A remote's goto: the map follows to that section's frame, the current section's too (152).
+  const onMapGoTo = useCallback((sectionId: string) => mapRef.current?.goTo(sectionId), []);
 
   // Comments (decision 55): App only places the pieces the hook builds.
   const comments = useCommentsUi({
@@ -1067,6 +1069,7 @@ export function App() {
             mapFrame={view === "map" ? roomFrame(mapFrame) : null}
             mapNow={mapNow}
             onMapStep={onMapStep}
+            onMapGoTo={onMapGoTo}
             isOpen={join.isOpen}
             onOpenChange={join.onOpenChange}
             edit={onEdit}
