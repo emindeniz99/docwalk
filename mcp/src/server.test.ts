@@ -40,6 +40,11 @@ function fakeRoom() {
     })),
     writeDocument: vi.fn<Room["writeDocument"]>(async () => ({ revision: "N".repeat(22) })),
     listSlides: vi.fn<Room["listSlides"]>(async () => ({ current: "intro/1", slides: SLIDES })),
+    step: vi.fn<Room["step"]>(async (direction) => ({
+      ...state(direction === 1 ? 2 : 0),
+      view: "map",
+      ...(direction === 1 ? { frame: "backoff" } : {}),
+    })),
     goTo: vi.fn<Room["goTo"]>(async (address) => {
       const index = SLIDES.findIndex(
         (s) => s.address === address || s.address.startsWith(`${address}/`),
@@ -75,13 +80,15 @@ const texts = (result: CallToolResult) =>
   result.content.map((c) => (c.type === "text" ? c.text : "")).join("\n");
 
 describe("docwalk-mcp tools", () => {
-  test("offers exactly the four tools of decision 59, and marks which ones only read", async () => {
+  test("offers the four tools of decision 59 and the two steps of decision 179, and marks which ones only read", async () => {
     const { client } = await connect(fakeRoom());
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).toSorted()).toEqual([
       "get_document",
       "goto_slide",
       "list_slides",
+      "next_slide",
+      "previous_slide",
       "write_document",
     ]);
     const hints = Object.fromEntries(tools.map((t) => [t.name, t.annotations]));
@@ -146,6 +153,21 @@ describe("docwalk-mcp tools", () => {
     const missing = await call("goto_slide", { slide: "9" });
     expect(missing.isError).toBe(true);
     expect(texts(missing)).toContain("the deck has 3");
+  });
+
+  test("next_slide and previous_slide step like the phone remote and say where the presenter is, the map's frame included", async () => {
+    // On the map a step may change the frame and no slide, so the answer names the frame:
+    // the slide address alone would read as "nothing happened".
+    const room = fakeRoom();
+    const { call } = await connect(room);
+    expect(texts(await call("next_slide"))).toBe(
+      "Now on slide 3 of 3: retries/2 | Retries (map view, frame backoff)",
+    );
+    expect(room.step).toHaveBeenLastCalledWith(1);
+    expect(texts(await call("previous_slide"))).toBe(
+      "Now on slide 1 of 3: intro/1 | Intro (map view)",
+    );
+    expect(room.step).toHaveBeenLastCalledWith(-1);
   });
 
   test("an address the deck does not have is reported, not claimed as reached", async () => {
