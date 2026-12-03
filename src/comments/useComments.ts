@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { LoadedDocument } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
 import { draftHeld, draftWouldBeReplaced } from "../share/draft";
+import { isDocHash, readFragment } from "../share/fragment";
 import { readAuthor, writeAuthor } from "./author";
 import { contentKey, DRAFT_ALIAS, legacySourceKey, sourceKey } from "./identity";
 import { commentsParam, decodeComments, hashWithoutComments } from "./payload";
@@ -137,7 +138,14 @@ export function useComments({
 
   // ---- Comments a share link carries ------------------------------------
   // Read at once: the link's hash is rewritten as the deck navigates.
-  const pending = useRef<{ raw: string; set: CommentSet | null } | null>(null);
+  /**
+   * `forDoc` is the text of the document a `#doc=…&c=…` link opens (null when
+   * it is damaged): its comments wait for that document, not the one on screen
+   * when the link was pasted into this tab's address bar.
+   */
+  const pending = useRef<{ raw: string; set: CommentSet | null; forDoc?: string | null } | null>(
+    null,
+  );
   /** Whether the current document came from a link (share fragment, `?src=`, `?repo=`). */
   const linkDoc = useRef(false);
   /** Merges the link's comments once both they and the document's own have loaded. */
@@ -145,19 +153,22 @@ export function useComments({
   const readLink = useCallback((hash: string) => {
     const raw = commentsParam(hash);
     if (raw === null) return;
-    const entry: { raw: string; set: CommentSet | null } = { raw, set: null };
+    const entry: NonNullable<typeof pending.current> = { raw, set: null };
     pending.current = entry;
-    void decodeComments(raw).then((result) => {
-      if (pending.current !== entry) return;
-      if (!result.ok) {
-        pending.current = null;
-        replaceHash(hashWithoutComments(location.hash));
-        notify.current({ message: result.message, tone: "error" });
-        return;
-      }
-      entry.set = { comments: result.comments, deleted: result.deleted };
-      applyPending.current();
-    });
+    void Promise.all([decodeComments(raw), isDocHash(hash) ? readFragment(hash) : undefined]).then(
+      ([result, forDoc]) => {
+        if (pending.current !== entry) return;
+        if (!result.ok) {
+          pending.current = null;
+          replaceHash(hashWithoutComments(location.hash));
+          notify.current({ message: result.message, tone: "error" });
+          return;
+        }
+        entry.set = { comments: result.comments, deleted: result.deleted };
+        if (forDoc !== undefined) entry.forDoc = forDoc;
+        applyPending.current();
+      },
+    );
   }, []);
   const [startHash] = useState(() => location.hash);
   useEffect(() => {
@@ -249,6 +260,13 @@ export function useComments({
       const entry = pending.current;
       const { key, comments, deleted } = stateRef.current;
       if (!entry?.set || key === null) return;
+      // Not this link's document yet: the one it opens is still loading, or was not opened.
+      if (
+        entry.forDoc !== undefined &&
+        (doc?.source.kind !== "fragment" || doc.markdown !== entry.forDoc)
+      ) {
+        return;
+      }
       pending.current = null;
       replaceHash(hashWithoutComments(location.hash));
       if (!linkDoc.current) {
