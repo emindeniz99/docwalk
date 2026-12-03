@@ -1,7 +1,8 @@
-# The app at the root, plus the agents' MCP server (decision 59), which ships
-# with it.
+# The app at the root, plus the agents' MCP server (decision 59) and the
+# overflow check (decision 180), which ship with it.
 packages:
   - mcp
+  - check
 
 # Supply-chain guard: never install a version published less than 7 days ago.
 # pnpm counts MINUTES (7 * 24 * 60).
