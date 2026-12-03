@@ -1,7 +1,7 @@
 import { EditorView } from "@codemirror/view";
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import "virtual:docwalk-tokens.css";
 import "./styles.css";
@@ -277,6 +277,40 @@ async function onFirstPoint() {
   return el;
 }
 
+/**
+ * Holds back the saved marks' read (decision 105) until the returned function
+ * runs. The annotation layer waits for the marks it draws, so meanwhile the
+ * deck is up without it: the moment after the page shows its slide count.
+ */
+function holdSavedMarks() {
+  const getAll = IDBObjectStore.prototype.getAll;
+  const held: IDBRequest[] = [];
+  let released = false;
+  IDBObjectStore.prototype.getAll = function (
+    this: IDBObjectStore,
+    ...args: Parameters<IDBObjectStore["getAll"]>
+  ) {
+    const request = getAll.apply(this, args);
+    if (this.transaction.db.name === MARKS_DB) {
+      // Added before the store's own listener, so it can keep that one from hearing.
+      request.addEventListener("success", (event) => {
+        if (released) return;
+        event.stopImmediatePropagation();
+        held.push(request);
+      });
+    }
+    return request;
+  };
+  const release = () => {
+    if (released) return;
+    released = true;
+    IDBObjectStore.prototype.getAll = getAll;
+    for (const request of held) request.dispatchEvent(new Event("success"));
+  };
+  onTestFinished(release);
+  return release;
+}
+
 /** Runs a command from the palette by its name. */
 async function runCommand(name: string) {
   await userEvent.keyboard("{Control>}k{/Control}");
@@ -318,6 +352,44 @@ describe("the whiteboard in the app (decision 110)", () => {
     expect(toggle(el).getAttribute("aria-pressed")).toBe("false");
     expect(status(el)).toBe("Whiteboard closed");
     expect(activeMarks(el)).toBe(0);
+  });
+
+  // The layer comes up a moment after the slide count shows (decision 187). W pressed in that
+  // moment did nothing and was taken from reveal.js all the same, so the press was lost.
+  test("W pressed before the layer is up opens the board once it is", async () => {
+    const release = holdSavedMarks();
+    const el = await mountApp();
+    act(() => el.querySelector<HTMLElement>(".reveal")!.focus());
+    await userEvent.keyboard("w");
+    expect(el.querySelector(".docwalk-annotate"), "the layer is not up yet").toBeNull();
+    release();
+    await expect
+      .poll(() => el.querySelector(".docwalk-annotate"), { timeout: 20_000 })
+      .not.toBeNull();
+    await expect.poll(() => board(el)).not.toBeNull();
+    // The status and the chosen pen come with the same render, after the layer's board event.
+    await expect.poll(() => status(el)).toMatch(/^Whiteboard open: /);
+    expect(byLabel(el, "Pen").getAttribute("aria-checked")).toBe("true");
+  });
+
+  // Escape closes an open board when no tool is active (decision 110); a board still waiting
+  // for the layer is taken back the same way, or it would open after the viewer said no.
+  test("Escape takes back a W pressed before the layer is up", async () => {
+    const release = holdSavedMarks();
+    const el = await mountApp();
+    act(() => el.querySelector<HTMLElement>(".reveal")!.focus());
+    await userEvent.keyboard("w");
+    await userEvent.keyboard("{Escape}");
+    await userEvent.keyboard("l");
+    expect(el.querySelector(".docwalk-annotate"), "the layer is not up yet").toBeNull();
+    release();
+    // The layer takes the laser in the same pass that would open a waiting board.
+    await expect
+      .poll(() => el.querySelector(".docwalk-annotate")?.getAttribute("data-mode"), {
+        timeout: 20_000,
+      })
+      .toBe("laser");
+    expect(board(el)).toBeNull();
   });
 
   test("a tool the viewer already chose stays chosen when the board opens", async () => {
