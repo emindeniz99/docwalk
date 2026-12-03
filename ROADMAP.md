@@ -743,12 +743,13 @@ fork, merged with a merge commit.
    - Found on the way, not fixed: while the slides are presented, an O typed
      in the command palette opens the slide overview and never reaches the
      search box ("Show map" reads "Shw map"; seen in the built app on
-     Chromium). In `src/remote/remote.browser.test.ts`, "a step that takes
-     the deck to another section is answered by that move's state alone"
-     failed once in four full runs on a machine loaded to 10 on 4 cores and
-     passed four of four alone: it counts states 50 ms after the phone's
-     first one, while the answer to the phone's second hello (111) comes
-     about 250 ms later. On a 390 px phone the bar leaves the section's title
+     Chromium). Fixed since: in `src/remote/remote.browser.test.ts`, "a step
+     that takes the deck to another section is answered by that move's state
+     alone" counted states 50 ms after the phone's first one, while the answer
+     to its second hello (111) comes about 250 ms later; it failed once in
+     four full runs on a machine loaded to 10 on 4 cores, and on `main` too.
+     The map's step tests now join through `answeredPhone`, as 175's
+     countdown tests do. On a 390 px phone the bar leaves the section's title
      about 60 px, so most titles are cut short.
 
 **Outside the map (lead).** Found by the security review, older than the map:
