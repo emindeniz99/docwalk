@@ -18,5 +18,5 @@
     "allowJs": true
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts", "src/pwa/sw.ts"]
+  "exclude": ["src/**/*.test.ts", "src/map/testMap.ts", "src/pwa/sw.ts"]
 }

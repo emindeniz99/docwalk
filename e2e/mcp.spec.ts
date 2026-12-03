@@ -231,6 +231,14 @@ test("an agent's tool calls rewrite and steer the presenter's deck, a long doc i
     expect(moved.text).toMatch(/^Now on slide 3 of \d+/);
     await expect(page.locator(".docwalk-preview-head strong")).toHaveText(/^3 \/ \d+$/);
 
+    // The phone remote's steps, from the agent (decision 179).
+    const stepBack = await agent.call("previous_slide");
+    expect(stepBack.text).toMatch(/^Now on slide 2 of \d+/);
+    await expect(page.locator(".docwalk-preview-head strong")).toHaveText(/^2 \/ \d+$/);
+    const stepOn = await agent.call("next_slide");
+    expect(stepOn.text).toMatch(/^Now on slide 3 of \d+/);
+    await expect(page.locator(".docwalk-preview-head strong")).toHaveText(/^3 \/ \d+$/);
+
     // The dialog names the agent behind the last change, and stays accessible.
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Remote and followers…" }).click();

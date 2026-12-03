@@ -27,8 +27,6 @@ import type { AnnotationLayer, AnnotationLayerOptions, AnnotationMode } from "./
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-export { LASER_TRAIL_MS };
-
 const PEN_SIZE = 4;
 
 /** The modes drauu draws or erases in; the laser and "off" are the layer's own. */

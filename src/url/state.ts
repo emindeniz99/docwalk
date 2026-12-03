@@ -6,10 +6,8 @@
  */
 import * as v from "valibot";
 import type { HeadingDepth } from "../sectioning/sectionize";
+import { MAX_SECTION_ID, SECTION_ID } from "./sectionId";
 import type { ViewerUrlState } from "./types";
-
-/** Longest section id, in code points, that a link may carry. */
-const MAX_SECTION_ID = 200;
 
 /**
  * Longer hashes are not slide addresses; skip them without decoding. The
@@ -20,17 +18,7 @@ const MAX_SECTION_ID = 200;
  */
 const MAX_HASH_LENGTH = MAX_SECTION_ID * 12 + 6;
 
-/**
- * A GitHub heading anchor as github-slugger produces it: alphabetic
- * characters (which include circled letters such as `ⓐ`), marks, digits,
- * connector punctuation (`_`, `‿`) and `-`. It never contains `/`, so the
- * first `/` separates the page, and never `=`, so it cannot collide with a
- * share fragment.
- */
-const SectionIdSchema = v.pipe(
-  v.string(),
-  v.regex(new RegExp(`^[\\p{Alphabetic}\\p{M}\\p{N}\\p{Pc}-]{1,${MAX_SECTION_ID}}$`, "u")),
-);
+const SectionIdSchema = v.pipe(v.string(), v.regex(SECTION_ID));
 
 /** Most ids a `?sections=` list may name, and the longest encoded value (decision 100). */
 const MAX_SECTIONS = 100;

@@ -115,14 +115,15 @@ test("on the map a phone's Next and Previous walk the frames, ### frames include
   await expect(remote.getByRole("heading", { level: 1 })).toHaveText("First point");
   await remote.getByRole("button", { name: "Next" }).click();
   await expect(current).toHaveAttribute("data-map-frame", ids[2]!);
-  // The ### frame is no deck section: the phone still shows the section's slide.
-  await expect(remote.getByRole("heading", { level: 1 })).toHaveText("First point");
+  // The ### frame is no deck section, so the slide stays; the phone names the frame the
+  // presenter is on (decision 179), or it would read "First point" for two presses.
+  await expect(remote.getByRole("heading", { level: 1 })).toHaveText("Detail");
   await remote.getByRole("button", { name: "Next" }).click();
   await expect(current).toHaveAttribute("data-map-frame", ids[3]!);
   await expect(remote.getByRole("heading", { level: 1 })).toHaveText("Second point");
   await remote.getByRole("button", { name: "Previous" }).click();
   await expect(current).toHaveAttribute("data-map-frame", ids[2]!);
-  await expect(remote.getByRole("heading", { level: 1 })).toHaveText("First point");
+  await expect(remote.getByRole("heading", { level: 1 })).toHaveText("Detail");
 });
 
 test("without a Worker, remote control is not offered at all", async ({ page }) => {

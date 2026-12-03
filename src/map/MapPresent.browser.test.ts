@@ -8,16 +8,23 @@ import "@fontsource-variable/jetbrains-mono";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { parseMarkdown } from "../sectioning/sectionize";
-import { type Camera, fitFrame } from "./camera";
-import { FRAME_WIDTH } from "./layout";
 import { MOVE_MS } from "./route";
 import MapView, { type MapHandle } from "./MapView";
-import { cameraOf, frames, mapContainer, para, placedMap } from "./testMap";
+import {
+  cameraOf,
+  currentIds,
+  fittedTo,
+  frames,
+  mapContainer,
+  para,
+  placedMap,
+  same,
+} from "./testMap";
 
 /**
  * Decision 154, the map's own "Present the map" control. MapView draws the
- * button in the pane, outside the scaled layer, when the app gives it
- * `presenting`; a follow screen's map is given none. While the app says the
+ * button in a bar above the pane (decision 178), outside the map, when the app
+ * gives it `presenting`; a follow screen's map is given none. While the app says the
  * map is presented, the pane has a new size (the header and the outline are
  * gone), and the map fits its current frame to it, as it does at opening: a
  * map that only clamped its camera would keep the old scale in a pane twice
@@ -63,9 +70,12 @@ interface Mounted {
   present: (on: boolean) => Promise<void>;
 }
 
-/** MapView as App mounts it, with or without the presenting control, in a pane of `SMALL`. */
-async function mount({ presenting = true }: { presenting?: boolean } = {}): Promise<Mounted> {
-  const container = await mapContainer(SMALL, LARGE);
+/** MapView as App mounts it, with or without the presenting control, in a box of `size`. */
+async function mount({
+  presenting = true,
+  size = SMALL,
+}: { presenting?: boolean; size?: { width: number; height: number } } = {}): Promise<Mounted> {
+  const container = await mapContainer(size, LARGE);
   const asked: string[] = [];
   const laserAsked: boolean[] = [];
   const mapRoot = parseMarkdown(DOC);
@@ -124,27 +134,12 @@ async function mount({ presenting = true }: { presenting?: boolean } = {}): Prom
 }
 
 const presentButton = (m: Mounted) =>
-  [...m.pane.querySelectorAll<HTMLElement>("button")].find((b) =>
+  [...m.container.querySelectorAll<HTMLElement>("button")].find((b) =>
     /Present the map|Exit/.test(b.textContent ?? ""),
   );
 
 /** What opening the map on the current frame gives in the pane's present size. */
-function fittedCurrent(m: Mounted): Camera {
-  const el = m.layer.querySelector<HTMLElement>('[data-map-frame][aria-current="true"]')!;
-  const rect = {
-    x: Number.parseFloat(el.style.left),
-    y: Number.parseFloat(el.style.top),
-    width: FRAME_WIDTH,
-  };
-  const bounds = {
-    width: Number.parseFloat(m.layer.style.width),
-    height: Number.parseFloat(m.layer.style.height),
-  };
-  return fitFrame(rect, bounds, { width: m.pane.clientWidth, height: m.pane.clientHeight });
-}
-
-const sameCamera = (a: Camera, b: Camera) =>
-  Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.scale - b.scale) < 1e-4;
+const fittedCurrent = (m: Mounted) => fittedTo(m, currentIds(m.container)[0]!);
 
 /**
  * The pointer moves onto the button from elsewhere in the pane, so it really moves: a pointer
@@ -161,22 +156,35 @@ describe("the Present the map button (decision 154)", () => {
     expect(presentButton(m)).toBeUndefined();
   });
 
-  test("it is a 44 px target in the pane, outside the scaled layer, named by its words", async () => {
-    const m = await mount();
-    const el = presentButton(m)!;
-    expect(el, "a button in the pane").toBeDefined();
-    expect(el.textContent).toBe("Present the map");
-    expect(m.layer.contains(el), "outside the scaled layer").toBe(false);
-    expect(m.pane.contains(el)).toBe(true);
-    expect(el.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-    // A corner, wholly inside the pane, so it covers no more of the map than its own box.
-    const box = el.getBoundingClientRect();
-    const pane = m.pane.getBoundingClientRect();
-    expect(box.left).toBeGreaterThanOrEqual(pane.left);
-    expect(box.right).toBeLessThanOrEqual(pane.right);
-    expect(box.top).toBeGreaterThanOrEqual(pane.top);
-    expect(box.bottom).toBeLessThanOrEqual(pane.bottom);
-  });
+  for (const size of [SMALL, { width: 390, height: 700 }]) {
+    test(`at ${size.width} px it is a 44 px target in a bar above the pane, so it covers no frame (decision 178)`, async () => {
+      // Over a corner of the pane it hid the top right of the fitted frame, and on a phone
+      // the frame's title row. Outside the pane's box nothing of the map can be under it,
+      // fitted, zoomed or scrolled.
+      const m = await mount({ size });
+      const el = presentButton(m)!;
+      expect(el, "a button beside the map").toBeDefined();
+      expect(el.textContent).toBe("Present the map");
+      expect(m.pane.contains(el), "outside the pane").toBe(false);
+      const box = el.getBoundingClientRect();
+      const pane = m.pane.getBoundingClientRect();
+      const all = m.container.getBoundingClientRect();
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.bottom, "above the pane's box").toBeLessThanOrEqual(pane.top);
+      expect(box.left).toBeGreaterThanOrEqual(all.left);
+      expect(box.right).toBeLessThanOrEqual(all.right);
+      expect(box.top).toBeGreaterThanOrEqual(all.top);
+      // The bar is slim: the map keeps the rest, and the frame is fitted to that.
+      expect(pane.top - all.top, "the bar's height").toBeLessThanOrEqual(64);
+      expect(Math.abs(pane.bottom - all.bottom)).toBeLessThan(1);
+      expect(same(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
+      // Presented, Exit takes the same place.
+      await m.present(true);
+      const exit = presentButton(m)!.getBoundingClientRect();
+      expect(exit.height).toBeGreaterThanOrEqual(44);
+      expect(exit.bottom).toBeLessThanOrEqual(m.pane.getBoundingClientRect().top);
+    });
+  }
 
   test("pressing it asks the app to present, and once presented it is Exit, which asks to stop", async () => {
     const m = await mount();
@@ -243,6 +251,19 @@ describe("the Present the map button (decision 154)", () => {
     expect(m.asked).toEqual(["stop"]);
   });
 
+  test("with the laser on, an Escape pressed on Exit itself is the laser's too", async () => {
+    // Exit sits outside the pane (decision 178), so the pane's own Escape for the laser never
+    // hears a key pressed on the button: without this the first Escape would end the
+    // presenting and leave the laser on.
+    const m = await mount();
+    await m.present(true);
+    await m.laser(true);
+    act(() => presentButton(m)!.focus());
+    await userEvent.keyboard("{Escape}");
+    expect(m.asked, "still presented").toEqual([]);
+    expect(m.laserAsked).toEqual([false]);
+  });
+
   test("the pane takes keyboard focus when the app asks for it", async () => {
     const m = await mount();
     act(() => presentButton(m)!.focus());
@@ -255,13 +276,13 @@ describe("fitting the current frame to the pane's new size (decision 154)", () =
   test("presenting refits the current frame to a pane that has grown", async () => {
     const m = await mount();
     const before = cameraOf(m.layer);
-    expect(sameCamera(before, fittedCurrent(m)), "fitted at opening").toBe(true);
+    expect(same(before, fittedCurrent(m)), "fitted at opening").toBe(true);
 
     await m.resize(LARGE);
     await m.present(true);
     const presented = cameraOf(m.layer);
     expect(presented.scale, "a larger pane shows the frame larger").toBeGreaterThan(before.scale);
-    expect(sameCamera(presented, fittedCurrent(m))).toBe(true);
+    expect(same(presented, fittedCurrent(m))).toBe(true);
   });
 
   test("leaving refits it again, once the pane has its windowed size back", async () => {
@@ -275,7 +296,7 @@ describe("fitting the current frame to the pane's new size (decision 154)", () =
 
     await m.present(false);
     await m.resize(SMALL);
-    expect(sameCamera(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
+    expect(same(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
     expect(cameraOf(m.layer).scale).toBeLessThan(0.7);
   });
 
@@ -291,9 +312,9 @@ describe("fitting the current frame to the pane's new size (decision 154)", () =
     const m = await mount();
     await m.present(true);
     await m.resize(LARGE);
-    expect(sameCamera(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
+    expect(same(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
     await m.resize({ width: 1100, height: 700 });
-    expect(sameCamera(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
+    expect(same(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
   });
 
   test("a zoom by hand survives a later resize while presented: it is only clamped", async () => {
@@ -325,9 +346,9 @@ describe("fitting the current frame to the pane's new size (decision 154)", () =
     await userEvent.keyboard("{ArrowRight}");
     await new Promise((resolve) => setTimeout(resolve, MOVE_MS + 300));
     await frames(2);
-    expect(sameCamera(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
+    expect(same(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
 
     await m.resize({ width: 1100, height: 700 });
-    expect(sameCamera(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
+    expect(same(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
   });
 });

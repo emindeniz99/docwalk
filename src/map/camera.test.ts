@@ -9,6 +9,7 @@ import {
   FIT_MARGIN,
   fitAll,
   fitFrame,
+  fitScale,
   framesNear,
   holdTop,
   MAX_SCALE,
@@ -155,6 +156,19 @@ describe("fitFrame: the opening camera", () => {
         scale: 1,
       }),
     );
+  });
+
+  test("a fitted frame's scale is fitScale exactly, on a phone too", () => {
+    // The view draws diagrams at `fitScale` and above (decision 176) by comparing the camera's
+    // scale with it, so the two must be the same number, not only close.
+    for (const width of [320, 360, 390, 1200]) {
+      const pane = { width, height: 640 };
+      const fitted = fitFrame(frame, { width: FRAME_WIDTH, height: 5000 }, pane);
+      expect(fitted.scale, `${width} px`).toBe(fitScale(FRAME_WIDTH, pane));
+    }
+    expect(fitScale(FRAME_WIDTH, { width: 360, height: 640 }) * FRAME_WIDTH).toBeCloseTo(312);
+    expect(fitScale(FRAME_WIDTH, { width: 0, height: 0 })).toBe(1);
+    expect(fitScale(Number.NaN, PANE)).toBe(1);
   });
 
   test("a pane narrower than four margins keeps half its width for the frame", () => {

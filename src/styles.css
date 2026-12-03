@@ -1279,6 +1279,11 @@ kbd {
     grid-auto-rows: auto;
     overflow: hidden;
   }
+
+  /* The map view brings its own bar, with the outline's button in it (decision 178). */
+  .docwalk-app[data-view="map"] .docwalk-main {
+    grid-template-rows: minmax(0, 1fr);
+  }
 }
 
 /*

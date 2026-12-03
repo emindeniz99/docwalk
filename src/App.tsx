@@ -136,6 +136,9 @@ const FOLLOW_STATUS: Record<RemoteStatus, () => string> = {
   closed: m.follow_closed,
 };
 
+/** The map has reported no frame: before its first report, and off the map. */
+const NO_FRAME = { frame: null, title: null };
+
 /** Narrow screens move the palette trigger and theme into the overflow menu. */
 const PHONE = "(max-width: 640px)";
 
@@ -373,6 +376,17 @@ export function App() {
     setMapFrame(null);
     setLinkFrame(null);
   }
+  // The same report, kept at once: the room's state for a move that changes the frame and the
+  // slide is built in the map's own task, before the render that brings `mapFrame` (host.ts).
+  const mapNowRef = useRef<{ frame: string | null; title: string | null }>(NO_FRAME);
+  const onMapFrame = useCallback((report: { frame: string; head: boolean; title: string }) => {
+    mapNowRef.current = { frame: roomFrame(report), title: report.title || null };
+    setMapFrame(report);
+  }, []);
+  const mapNow = useCallback(() => mapNowRef.current, []);
+  useEffect(() => {
+    if (view !== "map") mapNowRef.current = NO_FRAME;
+  }, [view]);
 
   useUrlSync({
     // A follower shows the presenter's slide (RemoteFollower), never one the URL or a rebuild remembers.
@@ -500,6 +514,8 @@ export function App() {
     (direction: 1 | -1) => mapRef.current?.step(direction) ?? false,
     [],
   );
+  // A remote's goto: the map follows to that section's frame, the current section's too (152).
+  const onMapGoTo = useCallback((sectionId: string) => mapRef.current?.goTo(sectionId), []);
 
   // Comments (decision 55): App only places the pieces the hook builds.
   const comments = useCommentsUi({
@@ -643,6 +659,27 @@ export function App() {
     >
       <ThemeIcon size={18} aria-hidden="true" />
     </IconButton>
+  );
+
+  // A phone's way to the outline, in a bar above the reading view; the map puts it at the start
+  // of its own bar (decision 178). Presenting the map shows its pane alone (decision 154).
+  const outlineBar = outlineSheet && !mapPresented && (
+    <>
+      <Button className="docwalk-button" onPress={() => setOutlineOpen(true)}>
+        <TableOfContents size={16} aria-hidden="true" />
+        {m.outline_label()}
+      </Button>
+      <span className="docwalk-document-bar-section">{current?.title ?? ""}</span>
+      <OutlineSheet isOpen={outlineOpen} onOpenChange={setOutlineOpen}>
+        {workspace.available && <FilesPanel workspace={workspace} />}
+        <Outline
+          slides={slides}
+          current={current}
+          onSelect={goTo}
+          commentCounts={comments.outlineCounts}
+        />
+      </OutlineSheet>
+    </>
   );
 
   return (
@@ -804,23 +841,8 @@ export function App() {
             </div>
           </aside>
         )}
-        {outlineSheet && !mapPresented && (
-          <div className="docwalk-document-bar">
-            <Button className="docwalk-button" onPress={() => setOutlineOpen(true)}>
-              <TableOfContents size={16} aria-hidden="true" />
-              {m.outline_label()}
-            </Button>
-            <span className="docwalk-document-bar-section">{current?.title ?? ""}</span>
-            <OutlineSheet isOpen={outlineOpen} onOpenChange={setOutlineOpen}>
-              {workspace.available && <FilesPanel workspace={workspace} />}
-              <Outline
-                slides={slides}
-                current={current}
-                onSelect={goTo}
-                commentCounts={comments.outlineCounts}
-              />
-            </OutlineSheet>
-          </div>
+        {view === "document" && outlineBar && (
+          <div className="docwalk-document-bar">{outlineBar}</div>
         )}
         {phone && view === "edit" && !follow && (
           <div ref={paneSwitchRef} className="docwalk-pane-switch">
@@ -895,21 +917,23 @@ export function App() {
         )}
         {view === "map" && !follow && (
           <Suspense fallback={<div className="docwalk-map-pane" />}>
-            {/* The map moves with the deck's current slide and moves it (decision 145);
-                a section left out of the chosen ones is not in the deck, so goTo does nothing. */}
+            {/* The map moves with the deck's current slide and moves it (decision 145). Its
+                frames map to the sections the deck presents: a frame in a section left out
+                belongs to the chosen section before it, and is named beside it (decision 177). */}
             <MapView
               ref={mapRef}
               root={root}
               current={current?.sectionId ?? null}
-              deckSections={plan.sections}
-              deckLevels={plan.levels}
+              deckSections={selection.plan.sections}
+              deckLevels={selection.plan.levels}
               request={mapRequest}
               onCurrent={onMapCurrent}
-              onFrame={setMapFrame}
+              onFrame={onMapFrame}
               openFrame={linkFrame}
               laser={mapLaser}
               onLaserChange={setMapLaser}
               presenting={{ on: mapPresented, start: () => void presentMap(), stop: exitMap }}
+              barStart={outlineBar}
             />
           </Suspense>
         )}
@@ -1074,7 +1098,9 @@ export function App() {
             countdown={presenterCountdown}
             mapView={view === "map"}
             mapFrame={view === "map" ? roomFrame(mapFrame) : null}
+            mapNow={mapNow}
             onMapStep={onMapStep}
+            onMapGoTo={onMapGoTo}
             isOpen={join.isOpen}
             onOpenChange={join.onOpenChange}
             edit={onEdit}

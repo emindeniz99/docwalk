@@ -69,6 +69,15 @@ export function usePresenting({
     barIsStage: fill,
   });
 
+  // Presenting can end without Exit or Escape: a palette command shows another view. The page
+  // then leaves the full screen it asked for, or the reader has no Exit left (decision 178).
+  // A focus view's own full screen is another element's and is left alone.
+  const presentingAny = view === "present" || mapPresented;
+  useEffect(() => {
+    if (!presentingAny && document.fullscreenElement === document.documentElement)
+      void document.exitFullscreen();
+  }, [presentingAny]);
+
   // Whether this fullscreen session's exit has been acted on; see onFullscreen.
   const fullscreenLeft = useRef(false);
   const goFullscreen = useCallback(async () => {

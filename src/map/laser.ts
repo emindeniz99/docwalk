@@ -1,6 +1,7 @@
+// The trail and the dot's size are the slides': they come from annotate/laserTrail.ts,
+// not annotate/layer.ts, which pulls drauu and the annotation layer's CSS into the map's chunk.
 import {
   LASER_SIZE,
-  LASER_TRAIL_MS,
   freshTrail,
   trailOpacity,
   trailPath,
@@ -8,13 +9,6 @@ import {
 } from "../annotate/laserTrail";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-
-/**
- * The trail's duration and the dot's size are the slides': they come from
- * annotate/laserTrail.ts, not annotate/layer.ts, which pulls drauu and the
- * annotation layer's CSS into the map's chunk.
- */
-export { LASER_SIZE as MAP_LASER_SIZE, LASER_TRAIL_MS as MAP_LASER_TRAIL_MS };
 
 export interface MapLaser {
   /** Shows the dot at `x`, `y` in the pane's padding box, in CSS pixels, and adds a trail point. */

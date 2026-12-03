@@ -121,21 +121,25 @@
 }
 
 /*
- * "Present the map", and Exit while it is presented (decision 154): over the
- * pane in screen pixels, outside the scaled layer, a 44 px target in the
- * corner at the end of its top edge. The map's pointer handling leaves it
- * alone (MapView's BUTTONS), the laser's too.
+ * The map view (decision 178): a slim bar, then the pane in the room that is
+ * left. The bar holds what must never cover a frame: "Present the map", and on
+ * a phone the outline's button before it (the bar's look is styles.css's
+ * `.docwalk-document-bar`).
  */
-.docwalk-map-present {
-  position: absolute;
-  inset-block-start: var(--dw-space-lg);
-  inset-inline-end: var(--dw-space-lg);
-  z-index: 1;
-  min-height: var(--dw-space-target);
+.docwalk-map-view {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
-/* The laser hides the cursor over the pane; a button keeps its own. */
-.docwalk-map-pane[data-laser] .docwalk-map-present,
-.docwalk-map-pane[data-laser] .docwalk-map-present * {
-  cursor: pointer;
+.docwalk-map-view > .docwalk-map-pane {
+  flex: 1;
+  min-height: 0;
+}
+
+/* "Present the map", and Exit while it is presented (decision 154): a 44 px target at the bar's end. */
+.docwalk-map-present {
+  min-height: var(--dw-space-target);
+  margin-inline-start: auto;
 }

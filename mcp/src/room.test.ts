@@ -97,7 +97,7 @@ function presenter(
     onMessage: (message: RemoteMessage) => {
       if (isAgentRequest(message)) {
         void answerAgent(message, ctx).then((reply) => conn.send(reply));
-      } else if (message.type === "goto") {
+      } else if (message.type === "goto" || message.type === "step") {
         const announce = () =>
           conn.send({
             type: "state",
@@ -109,6 +109,14 @@ function presenter(
             docLinkTooLong: false,
             level: "auto",
           });
+        if (message.type === "step") {
+          // As the app does (host.ts): one state for every step, moved or not, with no wrap.
+          if (inFlight) void announce();
+          index = Math.min(9, Math.max(0, index + message.direction));
+          if (inFlight) setTimeout(() => void announce(), 20);
+          else void announce();
+          return;
+        }
         if (inFlight) void announce();
         const match = /^s(\d+)(\/1)?$/.exec(message.address);
         if (match) index = Number(match[1]);
@@ -218,6 +226,33 @@ describe("room agent", () => {
     const state = await room.goTo("nowhere");
     expect(state.current).toBe("s3/1");
     expect(isAt(state, "nowhere")).toBe(false);
+  });
+
+  test("a step sends the phone's message and resolves with where the presenter is afterwards (decision 179)", async () => {
+    // The agent holds the control key, so the presenter takes its step as a phone's:
+    // the next page on the slides, the next frame on the map (decision 152).
+    const factory = relay();
+    const { link } = presenter(factory, "# Deck\n", () => true);
+    const room = agent(factory, link);
+    await room.goTo("s4");
+    expect((await room.step(1)).current).toBe("s5/1");
+    expect((await room.step(-1)).current).toBe("s4/1");
+  });
+
+  test("a state already in flight does not answer a step: the state after the move does", async () => {
+    const factory = relay();
+    const { link } = presenter(factory, "# Deck\n", () => true, { inFlight: true });
+    const room = agent(factory, link);
+    await room.goTo("s4");
+    expect((await room.step(1)).current).toBe("s5/1");
+  });
+
+  test("a step at the end still gets an answer: the unmoved state, once no other follows", async () => {
+    const factory = relay();
+    const { link } = presenter(factory, "# Deck\n", () => true);
+    const room = agent(factory, link);
+    await room.goTo("s9");
+    expect((await room.step(1)).current).toBe("s9/1");
   });
 
   test("with no presenter in the room, a request fails with a message instead of hanging", async () => {

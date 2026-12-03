@@ -33,6 +33,8 @@ export default {
     "mcp/src/**/*.ts",
     "!mcp/src/index.ts",
     "!**/*.test.ts",
+    // The map browser tests' shared helpers: test code, though not named *.test.ts.
+    "!src/map/testMap.ts",
     "!**/*.d.ts",
     ...browserOnly,
   ],

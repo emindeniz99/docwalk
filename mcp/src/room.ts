@@ -177,18 +177,44 @@ export class RoomAgent {
    * state elsewhere answers only when no other state follows it for
    * `gotoSettleMs` (an address the deck does not have).
    */
-  async goTo(address: string): Promise<RoomState> {
+  goTo(address: string): Promise<RoomState> {
+    return this.move({ type: "goto", address }, (state) => isAt(state, address));
+  }
+
+  /**
+   * The phone remote's Next (1) or Previous (-1), which the presenter takes
+   * from any holder of the control key (decisions 152 and 179): the next or
+   * previous page on the slides, or frame while the presenter shows the map.
+   * Resolves with the state afterwards, by goTo's rule: a state at another
+   * slide or frame than before answers at once, and one at the same place
+   * (a step at either end, or a broadcast in flight) only when no other
+   * follows it. The first state an agent ever hears counts as "before".
+   */
+  step(direction: 1 | -1): Promise<RoomState> {
+    let from = this.state;
+    return this.move({ type: "step", direction }, (state) => {
+      if (from) return state.current !== from.current || state.frame !== from.frame;
+      from = state;
+      return false;
+    });
+  }
+
+  /** Sends a goto or a step; resolves with the first state that `arrived` accepts, or the last one once `gotoSettleMs` pass with no other. */
+  private async move(
+    message: Extract<RemoteMessage, { type: "goto" | "step" }>,
+    arrived: (state: RoomState) => boolean,
+  ): Promise<RoomState> {
     await this.whenOpen();
     let settle: ReturnType<typeof setTimeout> | undefined;
     const answer = this.wait((m, settleWith) => {
       if (m.type !== "state") return false;
       clearTimeout(settle);
-      if (isAt(m, address)) return true;
+      if (arrived(m)) return true;
       settle = setTimeout(() => settleWith(m), this.gotoSettleMs);
       return false;
     });
     try {
-      await this.conn.send({ type: "goto", address });
+      await this.conn.send(message);
       return (await answer) as RoomState;
     } finally {
       clearTimeout(settle);

@@ -24,8 +24,12 @@ interface RemotePresenterProps {
   mapView?: boolean;
   /** The map's current frame id while it shows, null until the map has reported one (decision 153). */
   mapFrame?: string | null;
+  /** The map's frame and its title as they are now, for a state built before the next render (host.ts). */
+  mapNow: () => { frame: string | null; title: string | null };
   /** A remote's Next or Previous while the presenter is on the map; false when the map did not take it (decision 152). */
   onMapStep: (direction: 1 | -1) => boolean;
+  /** A remote's goto reached this section while the presenter is on the map (decision 152). */
+  onMapGoTo: (sectionId: string) => void;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   /** Applies an agent's write the way an edit in the editor would (decision 59). */
@@ -52,7 +56,9 @@ export function RemotePresenter({
   countdown = null,
   mapView = false,
   mapFrame = null,
+  mapNow,
   onMapStep,
+  onMapGoTo,
   isOpen,
   onOpenChange,
   edit,
@@ -109,7 +115,9 @@ export function RemotePresenter({
     countdown,
     mapView,
     mapFrame,
+    mapNow,
     onMapStep,
+    onMapGoTo,
   });
   useStageLaser(controller, remote.laser);
   return <JoinDialog isOpen={isOpen} onOpenChange={onOpenChange} host={remote} />;

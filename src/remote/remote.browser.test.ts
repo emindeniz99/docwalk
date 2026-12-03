@@ -33,7 +33,6 @@ import {
   encrypt,
   formatJoinUrl,
   importKey,
-  importSigningKey,
   parseJoinFragment,
 } from "./crypto";
 import {
@@ -44,7 +43,6 @@ import {
   type RemoteFollower,
 } from "./follower";
 import { ROOM_STORAGE_KEY, useRemoteHost, type RemoteHost } from "./host";
-import { presenterSender } from "./replay";
 import {
   AGENT_NOTE,
   describeAgentEdit,
@@ -474,7 +472,11 @@ describe("room connection", () => {
 });
 
 /** A presenter on the map, with a remote joined and the join-time states settled. */
-async function onTheMap(onMapStep: (direction: 1 | -1) => boolean, controller = fakeController(3)) {
+async function onTheMap(
+  onMapStep: (direction: 1 | -1) => boolean,
+  controller = fakeController(3),
+  onMapGoTo?: (sectionId: string) => void,
+) {
   const relay = new FakeRelay();
   const host = mountHost({
     controller,
@@ -484,35 +486,12 @@ async function onTheMap(onMapStep: (direction: 1 | -1) => boolean, controller = 
     base: BASE,
     mapView: true,
     onMapStep,
+    ...(onMapGoTo ? { onMapGoTo } : {}),
   });
-  const remote = peer(relay, await joinCreds(host, "remote"), "remote");
-  await vi.waitFor(() => expect(ofType(remote, "state").length).toBeGreaterThan(0));
-  await new Promise((r) => setTimeout(r, 50));
+  // Both hello answers are in before a test counts states (see `answeredPhone`): the second
+  // comes about 250 ms after the first and read as a second answer to a step.
+  const remote = await answeredPhone(relay, await joinCreds(host, "remote"));
   return { remote, controller };
-}
-
-/** A share link of `n` characters after `#doc=`. */
-const linkOf = (n: number) => `https://docwalk.example/#doc=${"a".repeat(n)}`;
-
-/** The sealed size of the state this host sends for `link` (with or without the frame). */
-async function frameBytes(link: string, frame: string | null) {
-  const creds = await createPresenterCredentials();
-  const view = await importKey(creds.view);
-  const signer = { room: creds.room, key: await importSigningKey(creds.sign) };
-  const state: RemoteMessage = {
-    type: "state",
-    current: "section-0/1",
-    index: 0,
-    total: 10,
-    title: "Title 0",
-    docLink: link,
-    docLinkTooLong: false,
-    level: "auto",
-    view: "map",
-    ...(frame === null ? {} : { frame }),
-  };
-  const seal = { sender: presenterSender(Date.now()), counter: 1 };
-  return JSON.stringify(await encrypt(view, state, seal, signer)).length;
 }
 
 describe("presenter host", () => {
@@ -818,6 +797,78 @@ describe("presenter host", () => {
       await vi.waitFor(() => expect(ofType(late, "state").at(-1)?.frame).toBe("section-0-two"));
     });
 
+    test("a move that changes the slide and the frame sends one state, with the new frame", async () => {
+      // The map reports its frame and then its section, and the deck moves in that same
+      // task, before React has rendered the new frame. A state with the new slide and the
+      // old frame would send every follower back to the frame the presenter just left.
+      const relay = new FakeRelay();
+      const controller = fakeController(3);
+      let now: string | null = "section-0-two";
+      const props = { ...mapProps(relay, controller), mapNow: () => ({ frame: now, title: null }) };
+      const host = mountHost({ ...props, mapFrame: now });
+      const follower = peer(relay, await joinCreds(host, "follow"), "follower");
+      await vi.waitFor(() => expect(ofType(follower, "state").at(-1)?.frame).toBe(now));
+      await new Promise((r) => setTimeout(r, 800));
+      const before = ofType(follower, "state").length;
+
+      act(() => {
+        now = "section-1-one";
+        controller.goTo("section-1/1");
+      });
+      mountHost({ ...props, mapFrame: now });
+      await vi.waitFor(() => expect(ofType(follower, "state").at(-1)?.current).toBe("section-1/1"));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(
+        ofType(follower, "state")
+          .slice(before)
+          .map((state) => [state.current, state.frame]),
+      ).toEqual([["section-1/1", "section-1-one"]]);
+
+      // On to the next section's first frame, which a state leaves unnamed: the frame
+      // just left must not come back in its place.
+      act(() => {
+        now = null;
+        controller.goTo("section-2/1");
+      });
+      mountHost({ ...props, mapFrame: now });
+      await vi.waitFor(() => expect(ofType(follower, "state").at(-1)?.current).toBe("section-2/1"));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(
+        ofType(follower, "state")
+          .slice(before + 1)
+          .map((state) => [state.current, state.frame]),
+      ).toEqual([["section-2/1", undefined]]);
+    });
+
+    test("on the map the state's title is the current frame's, and the slide's where the frame has none or on the slides (decision 179)", async () => {
+      // The phone prints `title`. Walking the ### frames of one section changes no slide,
+      // so the slide's title would stand still while the presenter moves.
+      const relay = new FakeRelay();
+      const controller = fakeController(3);
+      let now: { frame: string | null; title: string | null } = {
+        frame: "section-0-one",
+        title: "Retries in detail",
+      };
+      const props = { ...mapProps(relay, controller), mapNow: () => now };
+      const host = mountHost({ ...props, mapFrame: now.frame });
+      const remote = peer(relay, await joinCreds(host, "remote"), "remote");
+      await vi.waitFor(() =>
+        expect(ofType(remote, "state").at(-1)).toMatchObject({
+          current: "section-0/1",
+          index: 0,
+          title: "Retries in detail",
+        }),
+      );
+      now = { frame: "section-0-two", title: null };
+      mountHost({ ...props, mapFrame: now.frame });
+      await vi.waitFor(() => expect(ofType(remote, "state").at(-1)?.frame).toBe("section-0-two"));
+      expect(ofType(remote, "state").at(-1)?.title, "a frame with no title").toBe("Title 0");
+      now = { frame: "section-0-one", title: "Retries in detail" };
+      mountHost({ ...props, mapView: false, mapFrame: null });
+      await vi.waitFor(() => expect(ofType(remote, "state").at(-1)).not.toHaveProperty("view"));
+      expect(ofType(remote, "state").at(-1)?.title, "on the slides").toBe("Title 0");
+    });
+
     test("a phone remote gets the frame too: the state is the same for every receiver", async () => {
       const relay = new FakeRelay();
       const host = mountHost({ ...mapProps(relay, fakeController()), mapFrame: "section-0-one" });
@@ -845,80 +896,6 @@ describe("presenter host", () => {
       await vi.waitFor(() => expect(ofType(follower, "state").length).toBeGreaterThan(onMap));
       expect(ofType(follower, "state").at(-1)).not.toHaveProperty("view");
       expect(ofType(follower, "state").at(-1)).not.toHaveProperty("frame");
-    });
-
-    test("a state whose document link fits only without the frame goes out with the link and without the frame", async () => {
-      const frame = "日".repeat(200);
-      // Base64 grows 4/3 per link character: aim the link at the limit from one measurement.
-      const probe = await frameBytes(linkOf(10_000), null);
-      const n = 10_000 + Math.floor(((API_LIMITS.maxFrameBytes - probe) * 3) / 4) - 8;
-      expect(await frameBytes(linkOf(n), null), "fits without the frame").toBeLessThanOrEqual(
-        API_LIMITS.maxFrameBytes,
-      );
-      expect(await frameBytes(linkOf(n), frame), "and not with it").toBeGreaterThan(
-        API_LIMITS.maxFrameBytes,
-      );
-
-      const relay = new FakeRelay();
-      const host = mountHost({
-        ...mapProps(relay, fakeController()),
-        docLink: linkOf(n),
-        mapFrame: frame,
-      });
-      const follower = peer(relay, await joinCreds(host, "follow"), "follower");
-      await vi.waitFor(() => expect(ofType(follower, "state").length).toBeGreaterThan(0));
-      const last = ofType(follower, "state").at(-1)!;
-      expect(last.docLink, "followers keep the document").toBe(linkOf(n));
-      expect(last).toMatchObject({ view: "map", docLinkTooLong: false });
-      expect(last, "and land on the column's first frame").not.toHaveProperty("frame");
-      // Nothing was lost to a state that never went out: the link was never reported too long.
-      await new Promise((r) => setTimeout(r, 100));
-      expect(host.current!.docLinkTooLong).toBe(false);
-      expect(ofType(follower, "state").every((state) => state.docLink === linkOf(n))).toBe(true);
-    });
-
-    test("a fallback never goes out after a later state: the follower's last state is the newest one, with its frame", async () => {
-      // A step to another section changes the slide and the frame together, so two
-      // states are queued in one tick. The first still names the old, long frame and is
-      // too large; its frame-less retry must not overtake the second, which fits.
-      const relay = new FakeRelay();
-      const controller = fakeController();
-      const long = "日".repeat(200);
-      const probe = await frameBytes(linkOf(10_000), null);
-      const n = 10_000 + Math.floor(((API_LIMITS.maxFrameBytes - probe) * 3) / 4) - 60;
-      expect(await frameBytes(linkOf(n), long)).toBeGreaterThan(API_LIMITS.maxFrameBytes);
-      expect(await frameBytes(linkOf(n), "ab")).toBeLessThanOrEqual(API_LIMITS.maxFrameBytes);
-      const props = { ...mapProps(relay, controller), docLink: linkOf(n) };
-      const host = mountHost({ ...props, mapFrame: long });
-      const follower = peer(relay, await joinCreds(host, "follow"), "follower");
-      await vi.waitFor(() => expect(ofType(follower, "state").length).toBeGreaterThan(0));
-      await new Promise((r) => setTimeout(r, 800));
-
-      act(() => controller.next());
-      mountHost({ ...props, mapFrame: "ab" });
-      await vi.waitFor(() => expect(ofType(follower, "state").at(-1)?.frame).toBe("ab"));
-      await new Promise((r) => setTimeout(r, 300));
-      expect(ofType(follower, "state").at(-1)).toMatchObject({
-        current: "section-1/1",
-        frame: "ab",
-      });
-    });
-
-    test("a link too long even without the frame is dropped as before, and the small state keeps the frame", async () => {
-      const relay = new FakeRelay();
-      const host = mountHost({
-        ...mapProps(relay, fakeController()),
-        docLink: linkOf(20_000),
-        mapFrame: "section-0-one",
-      });
-      const follower = peer(relay, await joinCreds(host, "follow"), "follower");
-      await vi.waitFor(() => expect(ofType(follower, "state").at(-1)?.docLink).toBeNull());
-      expect(ofType(follower, "state").at(-1)).toMatchObject({
-        docLinkTooLong: true,
-        view: "map",
-        frame: "section-0-one",
-      });
-      await vi.waitFor(() => expect(host.current!.docLinkTooLong).toBe(true));
     });
   });
 
@@ -1017,12 +994,22 @@ describe("presenter host", () => {
       expect(ofType(remote, "state").length).toBe(before + 1);
     });
 
-    test("a goto still names a deck address on the map", async () => {
+    test("a goto still names a deck address on the map, and the map is told the section, the current one too", async () => {
+      // The map follows a goto to that section's frame. A goto to the section the deck is
+      // on changes no slide, so the deck's change cannot tell the map: the host does.
       const onMapStep = vi.fn<(direction: 1 | -1) => boolean>(() => true);
-      const { remote, controller } = await onTheMap(onMapStep);
+      const onMapGoTo = vi.fn<(sectionId: string) => void>();
+      const { remote, controller } = await onTheMap(onMapStep, fakeController(3), onMapGoTo);
       await remote.conn.send({ type: "goto", address: "section-2/1" });
       await vi.waitFor(() => expect(controller.goTo).toHaveBeenCalledWith("section-2/1"));
       expect(onMapStep).not.toHaveBeenCalled();
+      await remote.conn.send({ type: "goto", address: "section-2/1" });
+      await vi.waitFor(() => expect(onMapGoTo.mock.calls).toEqual([["section-2"], ["section-2"]]));
+      // An address the deck lacks moves nothing, so the map hears nothing.
+      const before = ofType(remote, "state").length;
+      await remote.conn.send({ type: "goto", address: "nowhere/1" });
+      await vi.waitFor(() => expect(ofType(remote, "state").length).toBeGreaterThan(before));
+      expect(onMapGoTo).toHaveBeenCalledTimes(2);
     });
 
     test("on the slides a step still turns pages, and the map's handler hears nothing", async () => {

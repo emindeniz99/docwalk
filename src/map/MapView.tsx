@@ -1,5 +1,6 @@
 import type { Root } from "mdast";
 import {
+  type ReactNode,
   type Ref,
   useEffect,
   useEffectEvent,
@@ -27,6 +28,7 @@ import {
   FIT_MARGIN,
   fitAll,
   fitFrame,
+  fitScale,
   framesNear,
   holdTop,
   pan,
@@ -83,11 +85,17 @@ export interface MapHandle {
    * something else with the press.
    */
   step: (direction: 1 | -1) => boolean;
+  /**
+   * A remote's goto (decision 152): the frame of the deck section `sectionId`,
+   * with the move, also when the deck was on that section already and the map
+   * on one of its `###` frames.
+   */
+  goTo: (sectionId: string) => void;
   /** Keyboard focus to the pane, so the route's keys work at once (decision 154). */
   focus: () => void;
 }
 
-/** The presenter's control on the map (decision 154): "Present the map", and Exit while presented. */
+/** The presenter's control above the map (decisions 154 and 178): "Present the map", and Exit while presented. */
 export interface MapPresenting {
   /** The map is presented full screen, or in the window when full screen is refused. */
   on: boolean;
@@ -109,7 +117,10 @@ export interface MapViewProps {
    * another section than the current frame's (decision 145, Address).
    */
   current?: string | null;
-  /** The deck's sections at the viewer's level, which `current` and `onCurrent` name. */
+  /**
+   * The sections the deck presents, at the viewer's level and after the choice
+   * of sections (decision 177), which `current` and `onCurrent` name.
+   */
   deckSections?: readonly DeckSection[];
   /** The deck plan's slide levels, for headings the deck shows only as breadcrumbs (decision 148). */
   deckLevels?: readonly number[];
@@ -126,14 +137,15 @@ export interface MapViewProps {
   onCurrent?: (sectionId: string) => void;
   /**
    * The frame the map makes current, as often as it changes (decision 153): its
-   * id, and `head` when it is the frame the deck section's address alone opens
-   * (`frameForSection`), so a link names a frame only when it differs. Called
+   * id, `head` when it is the frame the deck section's address alone opens
+   * (`frameForSection`), so a link names a frame only when it differs, and its
+   * title, which the phone remote shows (decision 179). Called
    * before `onCurrent` when one move changes both, so the app has the frame
    * when the section moves the deck. Nothing is reported while the deck has no
    * current section: the address is unknown. A follower's map reports nothing.
    * `onCurrent` stays the section's: a `###` frame reports no section.
    */
-  onFrame?: (report: { frame: string; head: boolean }) => void;
+  onFrame?: (report: { frame: string; head: boolean; title: string }) => void;
   /**
    * The frame a link opened the page on (`?frame=`, decision 153). The opening
    * view goes to it when this map has it and it lies in the deck section the
@@ -163,13 +175,19 @@ export interface MapViewProps {
    */
   follow?: boolean;
   /**
-   * The presenter's "Present the map" control (decision 154): a button in a
-   * corner of the pane, outside the scaled layer, that turns into Exit while
-   * `on`. A follow screen's map is given none. While `on` the pane has its new
-   * size (the app hides the header and the outline), and the map fits its
-   * current frame to it, as at opening, and again when it leaves.
+   * The presenter's "Present the map" control (decision 154): a button at the
+   * end of a slim bar above the pane, where it covers no frame (decision 178),
+   * that turns into Exit while `on`. A follow screen's map is given none.
+   * While `on` the pane has its new size (the app hides the header and the
+   * outline), and the map fits its current frame to it, as at opening, and
+   * again when it leaves.
    */
   presenting?: MapPresenting;
+  /**
+   * What the app puts at the start of that bar: a phone's outline button, so
+   * a narrow screen has one bar above the map, not two (decision 178).
+   */
+  barStart?: ReactNode;
 }
 
 interface Point {
@@ -198,10 +216,11 @@ function markScrollable(frame: HTMLElement): void {
 }
 
 /**
- * A frame narrower than this on screen (CSS pixels, a quarter of `FRAME_WIDTH`, a scale of
- * 0.25) draws no new diagram: its labels cannot be read (decision 157). One drawn stays.
+ * Zoomed out below this scale (a frame a quarter of `FRAME_WIDTH`, 320 CSS pixels, on screen)
+ * a frame draws no new diagram: its labels cannot be read (decision 157). One drawn stays.
+ * A frame at the pane's fitted scale or above always draws, however narrow the pane (176).
  */
-const MIN_DIAGRAM_WIDTH = FRAME_WIDTH / 4;
+const MIN_DIAGRAM_SCALE = 1 / 4;
 
 /** The current frame's ring, in CSS pixels on screen at every zoom (map.css). */
 const RING_PX = 3;
@@ -282,8 +301,8 @@ function sameSelection(a: SelectionKey, b: SelectionKey): boolean {
   return a === b || (a !== null && b !== null && a.every((part, i) => part === b[i]));
 }
 
-/** The pane's own buttons: "Back to presenter" and "Present the map" (decisions 150 and 154). */
-const BUTTONS = ".docwalk-map-back, .docwalk-map-present";
+/** The pane's own button: "Back to presenter" (decision 150). */
+const BUTTONS = ".docwalk-map-back";
 
 /** The id of the frame that holds `el`. */
 const frameOf = (el: Element): string | undefined =>
@@ -310,7 +329,7 @@ interface MapController {
   setPresented: (on: boolean) => void;
   /** Keyboard focus to the pane. */
   focus: () => void;
-  /** A section the reader chose in the shell: its frame, with the move, whatever is current. */
+  /** A section the reader chose in the shell, or a remote's goto: its frame, with the move, whatever is current. */
   request: (sectionId: string) => void;
   /** The phone remote's Next or Previous (decision 152): the key's move, from wherever focus is. False when the map is not ready. */
   step: (direction: 1 | -1) => boolean;
@@ -415,7 +434,7 @@ function mountMap(
   layer: HTMLElement,
   status: HTMLElement,
   onCurrent: (sectionId: string) => void,
-  onFrame: (report: { frame: string; head: boolean }) => void,
+  onFrame: (report: { frame: string; head: boolean; title: string }) => void,
   onLaser: (on: boolean) => void,
   follow: { onRoam: (roaming: boolean) => void } | null,
 ): MapController {
@@ -446,7 +465,7 @@ function mountMap(
   let openFrame: string | null = null;
   /** A follower's map: the frame the presenter's state names, within `deckCurrent` (decision 153). */
   let presenterFrame: string | null = null;
-  /** What `onFrame` last said, so it speaks only when the frame or its head-ness changes. */
+  /** What `onFrame` last said, so it speaks only when the frame, its head-ness or its title changes. */
   let reported: string | null = null;
   /** The whole map is shown (`0`), so a click in a frame chooses it. */
   let whole = false;
@@ -508,7 +527,7 @@ function mountMap(
     // is too narrow on screen to read a diagram in it: the whole map of a long document would
     // otherwise ask for every diagram at once. Naming no frames also releases a failed one.
     if (!move) {
-      const readable = FRAME_WIDTH * camera.scale >= MIN_DIAGRAM_WIDTH;
+      const readable = camera.scale >= Math.min(MIN_DIAGRAM_SCALE, fitScale(FRAME_WIDTH, paneSize));
       void handle.drawDiagrams(readable ? framesNear(placement, camera, paneSize) : []);
     }
   };
@@ -611,10 +630,11 @@ function mountMap(
   const publish = () => {
     if (follow || currentFrame === null || deckCurrent === null) return;
     const head = currentFrame === frameForSection(mapSections, deckSections, deckCurrent);
-    const key = `${currentFrame}\n${head}`;
+    const title = mapSections.find((s) => s.id === currentFrame)?.title ?? "";
+    const key = `${currentFrame}\n${head}\n${title}`;
     if (key === reported) return;
     reported = key;
-    onFrame({ frame: currentFrame, head });
+    onFrame({ frame: currentFrame, head, title });
   };
 
   /**
@@ -828,8 +848,8 @@ function mountMap(
 
   const onPointerDown = (event: PointerEvent) => {
     selectedAtPress = selectionKey();
-    // The map's own buttons are theirs: a finger or a mouse on one pans nothing and points at
-    // nothing, laser or not, so Exit works while the laser is on.
+    // The map's own button is its own: a finger or a mouse on it pans nothing and points at
+    // nothing.
     const onButton = (event.target as Element).closest(BUTTONS) !== null;
     laserPress = laser !== null && !onButton;
     if (!camera || onButton) return;
@@ -1306,11 +1326,13 @@ function mountMap(
       if (roaming) return;
       // The frame to show: the presenter's, when this map has it, and the link's on the
       // opening view; else the section's own frame (decisions 145 and 153). A follower
-      // always has one in mind, so a state with no frame leaves a ### frame for the column's head.
+      // always has one in mind, so a state with no frame leaves a ### frame for the column's
+      // head, and so has the opening view: the first frame, where the map waited, may lie in
+      // the section that arrives (a cover before the first chosen section, decision 177).
       const wanted =
         followedFrame() ??
         (opening ? linkedFrame(sectionId) : null) ??
-        (follow ? frameForSection(mapSections, deckSections, sectionId) : null);
+        (follow || opening ? frameForSection(mapSections, deckSections, sectionId) : null);
       if (wanted === null ? here === sectionId : wanted === currentFrame) {
         // Nothing moves, but the section may be what makes this frame the head one.
         publish();
@@ -1370,8 +1392,9 @@ const NO_LEVELS: readonly number[] = [];
 
 /**
  * "Present the map", and Exit while it is presented (decision 154): a 44 px
- * target over a corner of the pane. Exit names its key in a tooltip, as on the
- * slides (decision 133), for a keyboard; a tablet with no keyboard has the button.
+ * target at the end of the bar above the pane (decision 178). Exit names its
+ * key in a tooltip, as on the slides (decision 133), for a keyboard; a tablet
+ * with no keyboard has the button.
  */
 function PresentMapButton({
   on,
@@ -1386,12 +1409,14 @@ function PresentMapButton({
   // there, so neither the app's Escape nor the pane's laser ever sees it. A listener on the
   // same node still runs: while Exit's tooltip is open that Escape leaves here, as on the
   // slides (ExitButton, App.tsx), unless the laser is on: that Escape is the laser's
-  // (decisions 149 and 154), and the map stays presented.
+  // (decisions 149 and 154), and the map stays presented. The same holds for an Escape
+  // pressed on Exit itself, which sits outside the pane and its laser key.
   useEffect(() => {
     if (!on) return;
     const onKey = (event: KeyboardEvent) => {
       const tooltipOpen = button.current?.hasAttribute("aria-describedby") ?? false;
-      if (event.key !== "Escape" || event.defaultPrevented || !tooltipOpen) return;
+      const onExit = event.target === button.current;
+      if (event.key !== "Escape" || event.defaultPrevented || !(tooltipOpen || onExit)) return;
       // Handled here, once: the laser going off re-renders at once, and a key left to go on would
       // find the pane's laser already off and the app's Escape ending the presenting too.
       event.stopPropagation();
@@ -1441,6 +1466,7 @@ export default function MapView({
   onLaserChange,
   follow = false,
   presenting,
+  barStart,
 }: MapViewProps) {
   const plan = useMemo(() => mapPlan(root), [root]);
   const loadRemoteImages = useLoadRemoteImages();
@@ -1451,12 +1477,15 @@ export default function MapView({
   const statusRef = useRef<HTMLParagraphElement>(null);
   const controller = useRef<MapController | null>(null);
   const report = useEffectEvent((sectionId: string) => onCurrent?.(sectionId));
-  const reportFrame = useEffectEvent((at: { frame: string; head: boolean }) => onFrame?.(at));
+  const reportFrame = useEffectEvent((at: { frame: string; head: boolean; title: string }) =>
+    onFrame?.(at),
+  );
   const askLaser = useEffectEvent((on: boolean) => onLaserChange?.(on));
   useImperativeHandle(
     ref,
     () => ({
       step: (direction) => controller.current?.step(direction) ?? false,
+      goTo: (sectionId) => controller.current?.request(sectionId),
       focus: () => controller.current?.focus(),
     }),
     [],
@@ -1510,27 +1539,35 @@ export default function MapView({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
   }, [plan, loadRemoteImages, locale]);
   return (
-    <section ref={paneRef} className="docwalk-map-pane" aria-label={m.map_region()} tabIndex={0}>
-      {/* Before the layer, so it is the first Tab stop after the pane; outside the scaled layer. */}
-      {roaming && (
-        <Button
-          className="docwalk-button docwalk-map-back"
-          data-variant="primary"
-          onPress={() => {
-            // The button goes with the roam: focus stays on the map, not on <body>.
-            paneRef.current?.focus({ preventScroll: true });
-            controller.current?.back();
-          }}
-        >
-          {m.map_back_to_presenter()}
-        </Button>
+    <div className="docwalk-map-view">
+      {/* Above the pane, never over it: nothing here covers a frame (decision 178). */}
+      {(presenting || barStart) && (
+        <div className="docwalk-document-bar docwalk-map-bar">
+          {barStart}
+          {presenting && (
+            <PresentMapButton {...presenting} laser={laser} laserOff={() => askLaser(false)} />
+          )}
+        </div>
       )}
-      {presenting && (
-        <PresentMapButton {...presenting} laser={laser} laserOff={() => askLaser(false)} />
-      )}
-      <div ref={layerRef} className="docwalk-map-layer" />
-      {/* The current frame's title and place (decision 145); outside the scaled layer. */}
-      <p ref={statusRef} role="status" className="docwalk-map-status" />
-    </section>
+      <section ref={paneRef} className="docwalk-map-pane" aria-label={m.map_region()} tabIndex={0}>
+        {/* Before the layer, so it is the first Tab stop after the pane; outside the scaled layer. */}
+        {roaming && (
+          <Button
+            className="docwalk-button docwalk-map-back"
+            data-variant="primary"
+            onPress={() => {
+              // The button goes with the roam: focus stays on the map, not on <body>.
+              paneRef.current?.focus({ preventScroll: true });
+              controller.current?.back();
+            }}
+          >
+            {m.map_back_to_presenter()}
+          </Button>
+        )}
+        <div ref={layerRef} className="docwalk-map-layer" />
+        {/* The current frame's title and place (decision 145); outside the scaled layer. */}
+        <p ref={statusRef} role="status" className="docwalk-map-status" />
+      </section>
+    </div>
   );
 }

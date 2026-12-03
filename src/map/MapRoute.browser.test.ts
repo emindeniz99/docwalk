@@ -134,6 +134,8 @@ interface Mounted {
   calls: string[];
   /** Every `onFrame` report, in order (decision 153). */
   reports: { frame: string; head: boolean }[];
+  /** The title each of those reports carried, for the phone remote (decision 179). */
+  titles: string[];
   /** Both callbacks in the order they came: `frame:<id>` and `section:<id>`. */
   log: string[];
   /** The app's current deck section changing from outside (a rebuilt deck, a hash change). */
@@ -181,6 +183,7 @@ async function mountRoute(
   const container = await mapContainer(size);
   const calls: string[] = [];
   const reports: { frame: string; head: boolean }[] = [];
+  const titles: string[] = [];
   const log: string[] = [];
   function Harness() {
     const [text, setText] = useState(markdown);
@@ -207,8 +210,9 @@ async function mountRoute(
       request,
       laser,
       openFrame,
-      onFrame: (report: { frame: string; head: boolean }) => {
-        reports.push(report);
+      onFrame: (report: { frame: string; head: boolean; title: string }) => {
+        reports.push({ frame: report.frame, head: report.head });
+        titles.push(report.title);
         log.push(`frame:${report.frame}`);
       },
       onCurrent: (id: string) => {
@@ -228,6 +232,7 @@ async function mountRoute(
     layer,
     calls,
     reports,
+    titles,
     log,
     setCurrent: async (id) => {
       flushSync(() => outside.setCurrent?.(id));
@@ -543,6 +548,24 @@ describe("the whole map (decision 145, Keys)", () => {
       expect(new Set(asked.calls.flat()).size).toBeLessThan(count);
     },
   );
+
+  // Decision 176: a fitted frame is the pane's width less the margins, so on a 360 px phone it
+  // is 312 px wide, under 157's 320 px. That threshold is for frames zoomed out, where nothing
+  // can be read; at the scale the map opens and reads at, a diagram must draw on any pane.
+  test(
+    "a 360 px pane draws the diagram of the frame it opens on",
+    { timeout: 60_000 },
+    async () => {
+      const doc = ["## One", "", ...diagram("LR"), "", "## Two", "", para("Two", 2), ""].join("\n");
+      const m = await mountRoute(doc, { size: { width: 360, height: 640 } });
+      const one = frameEl(m.container, "one");
+      expect(one.getBoundingClientRect().width, "the fitted frame on screen").toBeLessThan(320);
+      expectAt(m, fittedTo(m, "one"));
+      await expect
+        .poll(() => one.querySelector(".docwalk-diagram svg"), { timeout: 20_000 })
+        .not.toBeNull();
+    },
+  );
 });
 
 const WIDE = [
@@ -720,6 +743,17 @@ describe("the frame the map reports (decision 153)", () => {
       "beta",
       "gamma-detail",
     ]);
+  });
+
+  test("each report carries the frame's title, a ### frame's too, for the phone remote (decision 179)", async () => {
+    // The phone shows where the presenter is. On the map that is a frame, and three
+    // frames of one column would otherwise all read as the column's slide title.
+    const m = await mountRoute(ROUTE, { current: "alpha" });
+    m.pane.focus();
+    await press("{ArrowRight}");
+    await press("{ArrowRight}");
+    await press("{ArrowRight}");
+    expect(m.titles).toEqual(["Alpha", "Alpha one", "Alpha two", "Beta"]);
   });
 
   test("a section the app reports is `onCurrent`'s alone: a ### frame still reports no section", async () => {
@@ -1285,6 +1319,24 @@ describe("a step from the phone remote (decision 152)", () => {
     expect(currentIds(m.container)).toEqual(["gamma-detail"]);
     expect(m.layer.style.transform).toBe(there);
     expect(m.calls).toEqual(reported);
+  });
+
+  test("a remote's goto to the section already current takes the map off a ### frame to that section's frame", async () => {
+    // Decision 152: on the map a goto moves the deck and the map follows to that section's
+    // frame. The deck is on the section already, so its slide never changes and nothing
+    // else would tell the map: the presenter asked for "Alpha" and kept seeing "Alpha two".
+    const m = await mountRoute(ROUTE, { current: "alpha", feedback: true });
+    await m.step(1);
+    await m.step(1);
+    expect(currentIds(m.container)).toEqual(["alpha-two"]);
+    outside.handle!.goTo("alpha");
+    await frames(2);
+    expect(currentIds(m.container)).toEqual(["alpha"]);
+    expectAt(m, fittedTo(m, "alpha"));
+    expect(m.reports.at(-1), "the room and the link read the head frame").toEqual({
+      frame: "alpha",
+      head: true,
+    });
   });
 
   test("every frame is reached once in document order by steps alone, and back again", async () => {
