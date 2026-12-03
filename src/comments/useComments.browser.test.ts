@@ -11,6 +11,7 @@ import {
   releaseDraft,
   saveDraft,
 } from "../share/draft";
+import { encodeDoc } from "../share/fragment";
 import { buildAnchorIndex, resolveAnchor } from "./anchors";
 import { AUTHOR_KEY } from "./author";
 import { contentKey, DRAFT_ALIAS } from "./identity";
@@ -422,6 +423,39 @@ function mountSwappable(doc: LoadedDocument) {
   render(doc);
   return { api, render, unmount: () => act(() => own.unmount()) };
 }
+
+describe("a share link pasted into the address bar (decision 65)", () => {
+  afterEach(() => history.replaceState(null, "", location.pathname));
+
+  test("waits for the document it opens, and never merges into the one on screen", async () => {
+    // Pasting `#doc=…&c=…` changes only the hash. The link's comments decode
+    // in a few milliseconds; the document behind them is decoded and rendered
+    // after that, so the comments merged into the document still on screen.
+    const shown: LoadedDocument = {
+      markdown: `# On screen ${crypto.randomUUID()}\n\n## Goals\n\nA.\n`,
+      source: { kind: "fragment" },
+    };
+    const linked = `# Linked ${crypto.randomUUID()}\n\n## Goals\n\nB.\n`;
+    const page = mountSwappable(shown);
+    await ready(page.api);
+    const shownKey = page.api.current!.key;
+
+    const hash = `#doc=${await encodeDoc(linked)}&c=${await encodeComments([comment()])}`;
+    history.replaceState(null, "", hash);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await settle(100);
+    expect(page.api.current!.key).toBe(shownKey);
+    expect(page.api.current!.comments).toEqual([]);
+    expect(notices).toEqual([]);
+
+    page.render({ markdown: linked, source: { kind: "fragment" } });
+    await expect.poll(() => page.api.current!.comments.map((c) => c.id)).toEqual([comment().id]);
+    expect(page.api.current!.key).toBe(await contentKey(linked));
+    await settle();
+    expect((await (await openCommentStore()).read(shownKey!)).comments).toEqual([]);
+    page.unmount();
+  });
+});
 
 describe("a heading whose GitHub slug is empty (decision 132)", () => {
   test("keeps its comment over a reload, and the comment exports and shares", async () => {

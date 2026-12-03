@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { deflateRawSync } from "node:zlib";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { docLink, ready, replaceSource } from "./helpers";
@@ -216,6 +217,49 @@ test("a commented diagram node does not glow while presenting (decision 94)", as
   await expect.poll(glowing).toBe(0);
   await stopPresenting(page);
   await expect.poll(glowing).toBe(1);
+});
+
+test("a link with comments pasted over another linked document gives them to the new one (decision 65)", async ({
+  page,
+}) => {
+  // Pasting a share link into the address bar changes only the hash. The
+  // link's comments decoded before the new document took over, and merged
+  // into the document still on screen.
+  const OTHER = "# Other plan\n\n## Goals\n\nElsewhere.\n";
+  const carried = deflateRawSync(
+    JSON.stringify({
+      format: "docwalk-comments",
+      version: 1,
+      comments: [
+        {
+          id: "carried-by-the-link",
+          anchor: { kind: "heading", slug: "goals" },
+          text: "Carried by the link",
+          created: 1_700_000_000_000,
+          updated: 1_700_000_000_000,
+          resolved: false,
+        },
+      ],
+    }),
+  ).toString("base64url");
+  await ready(page, docLink(OTHER));
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(2);
+  await page.evaluate(
+    (hash) => {
+      location.hash = hash;
+    },
+    `${docLink(DOC).slice(1)}&c=${carried}`,
+  );
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(4);
+  await page.getByRole("button", { name: /^Comments/ }).click();
+  await expect(panel(page).getByText("Carried by the link")).toBeVisible();
+
+  // The document that was on screen keeps none of them.
+  await page.evaluate((hash) => {
+    location.hash = hash;
+  }, docLink(OTHER).slice(1));
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(2);
+  await expect(panel(page).getByText("No open comments.")).toBeVisible();
 });
 
 test("export the sidecar, refuse a hostile one, import a valid one", async ({ page }, info) => {
