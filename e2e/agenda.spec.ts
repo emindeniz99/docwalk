@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { docLink, fakeRelay, ready, SHORT_DOC } from "./helpers";
 
@@ -122,6 +123,28 @@ test("the agenda switch adds a slide after the cover that lists the chosen secti
   expect(await deckSections(page)).toEqual(["team-talk", "opening", "closing"]);
   expect(await page.evaluate((key) => localStorage.getItem(key), AGENDA_KEY)).toBeNull();
   expect(await draftText(page)).toBe(DOC);
+});
+
+test("an export carries the agenda while it is on: what you present is what you print", async ({
+  page,
+}) => {
+  // Exports read the deck's own pages (decisions 9 and 100), so the agenda reaches the
+  // file with the chosen sections on it and the skipped one left off.
+  await openDraft(page, "?sections=team-talk,opening,closing");
+  await toggleInMoreMenu(page, "Show an agenda slide");
+  await expect.poll(() => deckSections(page)).toContain("Agenda");
+  const trigger = page.getByRole("button", { name: "Export" });
+  await expect(trigger).toBeEnabled();
+  await trigger.click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Download HTML" }).click();
+  const html = await readFile(await (await download).path(), "utf8");
+  const agenda = html.split('class="docwalk-export-page"').find((p) => p.includes(">Agenda</h2>"));
+  expect(agenda).toContain("Opening");
+  expect(agenda).toContain("Closing");
+  expect(agenda).not.toContain("Long middle");
+  const slides = Number(/\/\s*(\d+)/.exec((await counter(page).textContent()) ?? "")?.[1]);
+  expect((html.match(/class="docwalk-export-page"/g) ?? []).length).toBe(slides);
 });
 
 test("the progress mark counts sections, not pages, and follows the slides", async ({ page }) => {
