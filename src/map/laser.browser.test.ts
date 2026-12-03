@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
-import { createMapLaser, MAP_LASER_SIZE, MAP_LASER_TRAIL_MS } from "./laser";
+import { LASER_SIZE, LASER_TRAIL_MS } from "../annotate/laserTrail";
+import { createMapLaser } from "./laser";
 import "./map.css";
 import { frame, reduceMotion } from "./testMap";
 
@@ -95,7 +96,7 @@ describe("the dot (decision 149, Pointing)", () => {
     const at = dotCentre(pane);
     expect(Math.abs(at.x - 150)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(at.y - 90)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(at.size - MAP_LASER_SIZE)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(at.size - LASER_SIZE)).toBeLessThanOrEqual(0.5);
     laser.point(400, 300);
     const moved = dotCentre(pane);
     expect(Math.abs(moved.x - 400)).toBeLessThanOrEqual(0.5);
@@ -130,7 +131,7 @@ describe("the trail (decision 149, the slides' look)", () => {
     expect(path, "a trail behind the dot").not.toBeNull();
     expect(path!.getAttribute("d")).toMatch(/^M /);
     expect(Number(path!.getAttribute("opacity"))).toBeGreaterThan(0);
-    await new Promise((resolve) => setTimeout(resolve, MAP_LASER_TRAIL_MS + 100));
+    await new Promise((resolve) => setTimeout(resolve, LASER_TRAIL_MS + 100));
     await frame();
     await frame();
     expect(trail(pane), "the trail has faded").toBeNull();

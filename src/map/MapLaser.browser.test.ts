@@ -8,8 +8,8 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
+import { LASER_SIZE } from "../annotate/laserTrail";
 import { parseMarkdown } from "../sectioning/sectionize";
-import { MAP_LASER_SIZE } from "./laser";
 import MapView from "./MapView";
 import {
   currentIds,
@@ -273,7 +273,7 @@ describe("pointing with a mouse or pen (decision 149, Pointing)", () => {
     const first = centreOf(dot()!);
     expect(Math.abs(first.x - at.x)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(first.y - at.y)).toBeLessThanOrEqual(0.5);
-    expect(Math.abs(first.size - MAP_LASER_SIZE)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(first.size - LASER_SIZE)).toBeLessThanOrEqual(0.5);
     // Zoom in twice: the layer scales, the dot does not.
     const before = cameraOf(m.layer);
     await press("++");
