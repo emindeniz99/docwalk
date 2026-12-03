@@ -711,10 +711,21 @@ test.describe("the route through the sample", () => {
       await afterFrames(page);
       expect(await hash(page)).toBe("#summary/1");
       await expect(outlineMark(page)).toContainText("Summary");
+      // Decision 177: the address alone opens Summary's frame, so the link names this one,
+      // and a reload lands on the frame the reader was shown, not on the section before it.
+      const frameParam = () => new URL(page.url()).searchParams.get("frame");
+      await expect.poll(frameParam).toBe("goals-and-non-goals");
+      await page.reload();
+      await expect(current(page)).toHaveAttribute("data-map-frame", "goals-and-non-goals", {
+        timeout: 30_000,
+      });
+      expect(await hash(page)).toBe("#summary/1");
       // The next section the deck has moves it again.
+      await mapRegion(page).focus();
       for (const key of ["ArrowRight", "ArrowRight", "ArrowRight"]) await page.keyboard.press(key);
       await expect(current(page)).toHaveAttribute("data-map-frame", "glossary");
       await expect.poll(() => hash(page)).toBe("#glossary/1");
+      await expect.poll(frameParam).toBeNull();
     });
 
     test("a ### frame is named in the link: walk to it, reload, and land on it (decision 153)", async ({
@@ -997,6 +1008,37 @@ test.describe("a follow screen while the presenter is on the map (decision 150)"
     await follower.bringToFront();
     await expect(current(follower)).toHaveAttribute("data-map-frame", third!);
     await expect(backButton(follower)).toHaveCount(0);
+  });
+
+  test("a follower lands on a frame of a section the presenter left out (decision 177)", async ({
+    context,
+  }) => {
+    // The presenter's deck holds the cover and "Second point"; the map still walks
+    // "First point". The state must name that frame, or the follower stays on the cover.
+    await fakeRelay(context);
+    const presenter = await context.newPage();
+    await ready(
+      presenter,
+      `/?view=map&sections=round-trip,second-point${docLink(SHORT_DOC).slice(1)}`,
+    );
+    await expect(frames(presenter)).toHaveCount(3);
+    await presenter.getByRole("button", { name: "More actions" }).click();
+    await presenter.getByRole("menuitem", { name: "Remote and followers…" }).click();
+    const dialog = presenter.getByRole("dialog", { name: "Remote control" });
+    await expect(dialog.getByText("Room open")).toBeVisible();
+    const followUrl = await dialog.getByRole("textbox", { name: "Follow along link" }).inputValue();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    const follower = await context.newPage();
+    await ready(follower, followUrl);
+    await presenter.bringToFront();
+    await mapRegion(presenter).focus();
+    await presenter.keyboard.press("Home");
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "round-trip");
+    await presenter.keyboard.press("ArrowRight");
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "first-point");
+    await follower.bringToFront();
+    await expect(frames(follower)).toHaveCount(3);
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "first-point");
   });
 });
 
