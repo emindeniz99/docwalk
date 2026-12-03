@@ -300,6 +300,20 @@ section[data-docwalk-id] {
   font-weight: var(--dw-type-heading-weight);
 }
 
+/* The agenda slide (decision 183): the talk's sections, each a link to its slide. */
+.docwalk-slide-body .docwalk-agenda li + li {
+  margin-top: var(--dw-space-sm);
+}
+
+.docwalk-slide-body .docwalk-agenda a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.docwalk-slide-body .docwalk-agenda a:hover {
+  text-decoration: underline;
+}
+
 .docwalk-slide-body table {
   border-collapse: collapse;
   font-size: 0.75em;

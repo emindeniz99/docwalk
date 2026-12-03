@@ -7,13 +7,15 @@ import { fitDiagrams, releaseImageSizes, settled, slideBodySize } from "../deck/
 import { renderDiagrams } from "../deck/mermaid";
 import { paginateSlide } from "../deck/paginate";
 import { flagPages, SLIDE_SIZE, slideAddress } from "../deck/pages";
-import { buildSlides } from "../deck/slides";
+import { buildAgenda, buildSlides } from "../deck/slides";
 import { ariaLocale, useLocale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
 import { renderEmoji } from "../render/emoji";
 import { highlightCode } from "../render/highlight";
 import { renderMath } from "../render/math";
+import { AGENDA_ID } from "../sectioning/agenda";
 import { speakerNotes } from "../sectioning/notes";
+import { applySelection } from "../sectioning/selection";
 import { parseMarkdown, sectionize, type LevelOption } from "../sectioning/sectionize";
 import { useWakeLock } from "../shell/wakeLock";
 import {
@@ -83,8 +85,9 @@ export function PresenterView({ channel }: PresenterViewProps) {
 
   const markdown = state?.markdown;
   const levelKey = state ? JSON.stringify(state.level) : null;
+  const agendaKey = agendaSections(state?.addresses ?? NO_ADDRESSES);
   // Previews carry slide chrome and overflow notes, so a language switch rebuilds them too.
-  const key = markdown === undefined ? null : `${locale}\n${levelKey}\n${markdown}`;
+  const key = markdown === undefined ? null : `${locale}\n${levelKey}\n${agendaKey}\n${markdown}`;
 
   // Speaker notes (decision 79) come from the Markdown this window already
   // receives, so the bridge carries nothing extra and no other surface sees them.
@@ -111,7 +114,8 @@ export function PresenterView({ channel }: PresenterViewProps) {
   useEffect(() => {
     if (markdown === undefined || levelKey === null || key === null) return;
     let cancelled = false;
-    buildPreviews(markdown, JSON.parse(levelKey) as LevelOption, {
+    const agenda = agendaKey === null ? null : agendaKey.split("\n");
+    buildPreviews(markdown, JSON.parse(levelKey) as LevelOption, agenda, {
       wanted: () => wanted.current,
       stopped: () => cancelled,
       // Only between slides, after `stopped` said no: a replaced build never gets here.
@@ -123,7 +127,7 @@ export function PresenterView({ channel }: PresenterViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [key, markdown, levelKey]);
+  }, [key, markdown, levelKey, agendaKey]);
 
   const ready = previews !== null && previews.key === key && previews.done;
   const pages = previews !== null && previews.key === key ? previews.pages : null;
@@ -453,6 +457,17 @@ interface BuildOptions {
 const sectionOf = (address: string) => address.slice(0, address.lastIndexOf("/"));
 
 /**
+ * The audience's agenda (decision 183) lists the sections it presents, and
+ * the bridge already sends their addresses: the ids of those sections, one
+ * per line, when the audience deck has an agenda, else `null`. The bridge
+ * message needs no field of its own.
+ */
+function agendaSections(addresses: readonly string[]): string | null {
+  const ids = [...new Set(addresses.map(sectionOf))];
+  return ids.includes(AGENDA_ID) ? ids.filter((id) => id !== AGENDA_ID).join("\n") : null;
+}
+
+/**
  * The audience's pipeline, run again here: sections, diagrams, fitting,
  * settling, pagination, overflow notes. The pages are slide-sized and do not depend on this
  * window's size, so they match the audience's addresses.
@@ -466,9 +481,14 @@ const sectionOf = (address: string) => address.slice(0, address.lastIndexOf("/")
 async function buildPreviews(
   markdown: string,
   level: LevelOption,
+  agenda: readonly string[] | null,
   { wanted, stopped, onProgress }: BuildOptions,
 ): Promise<Map<string, HTMLElement> | null> {
-  const remaining = buildSlides(sectionize(parseMarkdown(markdown), level));
+  const plan = sectionize(parseMarkdown(markdown), level);
+  const remaining = buildSlides(plan);
+  // The agenda of the sections the audience presents, built as its deck builds it.
+  const agendaSlide = agenda ? buildAgenda(applySelection(plan, agenda).plan) : null;
+  if (agendaSlide) remaining.push(agendaSlide);
   const body = slideBodySize(SLIDE_SIZE);
   const seen = new Set<string>();
   const pages = new Map<string, HTMLElement>();

@@ -2,6 +2,7 @@ import {
   Check,
   Ellipsis,
   ImageOff,
+  ListOrdered,
   Maximize,
   PanelTopDashed,
   PenLine,
@@ -23,8 +24,10 @@ import { m } from "../paraglide/messages.js";
 import { setLoadRemoteImages, useLoadRemoteImages } from "../render/remoteImages";
 import { IconButton } from "./IconButton";
 import {
+  setAgendaSlide,
   setKeepChromeVisible,
   setPresentFrame,
+  useAgendaSlide,
   useKeepChromeVisible,
   usePresentFrame,
 } from "./presentChrome";
@@ -41,6 +44,7 @@ const LOAD_REMOTE_IMAGES = "load-remote-images";
 const KEEP_CONTROLS = "keep-present-controls";
 const FILL_SCREEN = "present-fill-screen";
 const STYLUS_DRAWS = "stylus-draws";
+const AGENDA_SLIDE = "agenda-slide";
 
 /** Secondary header actions in one React Aria menu, so the header fits a phone. */
 export function MoreMenu({ actions }: { actions: MoreAction[] }) {
@@ -48,6 +52,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
   const keepControls = useKeepChromeVisible();
   const fillScreen = usePresentFrame() === "fill";
   const stylusDraws = useStylusDraws();
+  const agendaSlide = useAgendaSlide();
   const editor = useStoredEditorChoice();
   const coarse = useMediaQuery(COARSE_POINTER);
   const locale = useLocale();
@@ -71,7 +76,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
             )}
           </MenuSection>
           {/* Checkbox items (decision 33's "always load" setting, decision 75's
-              presenting controls, decision 77's frame), so their state is announced. */}
+              presenting controls, decision 77's frame, decision 183's agenda), so their state is announced. */}
           <MenuSection
             selectionMode="multiple"
             selectedKeys={[
@@ -79,6 +84,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
               ...(keepControls ? [KEEP_CONTROLS] : []),
               ...(fillScreen ? [FILL_SCREEN] : []),
               ...(stylusDraws ? [STYLUS_DRAWS] : []),
+              ...(agendaSlide ? [AGENDA_SLIDE] : []),
             ]}
             onSelectionChange={(keys) => {
               const on = (key: string) => keys === "all" || keys.has(key);
@@ -88,6 +94,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
               if (on(FILL_SCREEN) !== fillScreen)
                 setPresentFrame(on(FILL_SCREEN) ? "fill" : "card");
               if (on(STYLUS_DRAWS) !== stylusDraws) setStylusDraws(on(STYLUS_DRAWS));
+              if (on(AGENDA_SLIDE) !== agendaSlide) setAgendaSlide(on(AGENDA_SLIDE));
             }}
           >
             <MenuItem
@@ -147,6 +154,19 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
                     <PenLine size={16} aria-hidden="true" />
                   )}
                   {m.more_stylus()}
+                </>
+              )}
+            </MenuItem>
+            {/* Decision 183: the agenda slide, off by default. */}
+            <MenuItem id={AGENDA_SLIDE} textValue={m.more_agenda()} className="docwalk-menu-item">
+              {({ isSelected }) => (
+                <>
+                  {isSelected ? (
+                    <Check size={16} aria-hidden="true" />
+                  ) : (
+                    <ListOrdered size={16} aria-hidden="true" />
+                  )}
+                  {m.more_agenda()}
                 </>
               )}
             </MenuItem>

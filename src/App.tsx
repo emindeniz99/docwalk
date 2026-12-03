@@ -44,6 +44,7 @@ import { SourceBanner } from "./inputs/SourceBanner";
 import { usePresenterWindow } from "./presenter/usePresenterWindow";
 import type { RemoteStatus } from "./remote/client";
 import { useRemoteRoom } from "./remote/useRemoteRoom";
+import { AGENDA_ID } from "./sectioning/agenda";
 import { applySelection } from "./sectioning/selection";
 import { parseMarkdown, sectionize, type LevelOption } from "./sectioning/sectionize";
 import { useDraftAutosave } from "./share/draft";
@@ -69,6 +70,7 @@ import { useDocument } from "./shell/useDocument";
 import { useLazyDialog } from "./shell/useLazyDialog";
 import { useMediaQuery } from "./shell/useMediaQuery";
 import { usePhonePane } from "./shell/usePhonePane";
+import { useAgendaSlide } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
 import type { View } from "./shell/view";
 import { readInitialSections, useUrlSync } from "./url/useUrlSync";
@@ -333,6 +335,12 @@ export function App() {
   const presenterSection = followState
     ? followState.current.slice(0, Math.max(0, followState.current.lastIndexOf("/")))
     : null;
+  // The agenda slide (decision 183) is this browser's choice. A follower cannot see the
+  // presenter's, since the room's messages are unchanged: it adds the agenda once the
+  // presenter's address names it, and keeps it.
+  const agendaOn = useAgendaSlide();
+  const [followAgenda, setFollowAgenda] = useState(false);
+  if (follow && !followAgenda && presenterSection === AGENDA_ID) setFollowAgenda(true);
   // reveal.js lays out on window resize, so nudge it when the deck comes back.
   useEffect(() => {
     if (!follow) return;
@@ -565,6 +573,7 @@ export function App() {
     theme,
     setTheme,
     frame,
+    agenda: agendaOn,
     resolved,
     setLevel,
     locale,
@@ -959,6 +968,7 @@ export function App() {
               onReport={onReport}
               onReady={onReady}
               fill={fill}
+              agenda={follow ? followAgenda : agendaOn}
             />
           ) : (
             <p className="docwalk-stage-wait">

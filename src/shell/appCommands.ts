@@ -16,7 +16,7 @@ import { workspaceCommands } from "../workspace/commands";
 import type { Workspace } from "../workspace/useWorkspace";
 import type { Command } from "./CommandPalette";
 import type { MoreAction } from "./MoreMenu";
-import { setPresentFrame, type PresentFrame } from "./presentChrome";
+import { setAgendaSlide, setPresentFrame, type PresentFrame } from "./presentChrome";
 import type { ThemeChoice } from "./theme";
 import type { View } from "./view";
 
@@ -65,6 +65,7 @@ export function appCommands({
   theme,
   setTheme,
   frame,
+  agenda,
   resolved,
   setLevel,
   locale,
@@ -97,6 +98,7 @@ export function appCommands({
   theme: ThemeChoice;
   setTheme: (t: ThemeChoice) => void;
   frame: PresentFrame;
+  agenda: boolean;
   resolved: string;
   setLevel: (level: LevelOption) => void;
   locale: Locale;
@@ -163,6 +165,10 @@ export function appCommands({
     frame === "fill"
       ? { id: "frame-card", label: m.cmd_present_card(), run: () => setPresentFrame("card") }
       : { id: "frame-fill", label: m.cmd_present_fill(), run: () => setPresentFrame("fill") },
+    // The More menu's agenda switch (decision 183), here too so it works while presenting.
+    agenda
+      ? { id: "agenda-off", label: m.cmd_agenda_off(), run: () => setAgendaSlide(false) }
+      : { id: "agenda-on", label: m.cmd_agenda_on(), run: () => setAgendaSlide(true) },
     {
       id: "level-auto",
       label: m.level_command({ level: m.level_auto_resolved({ resolved }) }),

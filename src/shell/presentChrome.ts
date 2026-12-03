@@ -46,6 +46,8 @@ const KEEP_CHROME_KEY = "docwalk.keepPresentControls";
 const CHROME_HINT_KEY = "docwalk.presentControlsHintSeen";
 /** Set ("true") when the viewer chose the card frame over the default fill (decision 77). */
 const CARD_FRAME_KEY = "docwalk.presentCardFrame";
+/** Set ("true") when the viewer turned the agenda slide on (decision 183). */
+const AGENDA_KEY = "docwalk.agendaSlide";
 
 /** The bar above the slide: counter, address, overview, Exit and the tools. */
 const BAR = ".docwalk-preview-head";
@@ -231,6 +233,28 @@ export function setPresentFrame(frame: PresentFrame): void {
 
 export function usePresentFrame(): PresentFrame {
   return useSyncExternalStore(subscribe, getFrame, () => "fill");
+}
+
+let agendaSlide: boolean | null = null;
+
+function getAgendaSlide(): boolean {
+  agendaSlide ??= read(AGENDA_KEY);
+  return agendaSlide;
+}
+
+/**
+ * "Show an agenda slide" in the More menu and the palette (decision 183):
+ * off by default, since the agenda is a slide the author did not write.
+ * Kept like the settings above, never in the link or the document.
+ */
+export function setAgendaSlide(on: boolean): void {
+  agendaSlide = on;
+  write(AGENDA_KEY, on);
+  for (const listener of listeners) listener();
+}
+
+export function useAgendaSlide(): boolean {
+  return useSyncExternalStore(subscribe, getAgendaSlide, () => false);
 }
 
 // ---- The hook -------------------------------------------------------------
