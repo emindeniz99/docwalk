@@ -67,6 +67,41 @@ body {
   break-before: page;
 }
 
+/*
+ * A slide page's footer (decision 181): the document title when asked for at
+ * the start, the slide number at the end. It sits in the slide's bottom
+ * padding (32px) between its 64px side margins, so it covers no content, and
+ * under the saved marks, which come after it.
+ */
+.docwalk-export-footer {
+  position: absolute;
+  right: 64px;
+  bottom: var(--dw-space-sm);
+  left: 64px;
+  display: flex;
+  align-items: baseline;
+  gap: var(--dw-space-2xl);
+  color: var(--dw-color-slide-muted);
+  font-family: var(--dw-type-caption-family);
+  font-size: var(--dw-type-caption-size);
+  font-weight: var(--dw-type-caption-weight);
+  line-height: var(--dw-type-caption-line-height);
+}
+
+/* The cover shows a long title whole; here it ends in an ellipsis on one line. */
+.docwalk-export-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docwalk-export-number {
+  flex: none;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
 /* An exported page is a page, not an object on a stage. */
 .docwalk-export-page .docwalk-slide {
   border-radius: 0;

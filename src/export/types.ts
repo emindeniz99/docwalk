@@ -10,6 +10,7 @@
  *
  * All three draw a slide's saved marks over it when the slide carries them.
  * Speaker notes reach one view only: the print view that asks for them.
+ * The print view and the HTML file number their slide pages (decision 181).
  */
 
 import type { SavedStroke } from "../annotate/savedMarks";
@@ -34,4 +35,9 @@ export interface ExportOptions {
   slides: ExportSlide[];
   /** Slide size in CSS px (the deck's 1280x720). */
   size: { width: number; height: number };
+  /**
+   * Print `title` in the footer of each slide page (decision 181). Only the
+   * print view and the HTML file have a footer; it always holds the number.
+   */
+  footer?: boolean;
 }

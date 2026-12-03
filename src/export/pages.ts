@@ -1,4 +1,5 @@
 import DOMPurify, { type Config } from "dompurify";
+import { isBoardAddress } from "../annotate/board";
 import { marksOverlay } from "../annotate/markSvg";
 import { unmarkFocusTargets } from "../deck/focusTargets";
 import { rewriteCssUrls } from "./cssText";
@@ -148,32 +149,81 @@ export function prepareSlide(el: HTMLElement, policy: ResourcePolicy): HTMLEleme
   for (const style of el.querySelectorAll("style")) {
     style.textContent = rewriteCssUrls(style.textContent ?? "", document.baseURI, policy);
   }
+  // A PDF outline built from headings lists each section once (decision 181): a "· continued"
+  // title repeats its section's, and the hidden "Footnotes" label would be an entry on every
+  // slide that cites one. Both still show; they are only no headings.
+  for (const repeat of el.querySelectorAll(
+    ".docwalk-part-title, [data-footnotes] > :is(h1, h2, h3, h4, h5, h6)",
+  )) {
+    repeat.setAttribute("role", "none");
+  }
   return el;
+}
+
+/** A slide page's place among the exported slides, as the deck's counter gives it. */
+export interface SlidePlace {
+  current: number;
+  total: number;
+}
+
+/**
+ * Each page's place among the slides (decision 181). A whiteboard page is no
+ * slide in the deck (decision 110), so it gets `null` and the total leaves it out.
+ */
+export function slidePlaces(slides: readonly ExportSlide[]): (SlidePlace | null)[] {
+  const total = slides.filter((s) => !isBoardAddress(s.address)).length;
+  let current = 0;
+  return slides.map((s) => (isBoardAddress(s.address) ? null : { current: ++current, total }));
 }
 
 /**
  * One slide on its own page box, with its saved marks over it, prepared and
- * sanitized again (DOMPurify) for a document `doc`.
+ * sanitized again (DOMPurify) for a document `doc`. A page with a `place`
+ * is labelled with it, a whiteboard page with its title. With `footer`, a
+ * slide page also prints its number, and the document title when the
+ * options ask for it (decision 181); only printed pages have one.
  */
 export function buildPage(
   doc: Document,
   slide: ExportSlide,
-  index: number,
+  place: SlidePlace | null,
   options: ExportOptions,
   policy: ResourcePolicy,
+  { footer = false }: { footer?: boolean } = {},
 ): HTMLElement {
   const page = inert.createElement("article");
   page.className = "docwalk-export-page";
-  page.setAttribute(
-    "aria-label",
-    m.export_page_label({ current: index + 1, total: options.slides.length }),
-  );
+  page.setAttribute("aria-label", place ? m.export_page_label(place) : slide.title);
   page.style.width = `${options.size.width}px`;
   page.style.height = `${options.size.height}px`;
   page.append(prepareSlide(slide.element, policy));
+  if (footer && place) page.append(pageFooter(place, options));
   // Built from numbers (markSvg.ts) and sanitized with the page all the same.
   if (slide.marks?.length) page.append(marksOverlay(inert, slide.marks));
   return sanitized(doc, page, policy, "a slide");
+}
+
+/**
+ * The line in a slide page's bottom padding: the document title when the
+ * options ask for it, and `n / total` as the deck's counter writes it. The
+ * title is set as text. Screen readers skip it: the page's label says the
+ * same, and the document title is the file's own.
+ */
+function pageFooter({ current, total }: SlidePlace, options: ExportOptions): HTMLElement {
+  const footer = inert.createElement("footer");
+  footer.className = "docwalk-export-footer";
+  footer.setAttribute("aria-hidden", "true");
+  if (options.footer && options.title) {
+    const title = inert.createElement("span");
+    title.className = "docwalk-export-title";
+    title.textContent = options.title;
+    footer.append(title);
+  }
+  const number = inert.createElement("span");
+  number.className = "docwalk-export-number";
+  number.textContent = `${current} / ${total}`;
+  footer.append(number);
+  return footer;
 }
 
 /** `el` sanitized with DOMPurify under `policy` and imported into `doc`. */
@@ -209,6 +259,8 @@ export function buildNotes(
   block.style.width = `${options.size.width}px`;
   const heading = inert.createElement("h2");
   heading.textContent = slide.title;
+  // The slide before it carries the section's heading; a PDF outline lists it once (decision 181).
+  heading.setAttribute("role", "none");
   block.append(heading);
   for (const note of slide.notes ?? []) {
     const paragraph = inert.createElement("p");
@@ -219,9 +271,10 @@ export function buildNotes(
 }
 
 /**
- * Every slide, in order, inside `<main class="docwalk-export">`. With
- * `withNotes`, a slide that carries notes is followed by its notes block;
- * without it, notes are ignored (the HTML file passes false, decision 114).
+ * Every slide, in order, inside `<main class="docwalk-export">`, each slide
+ * page with its footer (decision 181). With `withNotes`, a slide that carries
+ * notes is followed by its notes block; without it, notes are ignored (the
+ * HTML file passes false, decision 114).
  */
 export function buildPages(
   doc: Document,
@@ -231,8 +284,9 @@ export function buildPages(
 ): HTMLElement {
   const main = doc.createElement("main");
   main.className = "docwalk-export";
+  const places = slidePlaces(options.slides);
   options.slides.forEach((slide, i) => {
-    main.append(buildPage(doc, slide, i, options, policy));
+    main.append(buildPage(doc, slide, places[i] ?? null, options, policy, { footer: true }));
     if (withNotes && slide.notes?.length) main.append(buildNotes(doc, slide, options, policy));
   });
   return main;
