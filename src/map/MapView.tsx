@@ -110,7 +110,10 @@ export interface MapViewProps {
    * another section than the current frame's (decision 145, Address).
    */
   current?: string | null;
-  /** The deck's sections at the viewer's level, which `current` and `onCurrent` name. */
+  /**
+   * The sections the deck presents, at the viewer's level and after the choice
+   * of sections (decision 177), which `current` and `onCurrent` name.
+   */
   deckSections?: readonly DeckSection[];
   /** The deck plan's slide levels, for headings the deck shows only as breadcrumbs (decision 148). */
   deckLevels?: readonly number[];
@@ -1308,11 +1311,13 @@ function mountMap(
       if (roaming) return;
       // The frame to show: the presenter's, when this map has it, and the link's on the
       // opening view; else the section's own frame (decisions 145 and 153). A follower
-      // always has one in mind, so a state with no frame leaves a ### frame for the column's head.
+      // always has one in mind, so a state with no frame leaves a ### frame for the column's
+      // head, and so has the opening view: the first frame, where the map waited, may lie in
+      // the section that arrives (a cover before the first chosen section, decision 177).
       const wanted =
         followedFrame() ??
         (opening ? linkedFrame(sectionId) : null) ??
-        (follow ? frameForSection(mapSections, deckSections, sectionId) : null);
+        (follow || opening ? frameForSection(mapSections, deckSections, sectionId) : null);
       if (wanted === null ? here === sectionId : wanted === currentFrame) {
         // Nothing moves, but the section may be what makes this frame the head one.
         publish();

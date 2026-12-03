@@ -878,14 +878,15 @@ export function App() {
         )}
         {view === "map" && !follow && (
           <Suspense fallback={<div className="docwalk-map-pane" />}>
-            {/* The map moves with the deck's current slide and moves it (decision 145);
-                a section left out of the chosen ones is not in the deck, so goTo does nothing. */}
+            {/* The map moves with the deck's current slide and moves it (decision 145). Its
+                frames map to the sections the deck presents: a frame in a section left out
+                belongs to the chosen section before it, and is named beside it (decision 177). */}
             <MapView
               ref={mapRef}
               root={root}
               current={current?.sectionId ?? null}
-              deckSections={plan.sections}
-              deckLevels={plan.levels}
+              deckSections={selection.plan.sections}
+              deckLevels={selection.plan.levels}
               request={mapRequest}
               onCurrent={onMapCurrent}
               onFrame={setMapFrame}
