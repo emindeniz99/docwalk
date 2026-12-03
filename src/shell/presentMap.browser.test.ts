@@ -281,6 +281,30 @@ describe("leaving", () => {
     await userEvent.click(menuItem("Show document")!);
     await expect.poll(() => app(el).getAttribute("data-view")).toBe("document");
     await expect.poll(() => shown(header(el))).toBe(true);
+    // Decision 178: the page leaves the full screen it asked for, or the reader is left in a
+    // full-screen document view with no Exit anywhere.
+    await expect.poll(() => document.fullscreenElement, "full screen ends too").toBeNull();
+  });
+
+  test("leaving presented slides by a palette command ends their full screen too (decision 178)", async () => {
+    stubFullscreen();
+    const el = await mountApp();
+    await userEvent.click(
+      [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Present")!,
+    );
+    await expect.poll(() => app(el).getAttribute("data-view")).toBe("present");
+    await expect.poll(() => document.fullscreenElement).toBe(document.documentElement);
+    // Present focuses the deck once full screen has answered; the palette opens after that.
+    await expect.poll(() => document.activeElement?.classList.contains("reveal")).toBe(true);
+    await userEvent.keyboard("{Control>}k{/Control}");
+    await expect.poll(() => document.activeElement?.getAttribute("type")).toBe("search");
+    // A query with no O: while the slides are presented, an O typed in the palette opens the
+    // slide overview and never reaches the search box (a defect of its own, in ROADMAP).
+    await userEvent.keyboard("edit");
+    await expect.poll(() => menuItem("Show editor")).toBeDefined();
+    await userEvent.click(menuItem("Show editor")!);
+    await expect.poll(() => app(el).getAttribute("data-view")).toBe("edit");
+    await expect.poll(() => document.fullscreenElement).toBeNull();
   });
 });
 
