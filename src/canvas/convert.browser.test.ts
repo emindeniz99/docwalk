@@ -42,17 +42,36 @@ describe("Mermaid to Excalidraw (decision 54)", () => {
       });
     }
     expect(results.every((r) => r.elements > 0)).toBe(true);
-    // Flowcharts, the state, sequence and ER diagrams become shapes; Gantt has no
-    // Excalidraw form and arrives as one picture of itself, carried as one file.
+    // Flowcharts, the state, sequence, ER and (since mermaid-to-excalidraw
+    // 3.6) Gantt diagrams all become shapes a viewer can edit.
     expect(results.map((r) => `${r.kind}:${r.files}`)).toEqual([
       "shapes:0",
       "shapes:0",
       "shapes:0",
       "shapes:0",
       "shapes:0",
-      "image:1",
+      "shapes:0",
       "shapes:0",
     ]);
+  });
+
+  test("a Gantt chart's tasks become canvas text a viewer can edit", async () => {
+    // The fixture's migration plan was a picture before 3.6; its tasks are the part people move.
+    const gantt = (await fixtureDiagrams()).find((source) => source.startsWith("gantt"));
+    const { elements } = await convertDiagram(gantt ?? "");
+    expect(texts(elements)).toEqual(
+      expect.arrayContaining(["Journal and outbox", "Shadow writes", "Reconcile backfill"]),
+    );
+  });
+
+  test("a diagram type with no Excalidraw form arrives as one picture, carried as one file", async () => {
+    // A pie chart has no shapes in Excalidraw, so the sketch still opens: on
+    // one SVG image that Excalidraw draws through an <img>, where scripts never run.
+    const { elements, files } = await convertDiagram(
+      'pie title Pets\n  "Dogs" : 386\n  "Cats" : 85\n',
+    );
+    expect(elements.map((e) => e.type)).toEqual(["image"]);
+    expect(Object.values(files).map((file) => file.mimeType)).toEqual(["image/svg+xml"]);
   });
 
   test("node labels become canvas text a viewer can edit", async () => {

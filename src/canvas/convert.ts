@@ -17,7 +17,7 @@ interface ConvertedDiagram {
  * slides (no `%%{init}%%`, front matter, image shapes or CSS `url()`), and
  * mermaid-to-excalidraw 3 lays it out with Pele, without Mermaid and without
  * putting any SVG into the live page; labels become canvas text. A diagram
- * type it cannot convert (Gantt, pie, …) arrives as one SVG image, which
+ * type it cannot convert (pie, …) arrives as one SVG image, which
  * Excalidraw draws through an `<img>`, where scripts never run. Click links
  * are dropped: a sketch must not carry a document's links to elsewhere.
  */
