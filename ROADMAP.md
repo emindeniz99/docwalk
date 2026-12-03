@@ -664,30 +664,29 @@ fork, merged with a merge commit.
    - Followers and links name the frame (153): `?frame=<id>` beside
      `view=map` and an optional signed `frame`, only for a frame that is not
      its column's head; a stale or foreign frame falls back to the section's.
-     The presenter drops `frame` before the document link when a state is too
-     large, and never sends a fallback after a later state.
-   - "Present the map" (154): a 44 px button in the pane and a palette entry;
+     A state too large for the relay goes out again without the document
+     link and keeps its frame (179 took out 153's second retry).
+   - "Present the map" (154): a 44 px button in a bar above the pane (178;
+     first over a corner of the pane) and a palette entry;
      the page root in full screen with the map pane alone, `view=map` kept,
      the screen awake. Exit, Escape or leaving full screen return to the map
      view on the same frame; an Escape for a dialog or the laser goes to it
      first. While presented a resize refits only until the presenter pans or
      zooms by hand.
-   - Left open: an agent tool for next and previous (152 covers any
-     control-key step, `docwalk-mcp` has none); the phone shows the deck's
-     slide, not the frame; after a presenter reload with `?frame=`, followers
-     may see the column head before the frame; switching view from the
-     palette while the map is presented leaves full screen on, as on the
-     slides. Not verified: Firefox's and WebKit's own Escape in full screen
-     beyond CI, a real phone, tablet or second device.
+   - Done since, in item 9: the agent's next and previous, the frame's title
+     on the phone, and full screen ending with the presenting. Left open:
+     after a presenter reload with `?frame=`, followers may see the column
+     head before the frame. Not verified: Firefox's and WebKit's own Escape
+     in full screen beyond CI, a real phone, tablet or second device.
 2. Done 2026-11-25 (decision 156): `MapView` uses `isTextEntry`; one
    `TAP_SLOP` of 10 CSS px in `src/deck/tapSlop.ts` serves the map and the
    focus view, and both pan at 10 px or more.
 3. Done 2026-11-25: `src/annotate/laserTrail.ts` holds the trail's duration,
    size, stroke and fade for the slides and the map; the map chunk still has
    no drauu.
-4. Done 2026-11-25 (decision 157): no new diagram is queued while a frame
-   shows narrower than 320 CSS px, so the whole map no longer asks for every
-   diagram; the pointer move listener reads the pane's box only for a tracked
+4. Done 2026-11-25 (decision 157, refined by 176 in item 9): no new diagram
+   is queued while a frame shows narrower than 320 CSS px, so the whole map no
+   longer asks for every diagram; the pointer move listener reads the pane's box only for a tracked
    finger or a drag. An active pinch is still re-applied on any pointer's
    move, a mouse's included.
 5. Done 2026-11-25 (decision 172): the signed `view` is any name of one
@@ -707,6 +706,50 @@ fork, merged with a merge commit.
    their props differ).
 8. Done: the owner accepted rows 139 to 150 on 2026-11-16; 151 refines
    136, 142, 145, 149 and 150.
+9. Done 2026-12-03 on `fix/map-followups` (decisions 176 to 179): what the
+   review of PR #10 found, and two choices the owner made that day.
+   - Diagrams at the reading scale (176): a frame fitted to a pane narrower
+     than 368 px is under 157's 320 px, so no diagram drew on such a phone.
+     The threshold now applies only below the pane's fitted scale.
+   - A choice of sections (177): the map maps its frames to the sections the
+     deck presents, so a frame in a section left out is named in the link and
+     in the room's state, and followers land on it.
+   - One state per move: a step or a click that changed the slide and the
+     frame sent a first state with the old frame. The app keeps the map's
+     report as it arrives and the presenter's host reads it when it builds a
+     state; a remote's step or goto sends one state after both have moved.
+   - A remote's goto to the section already current takes the map off a `###`
+     frame to that section's frame, as 152 says.
+   - "Present the map" sits in a bar above the pane and covers no frame; on a
+     phone the outline's button shares that bar (178). Presenting that ends
+     by a palette command leaves full screen too, for the map and the slides.
+   - Owner's choices (179): `docwalk-mcp` has `next_slide` and
+     `previous_slide`, the phone's step; on the map the phone shows the
+     current frame's title.
+   - Trims from the size review: 153's frame-dropping retry and its tests,
+     nine app-level present-map cases that `e2e/map.spec.ts` runs for real,
+     the camera helpers `MapPresent.browser.test.ts` copied, the second slug
+     pattern in `remote/crypto.ts`, and the laser constants' test-only
+     re-exports. `src/map/testMap.ts` is out of the app's tsconfig and the
+     Stryker run; the production build never held it.
+   - Left, in the map: moving frames by hand (item 6). The owner's call,
+     since either changes 153: the head-frame special case (a link or a state
+     names a frame only when it is not the one its section's address opens)
+     and the two paths a frame takes out of the map (`onFrame` beside
+     `onCurrent`, and the report kept both as state for the link and in a ref
+     for the room). Not done: one Exit button for the slides and the map
+     (`ExitButton` in `src/App.tsx` and `PresentMapButton` in
+     `src/map/MapView.tsx` repeat the tooltip's Escape handling).
+   - Found on the way, not fixed: while the slides are presented, an O typed
+     in the command palette opens the slide overview and never reaches the
+     search box ("Show map" reads "Shw map"; seen in the built app on
+     Chromium). In `src/remote/remote.browser.test.ts`, "a step that takes
+     the deck to another section is answered by that move's state alone"
+     failed once in four full runs on a machine loaded to 10 on 4 cores and
+     passed four of four alone: it counts states 50 ms after the phone's
+     first one, while the answer to the phone's second hello (111) comes
+     about 250 ms later. On a 390 px phone the bar leaves the section's title
+     about 60 px, so most titles are cut short.
 
 **Outside the map (lead).** Found by the security review, older than the map:
 a follower's replay guard counts per sender id, and every presenter
