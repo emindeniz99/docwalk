@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { memoryStore, openCommentStore } from "./store";
 import { MAX_COMMENTS, MAX_TOMBSTONES, type DocComment } from "./types";
 
@@ -229,6 +229,45 @@ describe("merging into the stored record (decisions 65 and 95)", () => {
     });
     expect(stored).toEqual({ comments: [second], deleted: [{ id: "c1", deleted: 5 }] });
   });
+});
+
+/**
+ * Stands in for an IndexedDB whose open never answers (Safari on iOS 14.6 and
+ * macOS 11.4 shipped one), and lets the test answer it late.
+ */
+function silentOpen() {
+  const listeners = new Map<string, () => void>();
+  const db = { close: vi.fn<() => void>(), addEventListener: () => {} };
+  const request = {
+    result: db,
+    addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
+  };
+  const open = vi
+    .spyOn(IDBFactory.prototype, "open")
+    .mockImplementation(() => request as unknown as IDBOpenDBRequest);
+  return { db, open, answer: () => listeners.get("success")?.() };
+}
+
+test("an open that never answers gives a memory store after 5 seconds (decision 186)", async () => {
+  // The comments then never got a key, and the annotation layer, which waits for
+  // the document's marks under that key, never came up: no pen, no laser.
+  const { db, open, answer } = silentOpen();
+  vi.useFakeTimers();
+  try {
+    let store: Awaited<ReturnType<typeof openCommentStore>> | null = null;
+    void openCommentStore(dbName()).then((s) => (store = s));
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(store).toBeNull();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(store).not.toBeNull();
+    expect(store!.persistent).toBe(false);
+    // A database that opens after that is closed, so it holds up no other tab.
+    answer();
+    expect(db.close).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    open.mockRestore();
+  }
 });
 
 test("without IndexedDB the memory store still works and says it is not persistent", async () => {
