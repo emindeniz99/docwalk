@@ -18,6 +18,8 @@ anything.
 | `write_document` | Replaces the whole document. Pass the revision from `get_document` as `base_revision` and the write is refused if the presenter edited in between. Answers with the rebuilt slide list and its notes. |
 | `list_slides`    | Lists slides as the presenter's deck renders them: address, title, the current one, and notes for slides that overflow or whose diagram failed.                                                       |
 | `goto_slide`     | Moves the deck to an address (`retries/2`), a section id (`retries`) or a slide number (`3`).                                                                                                         |
+| `next_slide`     | Steps forward as the phone remote's Next does: the next page of the deck, or the next frame while the presenter shows the map view.                                                                   |
+| `previous_slide` | Steps back the same way.                                                                                                                                                                              |
 
 Reading and moving work as soon as the agent is in the room. Writing works
 only while the presenter has **Allow agent edits** switched on in the Remote

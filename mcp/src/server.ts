@@ -7,13 +7,17 @@ import { isAt, type RoomAgent, type RoomState } from "./room.ts";
 
 /**
  * The MCP tools (decision 59): get_document, write_document, list_slides and
- * goto_slide. Each one is a request to the presenter's tab through the room;
- * failures come back as tool errors whose text says what to do next.
+ * goto_slide, and the phone remote's steps, next_slide and previous_slide
+ * (decision 179). Each one is a request to the presenter's tab through the
+ * room; failures come back as tool errors whose text says what to do next.
  */
 
 export const VERSION = "0.0.0";
 
-export type Room = Pick<RoomAgent, "getDocument" | "writeDocument" | "listSlides" | "goTo">;
+export type Room = Pick<
+  RoomAgent,
+  "getDocument" | "writeDocument" | "listSlides" | "goTo" | "step"
+>;
 
 export interface ServerOptions {
   /** The author name the presenter sees; defaults to the MCP client's name. */
@@ -61,7 +65,10 @@ function describeSlides(current: string | null, slides: AgentSlide[]): string {
 }
 
 function describeState(state: RoomState): string {
-  return `Now on slide ${state.index + 1} of ${state.total}: ${state.current}${state.title ? ` | ${state.title}` : ""}`;
+  // On the map a step can change the frame and no slide, so the frame is named (decision 153).
+  const map =
+    state.view === "map" ? ` (map view${state.frame ? `, frame ${state.frame}` : ""})` : "";
+  return `Now on slide ${state.index + 1} of ${state.total}: ${state.current}${state.title ? ` | ${state.title}` : ""}${map}`;
 }
 
 export function createServer(room: Room, options: ServerOptions = {}): McpServer {
@@ -180,6 +187,21 @@ export function createServer(room: Room, options: ServerOptions = {}): McpServer
         return text(describeState(state));
       }),
   );
+
+  for (const [name, title, direction, word] of [
+    ["next_slide", "Next slide", 1, "next"],
+    ["previous_slide", "Previous slide", -1, "previous"],
+  ] as const) {
+    server.registerTool(
+      name,
+      {
+        title,
+        description: `Steps the presenter to the ${word} slide, as the phone remote's button does: the ${word} page of the deck, or the ${word} frame while the presenter shows the map view. Answers with where the presenter is afterwards; at either end nothing moves.`,
+        annotations: { openWorldHint: false },
+      },
+      () => run(async () => text(describeState(await room.step(direction)))),
+    );
+  }
 
   return server;
 }
