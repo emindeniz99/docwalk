@@ -136,14 +136,15 @@ export interface MapViewProps {
   onCurrent?: (sectionId: string) => void;
   /**
    * The frame the map makes current, as often as it changes (decision 153): its
-   * id, and `head` when it is the frame the deck section's address alone opens
-   * (`frameForSection`), so a link names a frame only when it differs. Called
+   * id, `head` when it is the frame the deck section's address alone opens
+   * (`frameForSection`), so a link names a frame only when it differs, and its
+   * title, which the phone remote shows (decision 179). Called
    * before `onCurrent` when one move changes both, so the app has the frame
    * when the section moves the deck. Nothing is reported while the deck has no
    * current section: the address is unknown. A follower's map reports nothing.
    * `onCurrent` stays the section's: a `###` frame reports no section.
    */
-  onFrame?: (report: { frame: string; head: boolean }) => void;
+  onFrame?: (report: { frame: string; head: boolean; title: string }) => void;
   /**
    * The frame a link opened the page on (`?frame=`, decision 153). The opening
    * view goes to it when this map has it and it lies in the deck section the
@@ -426,7 +427,7 @@ function mountMap(
   layer: HTMLElement,
   status: HTMLElement,
   onCurrent: (sectionId: string) => void,
-  onFrame: (report: { frame: string; head: boolean }) => void,
+  onFrame: (report: { frame: string; head: boolean; title: string }) => void,
   onLaser: (on: boolean) => void,
   follow: { onRoam: (roaming: boolean) => void } | null,
 ): MapController {
@@ -457,7 +458,7 @@ function mountMap(
   let openFrame: string | null = null;
   /** A follower's map: the frame the presenter's state names, within `deckCurrent` (decision 153). */
   let presenterFrame: string | null = null;
-  /** What `onFrame` last said, so it speaks only when the frame or its head-ness changes. */
+  /** What `onFrame` last said, so it speaks only when the frame, its head-ness or its title changes. */
   let reported: string | null = null;
   /** The whole map is shown (`0`), so a click in a frame chooses it. */
   let whole = false;
@@ -622,10 +623,11 @@ function mountMap(
   const publish = () => {
     if (follow || currentFrame === null || deckCurrent === null) return;
     const head = currentFrame === frameForSection(mapSections, deckSections, deckCurrent);
-    const key = `${currentFrame}\n${head}`;
+    const title = mapSections.find((s) => s.id === currentFrame)?.title ?? "";
+    const key = `${currentFrame}\n${head}\n${title}`;
     if (key === reported) return;
     reported = key;
-    onFrame({ frame: currentFrame, head });
+    onFrame({ frame: currentFrame, head, title });
   };
 
   /**
@@ -1464,7 +1466,9 @@ export default function MapView({
   const statusRef = useRef<HTMLParagraphElement>(null);
   const controller = useRef<MapController | null>(null);
   const report = useEffectEvent((sectionId: string) => onCurrent?.(sectionId));
-  const reportFrame = useEffectEvent((at: { frame: string; head: boolean }) => onFrame?.(at));
+  const reportFrame = useEffectEvent((at: { frame: string; head: boolean; title: string }) =>
+    onFrame?.(at),
+  );
   const askLaser = useEffectEvent((on: boolean) => onLaserChange?.(on));
   useImperativeHandle(
     ref,

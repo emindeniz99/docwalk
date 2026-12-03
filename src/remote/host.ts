@@ -327,7 +327,8 @@ export function useRemoteHost({
       current: slide.address,
       index: slide.index,
       total: deck.slides().length,
-      title: slide.title.slice(0, MAX_TITLE_CHARS),
+      // On the map the phone reads the frame's title, a ### frame's too (decision 179).
+      title: (map?.title || slide.title).slice(0, MAX_TITLE_CHARS),
       docLink: link ?? null,
       docLinkTooLong: link === null,
       level: typeof lvl === "object" ? [...lvl] : lvl,

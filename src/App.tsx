@@ -364,8 +364,8 @@ export function App() {
   // The same report, kept at once: the room's state for a move that changes the frame and the
   // slide is built in the map's own task, before the render that brings `mapFrame` (host.ts).
   const mapNowRef = useRef<{ frame: string | null; title: string | null }>(NO_FRAME);
-  const onMapFrame = useCallback((report: { frame: string; head: boolean }) => {
-    mapNowRef.current = { frame: roomFrame(report), title: null };
+  const onMapFrame = useCallback((report: { frame: string; head: boolean; title: string }) => {
+    mapNowRef.current = { frame: roomFrame(report), title: report.title || null };
     setMapFrame(report);
   }, []);
   const mapNow = useCallback(() => mapNowRef.current, []);
