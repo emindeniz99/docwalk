@@ -2,6 +2,7 @@ import * as v from "valibot";
 import { MirrorMessageSchema } from "../annotate/mirrorSchema";
 import { MAX_DOCUMENT_BYTES } from "../inputs/types";
 import { MAX_SPENT_MS, MAX_TARGET_MINUTES, MIN_TARGET_MINUTES } from "../presenter/pacing";
+import { SECTION_ID } from "../url/sectionId";
 import type { EncryptedFrame, RemoteMessage, RoomCredentials } from "./types";
 
 /**
@@ -244,13 +245,6 @@ const Level = v.union([
 /** The presenter's view in a state: one lowercase letter, then up to 23 more letters or hyphens (decision 172). */
 const VIEW_NAME = /^[a-z][a-z-]{0,23}$/;
 
-/**
- * The map frame in a state: a heading anchor, as the URL's `?frame=` and slide
- * addresses take it (src/url/state.ts): letters, marks, digits, connector
- * punctuation and `-`, at most 200 code points (decision 153).
- */
-const FRAME_ID = /^[\p{Alphabetic}\p{M}\p{N}\p{Pc}-]{1,200}$/u;
-
 const StateMessage = v.pipe(
   v.object({
     type: v.literal("state"),
@@ -273,7 +267,8 @@ const StateMessage = v.pipe(
     // later change to frame ids cannot stop followers (decision 172). The
     // signature is checked over the message as sent, so a receiver built
     // before the field strips it and still verifies.
-    frame: v.exactOptional(v.fallback(v.pipe(v.string(), v.regex(FRAME_ID)), "")),
+    // A heading anchor, as the URL's `?frame=` and slide addresses take it (decision 153).
+    frame: v.exactOptional(v.fallback(v.pipe(v.string(), v.regex(SECTION_ID)), "")),
   }),
   v.check((m) => m.index < m.total, "index must be inside the deck"),
   // `fallback` stands "" in for a frame that did not parse, which no id is: drop the key.
