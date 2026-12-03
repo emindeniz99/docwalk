@@ -8,11 +8,18 @@ import "@fontsource-variable/jetbrains-mono";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { parseMarkdown } from "../sectioning/sectionize";
-import { type Camera, fitFrame } from "./camera";
-import { FRAME_WIDTH } from "./layout";
 import { MOVE_MS } from "./route";
 import MapView, { type MapHandle } from "./MapView";
-import { cameraOf, frames, mapContainer, para, placedMap } from "./testMap";
+import {
+  cameraOf,
+  currentIds,
+  fittedTo,
+  frames,
+  mapContainer,
+  para,
+  placedMap,
+  same,
+} from "./testMap";
 
 /**
  * Decision 154, the map's own "Present the map" control. MapView draws the
@@ -129,22 +136,7 @@ const presentButton = (m: Mounted) =>
   );
 
 /** What opening the map on the current frame gives in the pane's present size. */
-function fittedCurrent(m: Mounted): Camera {
-  const el = m.layer.querySelector<HTMLElement>('[data-map-frame][aria-current="true"]')!;
-  const rect = {
-    x: Number.parseFloat(el.style.left),
-    y: Number.parseFloat(el.style.top),
-    width: FRAME_WIDTH,
-  };
-  const bounds = {
-    width: Number.parseFloat(m.layer.style.width),
-    height: Number.parseFloat(m.layer.style.height),
-  };
-  return fitFrame(rect, bounds, { width: m.pane.clientWidth, height: m.pane.clientHeight });
-}
-
-const sameCamera = (a: Camera, b: Camera) =>
-  Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.scale - b.scale) < 1e-4;
+const fittedCurrent = (m: Mounted) => fittedTo(m, currentIds(m.container)[0]!);
 
 /**
  * The pointer moves onto the button from elsewhere in the pane, so it really moves: a pointer
@@ -255,13 +247,13 @@ describe("fitting the current frame to the pane's new size (decision 154)", () =
   test("presenting refits the current frame to a pane that has grown", async () => {
     const m = await mount();
     const before = cameraOf(m.layer);
-    expect(sameCamera(before, fittedCurrent(m)), "fitted at opening").toBe(true);
+    expect(same(before, fittedCurrent(m)), "fitted at opening").toBe(true);
 
     await m.resize(LARGE);
     await m.present(true);
     const presented = cameraOf(m.layer);
     expect(presented.scale, "a larger pane shows the frame larger").toBeGreaterThan(before.scale);
-    expect(sameCamera(presented, fittedCurrent(m))).toBe(true);
+    expect(same(presented, fittedCurrent(m))).toBe(true);
   });
 
   test("leaving refits it again, once the pane has its windowed size back", async () => {
@@ -275,7 +267,7 @@ describe("fitting the current frame to the pane's new size (decision 154)", () =
 
     await m.present(false);
     await m.resize(SMALL);
-    expect(sameCamera(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
+    expect(same(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
     expect(cameraOf(m.layer).scale).toBeLessThan(0.7);
   });
 
@@ -291,9 +283,9 @@ describe("fitting the current frame to the pane's new size (decision 154)", () =
     const m = await mount();
     await m.present(true);
     await m.resize(LARGE);
-    expect(sameCamera(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
+    expect(same(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
     await m.resize({ width: 1100, height: 700 });
-    expect(sameCamera(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
+    expect(same(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
   });
 
   test("a zoom by hand survives a later resize while presented: it is only clamped", async () => {
@@ -325,9 +317,9 @@ describe("fitting the current frame to the pane's new size (decision 154)", () =
     await userEvent.keyboard("{ArrowRight}");
     await new Promise((resolve) => setTimeout(resolve, MOVE_MS + 300));
     await frames(2);
-    expect(sameCamera(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
+    expect(same(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
 
     await m.resize({ width: 1100, height: 700 });
-    expect(sameCamera(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
+    expect(same(cameraOf(m.layer), fittedCurrent(m))).toBe(true);
   });
 });
