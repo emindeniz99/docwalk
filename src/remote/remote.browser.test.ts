@@ -818,6 +818,34 @@ describe("presenter host", () => {
       await vi.waitFor(() => expect(ofType(late, "state").at(-1)?.frame).toBe("section-0-two"));
     });
 
+    test("a move that changes the slide and the frame sends one state, with the new frame", async () => {
+      // The map reports its frame and then its section, and the deck moves in that same
+      // task, before React has rendered the new frame. A state with the new slide and the
+      // old frame would send every follower back to the frame the presenter just left.
+      const relay = new FakeRelay();
+      const controller = fakeController(3);
+      let now = "section-0-two";
+      const props = { ...mapProps(relay, controller), mapNow: () => ({ frame: now, title: null }) };
+      const host = mountHost({ ...props, mapFrame: now });
+      const follower = peer(relay, await joinCreds(host, "follow"), "follower");
+      await vi.waitFor(() => expect(ofType(follower, "state").at(-1)?.frame).toBe(now));
+      await new Promise((r) => setTimeout(r, 800));
+      const before = ofType(follower, "state").length;
+
+      act(() => {
+        now = "section-1-one";
+        controller.goTo("section-1/1");
+      });
+      mountHost({ ...props, mapFrame: now });
+      await vi.waitFor(() => expect(ofType(follower, "state").at(-1)?.current).toBe("section-1/1"));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(
+        ofType(follower, "state")
+          .slice(before)
+          .map((state) => [state.current, state.frame]),
+      ).toEqual([["section-1/1", "section-1-one"]]);
+    });
+
     test("a phone remote gets the frame too: the state is the same for every receiver", async () => {
       const relay = new FakeRelay();
       const host = mountHost({ ...mapProps(relay, fakeController()), mapFrame: "section-0-one" });
