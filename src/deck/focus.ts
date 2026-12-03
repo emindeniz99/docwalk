@@ -191,7 +191,9 @@ function mountView(
       return;
     }
     // Ctrl/Cmd/Alt with +, - or 0 is the browser's page zoom: the view leaves it alone.
-    const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+    // AltGr is not: Windows reports it as Ctrl and Alt, and a layout may type + or - with it.
+    const plain =
+      event.getModifierState("AltGraph") || (!event.ctrlKey && !event.metaKey && !event.altKey);
     if (event.key === "Tab") {
       // Keep focus in the view: the browser moves it between the stops, links in a
       // table included, and past the last stop comes the first, and back.
