@@ -803,7 +803,7 @@ describe("presenter host", () => {
       // old frame would send every follower back to the frame the presenter just left.
       const relay = new FakeRelay();
       const controller = fakeController(3);
-      let now = "section-0-two";
+      let now: string | null = "section-0-two";
       const props = { ...mapProps(relay, controller), mapNow: () => ({ frame: now, title: null }) };
       const host = mountHost({ ...props, mapFrame: now });
       const follower = peer(relay, await joinCreds(host, "follow"), "follower");
@@ -823,6 +823,21 @@ describe("presenter host", () => {
           .slice(before)
           .map((state) => [state.current, state.frame]),
       ).toEqual([["section-1/1", "section-1-one"]]);
+
+      // On to the next section's first frame, which a state leaves unnamed: the frame
+      // just left must not come back in its place.
+      act(() => {
+        now = null;
+        controller.goTo("section-2/1");
+      });
+      mountHost({ ...props, mapFrame: now });
+      await vi.waitFor(() => expect(ofType(follower, "state").at(-1)?.current).toBe("section-2/1"));
+      await new Promise((r) => setTimeout(r, 300));
+      expect(
+        ofType(follower, "state")
+          .slice(before + 1)
+          .map((state) => [state.current, state.frame]),
+      ).toEqual([["section-2/1", undefined]]);
     });
 
     test("a phone remote gets the frame too: the state is the same for every receiver", async () => {

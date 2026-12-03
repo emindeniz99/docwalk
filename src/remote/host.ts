@@ -318,9 +318,9 @@ export function useRemoteHost({
     if (!conn || !deck || !slide) return;
     const link = docLinkRef.current;
     const lvl = levelRef.current;
-    const frame = mapViewRef.current
-      ? (callbacks.current.mapNow?.().frame ?? mapFrameRef.current)
-      : null;
+    const map = mapViewRef.current ? callbacks.current.mapNow?.() : undefined;
+    // The report as it is now wins, a null too: the prop may still hold the frame just left.
+    const frame = !mapViewRef.current ? null : map ? map.frame : mapFrameRef.current;
     sentFrameRef.current = frame;
     const state: Extract<RemoteMessage, { type: "state" }> = {
       type: "state",
