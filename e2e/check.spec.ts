@@ -39,6 +39,14 @@ const FINDINGS_DOC = [
   TALL_CODE,
   "```",
   "",
+  "## Text then code",
+  "",
+  "A paragraph that fits, ahead of a block that does not.",
+  "",
+  "```js",
+  TALL_CODE,
+  "```",
+  "",
   "## Good diagram",
   "",
   "```mermaid",
@@ -55,6 +63,7 @@ const FINDINGS_DOC = [
   "",
 ].join("\n");
 const TALL_CODE_LINE = 7;
+const TEXT_THEN_CODE_LINE = FINDINGS_DOC.split("\n").indexOf("## Text then code") + 1;
 const BROKEN_DIAGRAM_LINE = FINDINGS_DOC.split("\n").indexOf("## Broken diagram") + 1;
 
 const CLEAN_DOC =
@@ -80,45 +89,51 @@ function check(args: string[], cwd: string): Promise<Run> {
   });
 }
 
-/** Writes `markdown` as `name` into the test's own folder and returns that folder. */
-function fixture(dir: string, name: string, markdown: string): string {
+/** Writes `markdown` as `name` into the running test's own folder and returns that folder. */
+function fixture(name: string, markdown: string): string {
+  const dir = test.info().outputPath();
   mkdirSync(dir, { recursive: true });
   writeFileSync(`${dir}/${name}`, markdown);
   return dir;
 }
 
-test("a slide with an overflow note and a diagram that cannot be drawn fail the check, each at its address", async ({}, info) => {
+test("a slide with an overflow note and a diagram that cannot be drawn fail the check, each at its address", async () => {
   // Why: the team needs to know which slide to fix, in the form a docwalk
   // link takes (rule 7), and where its section starts in the file.
-  const dir = fixture(info.outputPath(), "design.md", FINDINGS_DOC);
+  const dir = fixture("design.md", FINDINGS_DOC);
   const run = await check(["design.md"], dir);
 
   expect(run.stderr).toBe("");
   const lines = run.stdout.trimEnd().split("\n");
-  expect(lines).toHaveLength(3);
-  // The heading takes page 1; the block that cannot be cut is the page after it.
+  expect(lines).toHaveLength(4);
+  // The block cannot be cut, so it stays on its section's only page and overhangs it.
   expect(lines[0]).toMatch(
     new RegExp(
-      `^design\\.md:${TALL_CODE_LINE}  overflow note  tall-code/\\d  Does not fit: \\d+ px too tall`,
+      `^design\\.md:${TALL_CODE_LINE}  overflow note  tall-code/1  Does not fit: \\d+ px too tall`,
     ),
   );
+  // Here the paragraph keeps page 1 and the block is the page after it: the
+  // address names the page that overflows, not only the section.
   expect(lines[1]).toMatch(
     new RegExp(
-      `^design\\.md:${BROKEN_DIAGRAM_LINE}  diagram error  broken-diagram/1  Diagram error: `,
+      `^design\\.md:${TEXT_THEN_CODE_LINE}  overflow note  text-then-code/2  Does not fit: \\d+ px too tall`,
     ),
   );
   expect(lines[2]).toMatch(
-    /^design\.md: 2 findings in \d+ slides \(1 overflow note, 1 diagram error\)$/,
+    new RegExp(
+      `^design\\.md:${BROKEN_DIAGRAM_LINE}  diagram error  broken-diagram/1  This diagram could not be rendered: `,
+    ),
   );
+  expect(lines[3]).toBe("design.md: 3 findings in 7 slides (2 overflow notes, 1 diagram error)");
   // Why: a CI step fails on a non-zero exit, and 1 is kept apart from 2 so a
   // broken run is never read as "the document has findings".
   expect(run.code).toBe(1);
 });
 
-test("a document whose slides all fit passes with exit 0", async ({}, info) => {
+test("a document whose slides all fit passes with exit 0", async () => {
   // Why: a check that fails clean documents gets switched off. The drawable
   // diagram is here so "diagram present" is not what the check reports.
-  const dir = fixture(info.outputPath(), "clean.md", CLEAN_DOC);
+  const dir = fixture("clean.md", CLEAN_DOC);
   const run = await check(["clean.md"], dir);
 
   expect(run.stdout).toBe("clean.md: no findings in 3 slides\n");
@@ -126,8 +141,8 @@ test("a document whose slides all fit passes with exit 0", async ({}, info) => {
   expect(run.code).toBe(0);
 });
 
-test("the JSON form carries the same findings for a script to read", async ({}, info) => {
-  const dir = fixture(info.outputPath(), "design.md", FINDINGS_DOC);
+test("the JSON form carries the same findings for a script to read", async () => {
+  const dir = fixture("design.md", FINDINGS_DOC);
   const run = await check(["--format", "json", "design.md"], dir);
 
   const report = JSON.parse(run.stdout) as {
@@ -138,45 +153,57 @@ test("the JSON form carries the same findings for a script to read", async ({}, 
       findings: { kind: string; address: string; title: string; line: number; message: string }[];
     }[];
   };
-  expect(report.findings).toBe(2);
+  expect(report.findings).toBe(3);
   expect(report.files).toHaveLength(1);
   expect(report.files[0]?.file).toBe("design.md");
   expect(report.files[0]?.findings.map(({ kind, title, line }) => ({ kind, title, line }))).toEqual(
     [
       { kind: "overflow-note", title: "Tall code", line: TALL_CODE_LINE },
+      { kind: "overflow-note", title: "Text then code", line: TEXT_THEN_CODE_LINE },
       { kind: "diagram-error", title: "Broken diagram", line: BROKEN_DIAGRAM_LINE },
     ],
   );
-  expect(report.files[0]?.findings[1]?.address).toBe("broken-diagram/1");
+  expect(report.files[0]?.findings.map((f) => f.address)).toEqual([
+    "tall-code/1",
+    "text-then-code/2",
+    "broken-diagram/1",
+  ]);
   expect(run.code).toBe(1);
 });
 
-test("the GitHub form prints one annotation per finding, on the section's line", async ({}, info) => {
+test("the GitHub form prints one annotation per finding, on the section's line", async () => {
   // Why: GitHub shows a workflow command with a file and a line on the pull
   // request's diff, which is where the author of the change is looking.
-  const dir = fixture(info.outputPath(), "design.md", FINDINGS_DOC);
+  const dir = fixture("design.md", FINDINGS_DOC);
   const run = await check(["--format", "github", "design.md"], dir);
 
   const lines = run.stdout.trimEnd().split("\n");
   expect(lines[0]).toMatch(
     new RegExp(
-      `^::error file=design\\.md,line=${TALL_CODE_LINE},title=docwalk overflow note \\(tall-code/\\d\\)::Does not fit`,
+      `^::error file=design\\.md,line=${TALL_CODE_LINE},title=docwalk overflow note \\(tall-code/1\\)::Does not fit`,
     ),
   );
-  expect(lines[1]).toMatch(
+  expect(lines[2]).toMatch(
     new RegExp(
-      `^::error file=design\\.md,line=${BROKEN_DIAGRAM_LINE},title=docwalk diagram error \\(broken-diagram/1\\)::Diagram error`,
+      `^::error file=design\\.md,line=${BROKEN_DIAGRAM_LINE},title=docwalk diagram error \\(broken-diagram/1\\)::This diagram could not be rendered`,
     ),
   );
   expect(run.code).toBe(1);
 });
 
-test("a document that names another host makes no request to it", async ({}, info) => {
+test("a document that names another host makes no request to it", async () => {
   // Why: the check runs on pull requests from anyone, so a document must not
-  // be able to make the CI machine call out (rules 5 and 8). The "remote"
-  // host is a server of this test's own; it counts what reaches it. An image
-  // is the request Markdown can ask for; the script and the handler are what
-  // a hostile author would add to get past the image rule.
+  // be able to make the CI machine call out (rules 5 and 8). An image is the
+  // request Markdown can ask for; the script and the handler are what a
+  // hostile author would add to get past the image rule.
+  //
+  // Two hosts, because one proof alone is weak. The first is a server of this
+  // test's own that counts what reaches it; it speaks http, which the app's
+  // content security policy refuses for images anyway. The second is an https
+  // address, the kind the policy lets through: the bin lists every request
+  // the page tried on another origin, so that list must stay empty. (With the
+  // app's "always load remote images" setting forced on, the list named this
+  // address four times.)
   const hits: string[] = [];
   const remote = createServer((request, response) => {
     hits.push(request.url ?? "");
@@ -186,7 +213,6 @@ test("a document that names another host makes no request to it", async ({}, inf
   const { port } = remote.address() as { port: number };
   const host = `http://127.0.0.1:${port}`;
   const dir = fixture(
-    info.outputPath(),
     "remote.md",
     [
       "# Remote fixture",
@@ -194,6 +220,8 @@ test("a document that names another host makes no request to it", async ({}, inf
       "## Picture",
       "",
       `![chart](${host}/chart.png)`,
+      "",
+      "![secure chart](https://images.example.invalid/chart.png)",
       "",
       `<img src="${host}/raw.png" onerror="fetch('${host}/onerror')">`,
       "",
@@ -208,18 +236,17 @@ test("a document that names another host makes no request to it", async ({}, inf
     };
 
     expect(hits).toEqual([]);
-    // The page did not even try: the app kept both images as placeholders,
-    // so the check's own block had nothing to stop.
     expect(report.files[0]?.blockedRequests).toEqual([]);
+    expect(run.stderr).toBe("");
     // Why: an image that was not loaded was not measured, and the report says so.
-    expect(report.files[0]?.imagesNotLoaded).toBe(2);
+    expect(report.files[0]?.imagesNotLoaded).toBe(3);
     expect(run.code).toBe(0);
   } finally {
     remote.close();
   }
 });
 
-test("a document too long for a share link is still checked", async ({}, info) => {
+test("a document too long for a share link is still checked", async () => {
   // Why: the document enters as the draft, not as a `#doc=` link, because a
   // link stops at 60,000 characters and long documents are where overflow
   // hides. Random hex does not compress, so this one would need a longer link.
@@ -235,15 +262,17 @@ test("a document too long for a share link is still checked", async ({}, info) =
   );
   const markdown = `# Long fixture\n\n${sections.join("\n")}`;
   expect(docLink(markdown).length, "the fixture must not fit a link").toBeGreaterThan(60_000);
-  const dir = fixture(info.outputPath(), "long.md", markdown);
+  const dir = fixture("long.md", markdown);
   const run = await check(["long.md"], dir);
 
-  expect(run.stdout).toBe("long.md: no findings in 121 slides\n");
+  // Every section is at least one slide; how many pages each takes is the deck's business.
+  const slides = Number(/^long\.md: no findings in (\d+) slides\n$/.exec(run.stdout)?.[1]);
+  expect(slides).toBeGreaterThan(120);
   expect(run.code).toBe(0);
 });
 
-test("a path that cannot be read is a usage error, not a finding", async ({}, info) => {
-  const dir = fixture(info.outputPath(), "clean.md", CLEAN_DOC);
+test("a path that cannot be read is a usage error, not a finding", async () => {
+  const dir = fixture("clean.md", CLEAN_DOC);
   const run = await check(["missing.md"], dir);
 
   expect(run.stdout).toBe("");

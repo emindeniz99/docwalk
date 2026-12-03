@@ -29,7 +29,7 @@ const flagged: FileResult = {
       address: "flow/1",
       title: "Flow",
       line: 40,
-      message: "Diagram error: Parse error on line 2:\n  A -->\n-------^",
+      message: "This diagram could not be rendered: Parse error on line 2:\n  A -->\n-------^",
     },
   ],
   imagesNotLoaded: 2,
@@ -42,7 +42,7 @@ describe("formatText", () => {
       [
         "docs/design.md:7  overflow note  tall-code/2  Does not fit: 480 px too tall. Scroll inside the slide.",
         // A parse error has several lines; one finding stays one line.
-        "docs/design.md:40  diagram error  flow/1  Diagram error: Parse error on line 2: A --> -------^",
+        "docs/design.md:40  diagram error  flow/1  This diagram could not be rendered: Parse error on line 2: A --> -------^",
         "docs/design.md: 2 findings in 12 slides (1 overflow note, 1 diagram error)",
         "docs/design.md: 2 images were not loaded, so their height was not measured",
         "",
@@ -74,7 +74,7 @@ describe("formatGithub", () => {
     expect(formatGithub([clean, flagged])).toBe(
       [
         "::error file=docs/design.md,line=7,title=docwalk overflow note (tall-code/2)::Does not fit: 480 px too tall. Scroll inside the slide.",
-        "::error file=docs/design.md,line=40,title=docwalk diagram error (flow/1)::Diagram error: Parse error on line 2:%0A  A -->%0A-------^",
+        "::error file=docs/design.md,line=40,title=docwalk diagram error (flow/1)::This diagram could not be rendered: Parse error on line 2:%0A  A -->%0A-------^",
         "::notice file=docs/design.md,title=docwalk-check::2 images were not loaded, so their height was not measured",
         "",
       ].join("\n"),
