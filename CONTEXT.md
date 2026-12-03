@@ -5,6 +5,12 @@ term, alphabetical. Numbers refer to rows in `docs/decisions.md`.
 
 ## Terms
 
+**Agenda slide**: a slide, after the cover, that lists the deck's sections at
+its top slide level, each a link to its section; a long list is paginated by
+item. Its pages are addressed `Agenda/<n>`, an id no heading can take. Off
+by default; the switch is this browser's, in `localStorage` (183). Code:
+`agendaEntries`, `buildAgenda`, `AGENDA_ID`.
+
 **Agent**: a coding agent in a room through `docwalk-mcp`. It may read the
 document and move the deck; it changes the document only while the
 presenter has **agent edits** on (59, 67). Code: `RoomAgent`, `answerAgent`.
@@ -154,6 +160,11 @@ slug and is stable across viewports (21); a heading with an empty slug
 gets a **fallback address**, `heading-<hex code points>` (62). Code:
 `headingIds`.
 
+**Section progress mark**: "Section 3 of 8" in the presenting bar, numbered
+as on the agenda: it counts the chosen sections, never pages, and hides with
+the bar. On by default; the switch is this browser's (183). Code:
+`sectionProgress`, `.docwalk-section-mark`.
+
 **Section selection**: the sections the viewer picks to present, kept in
 the link as `?sections=<id>,<id>`. With none, or with every section
 picked, the deck shows the whole document. The deck and what reads it
@@ -245,7 +256,9 @@ Add a row here before introducing a new one.
 | outline                     | ana hat                     |                                            |
 | section                     | bölüm                       |                                            |
 | section selection           | bölüm seçimi                | "Bölümler: tümü" when there is none        |
+| section progress            | bölüm ilerlemesi            | the mark reads "Bölüm 3 / 8"               |
 | slide overview              | slaytlara genel bakış       |                                            |
+| agenda (slide)              | gündem (slaydı)             | "slaydı", as "slayt" softens               |
 | map (the view)              | harita                      | not "kanvas" (sketch), "genel bakış"       |
 | frame (on the map)          | çerçeve                     | one section of the map; not "slayt"        |
 | task mark                   | görev işareti               | named "tamamlandı", "tamamlanmadı"         |
