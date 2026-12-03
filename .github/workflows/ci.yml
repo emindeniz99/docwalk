@@ -111,11 +111,15 @@ jobs:
       # on one worker. They run even when the step above failed.
       - name: End-to-end timing budgets (one worker)
         if: ${{ !cancelled() }}
+        # Its own result and report folders: Playwright empties test-results/
+        # at the start of a run, which erased the step above's traces and
+        # screenshots before a failed run could keep them.
         env:
           PROJECTS: ${{ matrix.projects }}
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report-timing
         run: |
           # shellcheck disable=SC2086 # word splitting is the point here
-          pnpm exec playwright test $PROJECTS --grep @timing --workers 1
+          pnpm exec playwright test $PROJECTS --grep @timing --workers 1 --output test-results-timing
       # Decision 42: the sanitizer corpus on every engine. Chromium runs it in
       # `check` with the other browser tests; this job has the engine installed.
       - name: Sanitizer corpus on this engine
@@ -131,6 +135,8 @@ jobs:
           path: |
             test-results/
             playwright-report/
+            test-results-timing/
+            playwright-report-timing/
           retention-days: 7
 
   # zizmor checks the hardening rules above (pinned actions, permissions,

@@ -50,3 +50,5 @@ src/paraglide/
 .claude/statsig/
 .claude/worktrees/
 .claude/.credentials.json
+test-results-timing/
+playwright-report-timing/
