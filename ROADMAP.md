@@ -770,6 +770,10 @@ smallest first; each needs a failing test before code:
   (an optional `edited` field in `DocComment`, set by `update` only). The
   owner chose that field on 2026-11-16 (decision 171): build it, test first. Drafts typed in the panel are
   lost when presenting starts, because the whole panel unmounts there.
+- Flaky candidate, found 2026-12-03, not reproduced: `src/App.browser.test.ts`,
+  "pen marks across a deck rebuild" (line 190) expected the pen layer and got
+  -1 once in the full `pnpm check` at load 17 on 4 cores; it passed 5 of 5
+  alone. Reproduce under load (CONTRIBUTING point 5) before changing it.
 - Eraser (drauu 1.0): a drag cut short by a slide change or the whiteboard
   toggle removes strokes from the screen and not from the saved record, so they
   return after a reload. This sits in drauu's eraser model and is left. (An
