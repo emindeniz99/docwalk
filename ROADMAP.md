@@ -814,8 +814,8 @@ the countdown on a phone, saved marks, comments), with findings written here.
 
 Every feature ranked in [`docs/feature-gaps.md`](./docs/feature-gaps.md)
 for the last round is built. On 2026-11-16 the owner picked three for the next
-round, from that file's candidates; none is urgent. Item 1 is built; 2 and 3
-are not started. Each
+round, from that file's candidates; none is urgent. Items 1 and 2 are built;
+3 is not started. Each
 starts with a decision row (the lead's range, 170 onward), then failing tests,
 then code.
 
@@ -839,10 +839,30 @@ then code.
      section's.
    - Not verified: Firefox and WebKit (the check is Chromium only); a
      Playwright older or newer than 1.64.1; Windows and macOS.
-2. **Page numbers, a footer and bookmarks in the PDF export.** Slide numbers
-   on each page, an optional footer with the document title, and PDF bookmarks
-   from the section headings (Marp's `--pdf-outlines` is the model). The
-   numbers follow sections chosen for the talk (decision 100).
+2. Done 2026-12-03 (decision 181, the lead's reading; waits for the owner):
+   **page numbers, a footer and bookmarks in the PDF export.** Each slide page
+   of the print view and the HTML file shows `n / total` as the deck's counter
+   writes it: the chosen sections (decision 100) and every page of a split
+   section count, whiteboard and notes pages take no number. "Title in footer"
+   in the Export menu, off by default, adds the document title at the bottom
+   start, set as text. Bookmarks are the browser's to make: Chrome's and Edge's
+   print dialog writes none (Chromium's source passes "no outline" there),
+   Firefox builds them from headings in its tagged PDF output, WebKit builds
+   none. Exports give "· continued" titles, the notes page's title and the
+   hidden footnotes label `role="none"`, so an outline lists each section
+   once; the HTML file printed by headless Chrome with
+   `--generate-pdf-document-outline` carries that outline. Tests: 7 new in
+   `src/export/export.browser.test.ts`, 1 in
+   `src/export/ExportMenu.browser.test.ts`, 3 in `e2e/export.spec.ts` (the
+   outline test runs on Chromium only).
+   - Left open, each the owner's call: the footer on by default or kept
+     across reloads; numbers on the PNGs; no footer on the cover.
+   - Not verified: Firefox's outline, which needs its tagged output (on by
+     default from Firefox 158, bug 2021819; the test setup has 157, and
+     Playwright prints PDFs in Chromium only), and how Firefox reads
+     `role="none"` and the hidden print frame (`aria-hidden`, `inert`) when it
+     builds that tree; a real print dialog in any engine (the tests stub
+     `print()`); Safari.
 3. **An agenda slide and section progress.** An optional agenda slide built
    from the headings, and a small "section 3 of 8" progress mark while
    presenting. Both come from the structure, with no new Markdown syntax

@@ -270,6 +270,7 @@ Add a row here before introducing a new one.
 | token                       | erişim anahtarı             | "anahtar" once the context is clear        |
 | agent, room                 | ajan, oda                   |                                            |
 | export, import              | dışa aktar, içe aktar       |                                            |
+| footer, title in footer     | altbilgi, altbilgide başlık | the Export menu's checkbox (181)           |
 | load                        | yükle                       |                                            |
 | upload, nothing uploaded    | sunucuya gönder             | never "yükle", which means load            |
 
