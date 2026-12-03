@@ -488,9 +488,9 @@ async function onTheMap(
     onMapStep,
     ...(onMapGoTo ? { onMapGoTo } : {}),
   });
-  const remote = peer(relay, await joinCreds(host, "remote"), "remote");
-  await vi.waitFor(() => expect(ofType(remote, "state").length).toBeGreaterThan(0));
-  await new Promise((r) => setTimeout(r, 50));
+  // Both hello answers are in before a test counts states (see `answeredPhone`): the second
+  // comes about 250 ms after the first and read as a second answer to a step.
+  const remote = await answeredPhone(relay, await joinCreds(host, "remote"));
   return { remote, controller };
 }
 
