@@ -279,8 +279,6 @@ export function useRemoteHost({
   const sentFrameRef = useRef<string | null>(null);
   /** True while a remote's step or goto is applied: its one state goes out after the map and the deck have both moved. */
   const quietRef = useRef(false);
-  /** Counts states begun, so a state's retries can tell a newer one has been sent. */
-  const sendSeq = useRef(0);
   const markdownRef = useRef(markdown);
   /** The document the current deck was built from; the slide list is stale while it differs. */
   const builtForRef = useRef<string | null>(null);
@@ -328,24 +326,14 @@ export function useRemoteHost({
       level: typeof lvl === "object" ? [...lvl] : lvl,
       ...(mapViewRef.current ? { view: "map" as const, ...(frame === null ? {} : { frame }) } : {}),
     };
-    // A later state supersedes this one: its retries must not go out behind it (decision 153).
-    const mine = ++sendSeq.current;
-    let result = await conn.send(state);
-    let sent = state;
-    if (result === "too-large" && state.frame !== undefined && sendSeq.current === mine) {
-      // The frame goes before the link (decision 153): followers keep the document and
-      // land on the column's first frame.
-      const { frame: _frame, ...bare } = state;
-      result = await conn.send(bare);
-      sent = bare;
-    }
-    if (result === "too-large" && sent.docLink) {
-      if (sendSeq.current !== mine) return;
-      // Navigation still works without the link; the join dialog says followers need the document.
+    const result = await conn.send(state);
+    if (result === "too-large" && state.docLink) {
+      // Navigation still works without the link, and the frame stays (decision 179);
+      // the join dialog says followers need the document.
       const fallback = { ...state, docLink: null, docLinkTooLong: true };
       if ((await conn.send(fallback)) === "sent") setDocLinkTooLong(true);
     } else if (result === "sent") {
-      setDocLinkTooLong(sent.docLinkTooLong);
+      setDocLinkTooLong(state.docLinkTooLong);
     }
   }, []);
 

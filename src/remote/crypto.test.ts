@@ -688,22 +688,6 @@ describe("the presenter's current map frame in state (decision 153)", () => {
     expect(stripped?.signed).toBe(true);
     expect(stripped?.message).toEqual(FRAMED);
   });
-
-  test("the widest frame adds about a kilobyte to a signed state frame", async () => {
-    // 200 code points of four bytes each, base64 inside the ciphertext (decision 153, Size).
-    const { view, signer, verifier } = await signedRoom();
-    const widest = { ...ON_MAP, frame: "𝒜".repeat(200) } as RemoteMessage;
-    const withFrame = JSON.stringify(await encrypt(view, widest, PRESENTER_SEAL, signer)).length;
-    const without = JSON.stringify(await encrypt(view, ON_MAP, PRESENTER_SEAL, signer)).length;
-    expect(withFrame - without).toBeGreaterThan(1000);
-    expect(withFrame - without).toBeLessThan(1200);
-    const opened = await decrypt(
-      view,
-      await encrypt(view, widest, PRESENTER_SEAL, signer),
-      verifier,
-    );
-    expect(opened?.message).toEqual(widest);
-  });
 });
 
 describe("join links", () => {

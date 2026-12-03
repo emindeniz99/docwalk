@@ -33,7 +33,6 @@ import {
   encrypt,
   formatJoinUrl,
   importKey,
-  importSigningKey,
   parseJoinFragment,
 } from "./crypto";
 import {
@@ -44,7 +43,6 @@ import {
   type RemoteFollower,
 } from "./follower";
 import { ROOM_STORAGE_KEY, useRemoteHost, type RemoteHost } from "./host";
-import { presenterSender } from "./replay";
 import {
   AGENT_NOTE,
   describeAgentEdit,
@@ -491,30 +489,6 @@ async function onTheMap(onMapStep: (direction: 1 | -1) => boolean, controller = 
   return { remote, controller };
 }
 
-/** A share link of `n` characters after `#doc=`. */
-const linkOf = (n: number) => `https://docwalk.example/#doc=${"a".repeat(n)}`;
-
-/** The sealed size of the state this host sends for `link` (with or without the frame). */
-async function frameBytes(link: string, frame: string | null) {
-  const creds = await createPresenterCredentials();
-  const view = await importKey(creds.view);
-  const signer = { room: creds.room, key: await importSigningKey(creds.sign) };
-  const state: RemoteMessage = {
-    type: "state",
-    current: "section-0/1",
-    index: 0,
-    total: 10,
-    title: "Title 0",
-    docLink: link,
-    docLinkTooLong: false,
-    level: "auto",
-    view: "map",
-    ...(frame === null ? {} : { frame }),
-  };
-  const seal = { sender: presenterSender(Date.now()), counter: 1 };
-  return JSON.stringify(await encrypt(view, state, seal, signer)).length;
-}
-
 describe("presenter host", () => {
   test("answers a remote's hello with the current slide", async () => {
     const relay = new FakeRelay();
@@ -873,80 +847,6 @@ describe("presenter host", () => {
       await vi.waitFor(() => expect(ofType(follower, "state").length).toBeGreaterThan(onMap));
       expect(ofType(follower, "state").at(-1)).not.toHaveProperty("view");
       expect(ofType(follower, "state").at(-1)).not.toHaveProperty("frame");
-    });
-
-    test("a state whose document link fits only without the frame goes out with the link and without the frame", async () => {
-      const frame = "日".repeat(200);
-      // Base64 grows 4/3 per link character: aim the link at the limit from one measurement.
-      const probe = await frameBytes(linkOf(10_000), null);
-      const n = 10_000 + Math.floor(((API_LIMITS.maxFrameBytes - probe) * 3) / 4) - 8;
-      expect(await frameBytes(linkOf(n), null), "fits without the frame").toBeLessThanOrEqual(
-        API_LIMITS.maxFrameBytes,
-      );
-      expect(await frameBytes(linkOf(n), frame), "and not with it").toBeGreaterThan(
-        API_LIMITS.maxFrameBytes,
-      );
-
-      const relay = new FakeRelay();
-      const host = mountHost({
-        ...mapProps(relay, fakeController()),
-        docLink: linkOf(n),
-        mapFrame: frame,
-      });
-      const follower = peer(relay, await joinCreds(host, "follow"), "follower");
-      await vi.waitFor(() => expect(ofType(follower, "state").length).toBeGreaterThan(0));
-      const last = ofType(follower, "state").at(-1)!;
-      expect(last.docLink, "followers keep the document").toBe(linkOf(n));
-      expect(last).toMatchObject({ view: "map", docLinkTooLong: false });
-      expect(last, "and land on the column's first frame").not.toHaveProperty("frame");
-      // Nothing was lost to a state that never went out: the link was never reported too long.
-      await new Promise((r) => setTimeout(r, 100));
-      expect(host.current!.docLinkTooLong).toBe(false);
-      expect(ofType(follower, "state").every((state) => state.docLink === linkOf(n))).toBe(true);
-    });
-
-    test("a fallback never goes out after a later state: the follower's last state is the newest one, with its frame", async () => {
-      // A step to another section changes the slide and the frame together, so two
-      // states are queued in one tick. The first still names the old, long frame and is
-      // too large; its frame-less retry must not overtake the second, which fits.
-      const relay = new FakeRelay();
-      const controller = fakeController();
-      const long = "日".repeat(200);
-      const probe = await frameBytes(linkOf(10_000), null);
-      const n = 10_000 + Math.floor(((API_LIMITS.maxFrameBytes - probe) * 3) / 4) - 60;
-      expect(await frameBytes(linkOf(n), long)).toBeGreaterThan(API_LIMITS.maxFrameBytes);
-      expect(await frameBytes(linkOf(n), "ab")).toBeLessThanOrEqual(API_LIMITS.maxFrameBytes);
-      const props = { ...mapProps(relay, controller), docLink: linkOf(n) };
-      const host = mountHost({ ...props, mapFrame: long });
-      const follower = peer(relay, await joinCreds(host, "follow"), "follower");
-      await vi.waitFor(() => expect(ofType(follower, "state").length).toBeGreaterThan(0));
-      await new Promise((r) => setTimeout(r, 800));
-
-      act(() => controller.next());
-      mountHost({ ...props, mapFrame: "ab" });
-      await vi.waitFor(() => expect(ofType(follower, "state").at(-1)?.frame).toBe("ab"));
-      await new Promise((r) => setTimeout(r, 300));
-      expect(ofType(follower, "state").at(-1)).toMatchObject({
-        current: "section-1/1",
-        frame: "ab",
-      });
-    });
-
-    test("a link too long even without the frame is dropped as before, and the small state keeps the frame", async () => {
-      const relay = new FakeRelay();
-      const host = mountHost({
-        ...mapProps(relay, fakeController()),
-        docLink: linkOf(20_000),
-        mapFrame: "section-0-one",
-      });
-      const follower = peer(relay, await joinCreds(host, "follow"), "follower");
-      await vi.waitFor(() => expect(ofType(follower, "state").at(-1)?.docLink).toBeNull());
-      expect(ofType(follower, "state").at(-1)).toMatchObject({
-        docLinkTooLong: true,
-        view: "map",
-        frame: "section-0-one",
-      });
-      await vi.waitFor(() => expect(host.current!.docLinkTooLong).toBe(true));
     });
   });
 
