@@ -784,28 +784,39 @@ smallest first; each needs a failing test before code:
   with no limit; document blocks keep the limit. `e2e/highlight.spec.ts`
   opens the document by link: red 3 of 3 on WebKit before, green 20 of 20
   after, on a machine loaded to 9-12 on 4 cores.
-- Flaky, found 2026-11-17, not fixed: `e2e/comments.spec.ts`, the marker
-  on a scaled slide (line 237). Pinned to two busy cores it failed 4 of 40 on
-  `main` and 2 of 40 by link, always at the marker-position poll.
-  `src/comments/slideMarkers.ts` rebuilds every marker button on each layout,
-  so the poll can time out or read the box of a button already removed. Wait
-  for a stable marker, or stop rebuilding unchanged ones. Also seen only in
-  this container: Firefox's fraction check at `e2e/math.spec.ts:95` overlaps
-  by 1.5 px against 1 allowed (5 of 5 on `main` here; CI passes it).
-- Found while fixing it, not fixed: `src/remote/remote.browser.test.ts`, "a
-  change goes out at once" (decision 112), failed once in the full `pnpm
-  check` on a machine loaded to 14 on 4 cores, with one countdown message
-  more than it counted (expected 2, got 3). It passed 5 of 5 alone under the
-  same load, and CI passes it. The test counts messages after a fixed
-  `settle()`; a second answer to the phone's hello may land after it.
-  Reproduce under load (CONTRIBUTING point 5) and wait for the condition, not
-  a fixed time.
+- Flaky marker test, fixed 2026-12-03 (decision 175): `e2e/comments.spec.ts`,
+  the marker on a scaled slide, failed 4 of 40 on two busy cores on
+  2026-11-17, always at the marker-position poll.
+  `src/comments/slideMarkers.ts` drew new buttons on every layout, so the
+  poll could read the box of a button already removed, and a keyboard user
+  on a marker lost focus whenever the slide scaled again. A layout now keeps
+  the button of a heading that stays marked. On two busy cores the test
+  passed 40 of 40 before and after the fix on Chromium and on WebKit, so the
+  race did not show at that load; with the stage's style rewritten every
+  5 ms during the poll, it failed 37 of 40 before and 0 of 40 after on
+  Chromium. Also seen only in this container, not fixed: Firefox's fraction
+  check at `e2e/math.spec.ts:95` overlaps by 1.5 px against 1 allowed (5 of
+  5 on `main` here; CI passes it).
+- Flaky countdown test, fixed 2026-12-03: `src/remote/remote.browser.test.ts`,
+  "a change goes out at once" (decision 112), failed once in the full `pnpm
+  check` with one countdown message more than it counted (expected 2, got
+  3). It started counting 300 ms after the phone's first state, and the
+  presenter answers the phone's second hello (decision 111) at the end of a
+  250 ms window, so under load that answer landed after the count began.
+  The test, and "a countdown that someone else sends" with the same race,
+  now wait until the phone holds both answers. Alone on two busy cores it
+  passed 40 of 40 before and after; with the hello window stretched to
+  400 ms the old tests failed 9 and 10 of 10, the new ones 0 of 10.
 - Comments: a reopened comment reads "edited" although its text never changed.
   A comment stores one time for any change, and a reopen must move it for
   merges to work, so the label needs a stored time of the last text change
   (an optional `edited` field in `DocComment`, set by `update` only). The
   owner chose that field on 2026-11-16 (decision 171): build it, test first. Drafts typed in the panel are
   lost when presenting starts, because the whole panel unmounts there.
+- Flaky candidate, found 2026-12-03, not reproduced: `src/App.browser.test.ts`,
+  "pen marks across a deck rebuild" (line 190) expected the pen layer and got
+  -1 once in the full `pnpm check` at load 17 on 4 cores; it passed 5 of 5
+  alone. Reproduce under load (CONTRIBUTING point 5) before changing it.
 - Eraser (drauu 1.0): a drag cut short by a slide change or the whiteboard
   toggle removes strokes from the screen and not from the saved record, so they
   return after a reload. This sits in drauu's eraser model and is left. (An
@@ -846,8 +857,8 @@ the countdown on a phone, saved marks, comments), with findings written here.
 
 Every feature ranked in [`docs/feature-gaps.md`](./docs/feature-gaps.md)
 for the last round is built. On 2026-11-16 the owner picked three for the next
-round, from that file's candidates; none is urgent. Item 1 is built; 2 and 3
-are not started. Each
+round, from that file's candidates; none is urgent. Items 1 and 2 are built;
+3 is not started. Each
 starts with a decision row (the lead's range, 170 onward), then failing tests,
 then code.
 
@@ -871,10 +882,30 @@ then code.
      section's.
    - Not verified: Firefox and WebKit (the check is Chromium only); a
      Playwright older or newer than 1.64.1; Windows and macOS.
-2. **Page numbers, a footer and bookmarks in the PDF export.** Slide numbers
-   on each page, an optional footer with the document title, and PDF bookmarks
-   from the section headings (Marp's `--pdf-outlines` is the model). The
-   numbers follow sections chosen for the talk (decision 100).
+2. Done 2026-12-03 (decision 181, the lead's reading; waits for the owner):
+   **page numbers, a footer and bookmarks in the PDF export.** Each slide page
+   of the print view and the HTML file shows `n / total` as the deck's counter
+   writes it: the chosen sections (decision 100) and every page of a split
+   section count, whiteboard and notes pages take no number. "Title in footer"
+   in the Export menu, off by default, adds the document title at the bottom
+   start, set as text. Bookmarks are the browser's to make: Chrome's and Edge's
+   print dialog writes none (Chromium's source passes "no outline" there),
+   Firefox builds them from headings in its tagged PDF output, WebKit builds
+   none. Exports give "· continued" titles, the notes page's title and the
+   hidden footnotes label `role="none"`, so an outline lists each section
+   once; the HTML file printed by headless Chrome with
+   `--generate-pdf-document-outline` carries that outline. Tests: 7 new in
+   `src/export/export.browser.test.ts`, 1 in
+   `src/export/ExportMenu.browser.test.ts`, 3 in `e2e/export.spec.ts` (the
+   outline test runs on Chromium only).
+   - Left open, each the owner's call: the footer on by default or kept
+     across reloads; numbers on the PNGs; no footer on the cover.
+   - Not verified: Firefox's outline, which needs its tagged output (on by
+     default from Firefox 158, bug 2021819; the test setup has 157, and
+     Playwright prints PDFs in Chromium only), and how Firefox reads
+     `role="none"` and the hidden print frame (`aria-hidden`, `inert`) when it
+     builds that tree; a real print dialog in any engine (the tests stub
+     `print()`); Safari.
 3. **An agenda slide and section progress.** An optional agenda slide built
    from the headings, and a small "section 3 of 8" progress mark while
    presenting. Both come from the structure, with no new Markdown syntax

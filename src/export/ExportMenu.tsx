@@ -1,4 +1,13 @@
-import { Check, Download, FileCode, Images, NotebookText, PenOff, Printer } from "lucide-react";
+import {
+  Check,
+  Download,
+  FileCode,
+  Images,
+  NotebookText,
+  PanelBottom,
+  PenOff,
+  Printer,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -32,6 +41,7 @@ export interface ExportMenuProps {
 }
 
 const INCLUDE_MARKS = "include-marks";
+const TITLE_FOOTER = "title-footer";
 
 const ITEMS = [
   { id: "pdf", label: m.export_pdf, Icon: Printer },
@@ -60,6 +70,8 @@ export function ExportMenu({
   const [busy, setBusy] = useState(false);
   // Saved marks go into exports unless the viewer leaves them out (decision 105); a reload asks again.
   const [withMarks, setWithMarks] = useState(true);
+  // The document title in the printed footer is the viewer's choice, off until asked for (decision 181).
+  const [withFooter, setWithFooter] = useState(false);
   // `fades`: the message reports a finished job and clears itself. Progress
   // stays until the job ends; a failure stays until the next export.
   const [status, setStatus] = useState({ text: "", fades: false });
@@ -78,7 +90,8 @@ export function ExportMenu({
     try {
       // Inside the try: collecting the slides can throw too, and the viewer must hear about it.
       // Notes are a job, not a setting (decision 114): only their own item asks for them.
-      const options = getOptions(hasMarks && withMarks, job === "pdf-notes");
+      const collected = getOptions(hasMarks && withMarks, job === "pdf-notes");
+      const options = collected && { ...collected, footer: withFooter };
       if (!options || options.slides.length === 0) {
         say(m.export_empty(), true);
       } else if (job === "pdf" || job === "pdf-notes") {
@@ -137,16 +150,20 @@ export function ExportMenu({
                 ),
               )}
             </MenuSection>
-            {hasMarks && <Separator className="docwalk-menu-separator" />}
-            {hasMarks && (
-              // A checkbox item, so its state is announced (as in the More menu).
-              <MenuSection
-                selectionMode="multiple"
-                selectedKeys={withMarks ? [INCLUDE_MARKS] : []}
-                onSelectionChange={(keys) =>
-                  setWithMarks(keys === "all" || keys.has(INCLUDE_MARKS))
-                }
-              >
+            <Separator className="docwalk-menu-separator" />
+            {/* Checkbox items, so their state is announced (as in the More menu). */}
+            <MenuSection
+              selectionMode="multiple"
+              selectedKeys={[
+                ...(withMarks ? [INCLUDE_MARKS] : []),
+                ...(withFooter ? [TITLE_FOOTER] : []),
+              ]}
+              onSelectionChange={(keys) => {
+                setWithMarks(keys === "all" || keys.has(INCLUDE_MARKS));
+                setWithFooter(keys === "all" || keys.has(TITLE_FOOTER));
+              }}
+            >
+              {hasMarks && (
                 <MenuItem
                   id={INCLUDE_MARKS}
                   textValue={m.export_include_marks()}
@@ -163,8 +180,24 @@ export function ExportMenu({
                     </>
                   )}
                 </MenuItem>
-              </MenuSection>
-            )}
+              )}
+              <MenuItem
+                id={TITLE_FOOTER}
+                textValue={m.export_title_footer()}
+                className="docwalk-menu-item"
+              >
+                {({ isSelected }) => (
+                  <>
+                    {isSelected ? (
+                      <Check size={16} aria-hidden="true" />
+                    ) : (
+                      <PanelBottom size={16} aria-hidden="true" />
+                    )}
+                    {m.export_title_footer()}
+                  </>
+                )}
+              </MenuItem>
+            </MenuSection>
           </Menu>
         </Popover>
       </MenuTrigger>

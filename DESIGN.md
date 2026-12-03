@@ -442,6 +442,9 @@ phone controls. Pills (`full`) are only for status chips.
 - **Note**: yellow box with a count chip; every note links to the source line.
 - **Slide**: white page, `overline` breadcrumb, `slide-title` heading,
   "· continued" in `slide-muted` on continuation pages.
+- **Printed slide** (print view and HTML file): the slide on a page of its
+  own; in its bottom padding, `n / total` at the end and, when chosen, the
+  document title at the start, in `caption` type and `slide-muted`.
 - **Alert**: GitHub's `> [!NOTE]` family, unchanged from GitHub: left
   edge and title in the alert's colour, body in the normal text colour.
 - **Footnotes**: on a slide, the definitions of the footnotes that slide

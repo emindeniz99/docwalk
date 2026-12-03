@@ -1760,6 +1760,31 @@ const PAUSED_COUNTDOWN: Countdown = {
 const countdownsOf = (p: Peer) => ofType(p, "countdown");
 const settle = () => new Promise((r) => setTimeout(r, 300));
 
+/**
+ * A phone that has joined and been answered, for tests that count what it receives from
+ * then on. A join costs two hellos (decision 111): one on open, and one again after the
+ * first state, which the presenter answers at the end of its window (103). Each answer is
+ * the state, then the countdown. A fixed pause after the first state let the second answer
+ * land after the count began, and the test then took it for a message of its own.
+ */
+async function answeredPhone(relay: FakeRelay, creds: RoomCredentials) {
+  // The presenter also announces itself when its socket opens. A phone that joined before
+  // that announce went out would get it as a third answer, so it joins after.
+  const key = await importKey(creds.key!);
+  await vi.waitFor(async () => {
+    for (const frame of relay.wire) {
+      if ((await decrypt(key, JSON.parse(frame)))?.message.type === "countdown") return;
+    }
+    throw new Error("the presenter's countdown is not on the wire yet");
+  });
+  const phone = peer(relay, creds, "remote");
+  await vi.waitFor(() => {
+    expect(ofType(phone, "state")).toHaveLength(2);
+    expect(countdownsOf(phone)).toHaveLength(2);
+  });
+  return phone;
+}
+
 async function hostWithCountdown(countdown?: Countdown | null) {
   const relay = new FakeRelay();
   const props: HostProps = {
@@ -1831,10 +1856,8 @@ describe("the countdown on the phone remote (decision 112)", () => {
 
   test("a change goes out at once: start, pause, resume and Reset", async () => {
     const { relay, remote, change } = await hostWithCountdown(null);
-    const phone = peer(relay, remote, "remote");
-    await vi.waitFor(() => expect(ofType(phone, "state").length).toBeGreaterThan(0));
-    await settle();
-    // The hello was answered with "none", which is what the phone should hold; count from here.
+    const phone = await answeredPhone(relay, remote);
+    // Both hellos were answered with "none", which is what the phone should hold; count from here.
     expect(countdownsOf(phone).every((m) => m.countdown === null)).toBe(true);
     const base = countdownsOf(phone).length;
 
@@ -1931,9 +1954,7 @@ describe("the countdown on the phone remote (decision 112)", () => {
 
   test("a countdown that someone else sends changes nothing on the host", async () => {
     const { relay, remote, host } = await hostWithCountdown(PAUSED);
-    const phone = peer(relay, remote, "remote");
-    await vi.waitFor(() => expect(countdownsOf(phone).length).toBeGreaterThan(0));
-    await settle();
+    const phone = await answeredPhone(relay, remote);
     const before = ofType(phone, "state").length;
     await phone.conn.send({
       type: "countdown",

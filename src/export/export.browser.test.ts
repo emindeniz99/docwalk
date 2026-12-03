@@ -334,8 +334,11 @@ describe("exportPng", () => {
   });
 });
 
+/** The Export menu's checkbox items, by name, once the menu is open. */
+const checkboxes = () => [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')];
+
 /** The Export menu's "Include marks" item, once the menu is open. */
-const include = () => document.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!;
+const include = () => checkboxes().find((item) => item.textContent === "Include marks")!;
 
 describe("ExportMenu", () => {
   let root: Root | null = null;
@@ -383,7 +386,8 @@ describe("ExportMenu", () => {
       () => null,
     );
     await userEvent.click(render(asked).querySelector<HTMLElement>(".docwalk-export-trigger")!);
-    expect(document.querySelector('[role="menuitemcheckbox"]')).toBeNull();
+    // The footer's checkbox is always there (decision 181); the marks' is not.
+    expect(checkboxes().map((item) => item.textContent)).toEqual(["Title in footer"]);
     await userEvent.click(document.querySelector<HTMLElement>('[role="menuitem"]')!);
     expect(asked).toHaveBeenLastCalledWith(false, false);
   });
@@ -545,7 +549,9 @@ describe("whiteboards in exports (decision 110)", () => {
     expect(slides.map((s) => s.address)).toEqual(["a/1", "a/2", "b/1", "b/board"]);
   });
 
-  test("the print view shows the board as a blank page with its marks, numbered like any page", async () => {
+  test("the print view shows the board as a blank page with its marks, named by its title and not counted as a slide (decision 181)", async () => {
+    // A board is no slide in the deck (110), so counting it would put "Slide 4 of 4" on paper
+    // where the room saw slide 3 of 3.
     let seen: {
       labels: string[];
       title: string | null;
@@ -566,7 +572,7 @@ describe("whiteboards in exports (decision 110)", () => {
       win.dispatchEvent(new Event("afterprint"));
     });
     expect(seen).toEqual({
-      labels: ["Slide 1 of 4", "Slide 2 of 4", "Slide 3 of 4", "Slide 4 of 4"],
+      labels: ["Slide 1 of 3", "Slide 2 of 3", "Whiteboard: One", "Slide 3 of 3"],
       title: "Whiteboard: One",
       text: "",
       marks: 1,
@@ -752,6 +758,196 @@ describe("speaker notes in a printed handout (decision 114)", () => {
     expect(doc.querySelector(".docwalk-export-notes")).toBeNull();
     expect(text).not.toContain("Private remark about pricing");
     expect(doc.querySelectorAll(".docwalk-export-page")).toHaveLength(2);
+  });
+});
+
+/** Each child of an export's `<main>`: its footer's number and title, or null when it has none. */
+const footers = (main: Element) =>
+  [...main.children].map((child) => {
+    const footer = child.querySelector(".docwalk-export-footer");
+    if (!footer) return null;
+    const title = footer.querySelector(".docwalk-export-title");
+    return {
+      number: footer.querySelector(".docwalk-export-number")?.textContent ?? "",
+      title: title ? (title.textContent ?? "") : null,
+    };
+  });
+
+/** The texts an outline built from headings would list (decision 181): headings that keep their role. */
+const outlineHeadings = (root: ParentNode) =>
+  [...root.querySelectorAll("h1, h2, h3, h4, h5, h6, [role='heading']")]
+    .filter((el) => !["none", "presentation"].includes(el.getAttribute("role") ?? ""))
+    .filter((el) => !el.closest("[aria-hidden='true']"))
+    .map((el) => el.textContent?.trim());
+
+/** A page whose body is `html` as given, for the headings pagination writes itself. */
+function pageOf(id: string, n: number, title: string, html: string): ExportSlide {
+  const s = slide(id, title);
+  s.element.dataset["page"] = String(n);
+  s.element.querySelector(".docwalk-slide-body")!.innerHTML = html;
+  return { ...s, address: `${id}/${n}` };
+}
+
+/** The footers of a print view, read before the frame goes. */
+async function printed(options: ExportOptions) {
+  let seen: ReturnType<typeof footers> = [];
+  await printDeck(options, (win) => {
+    seen = footers(win.document.querySelector("main")!);
+    win.dispatchEvent(new Event("afterprint"));
+  });
+  return seen;
+}
+
+describe("page numbers and the footer (decision 181)", () => {
+  afterEach(() => document.querySelectorAll("iframe").forEach((f) => f.remove()));
+
+  test("each slide page prints n / total as the deck's counter writes it, every page of a split section included", async () => {
+    // The number on paper must be the number the room saw: section a was split
+    // over two pages, so b is slide 3 of 3.
+    expect((await printed(deck(...sections()))).map((f) => f?.number)).toEqual([
+      "1 / 3",
+      "2 / 3",
+      "3 / 3",
+    ]);
+  });
+
+  test("a notes page and a whiteboard page are no slides: they take no number and the total leaves them out", async () => {
+    const slides = sections();
+    slides[1] = { ...slides[1]!, notes: ["Say this."] };
+    const board: SavedStroke[] = [
+      { tool: "rect", color: "primary", points: [320, 512, 3776, 3584] },
+    ];
+    const options = deck(...withBoardPages(slides, (id) => (id === "a" ? board : [])));
+    // Slide, slide, notes, board, slide (decisions 110 and 114 fix that order).
+    expect((await printed(options)).map((f) => f?.number ?? null)).toEqual([
+      "1 / 3",
+      "2 / 3",
+      null,
+      null,
+      "3 / 3",
+    ]);
+  });
+
+  test("the title prints in the footer only when asked for, and markup in it stays text", async () => {
+    // The footer is the viewer's choice (off by default); the number is always there.
+    expect(await printed(deck(slide("a", "One")))).toEqual([{ number: "1 / 1", title: null }]);
+    const title = "Ledger <b>redesign</b> & plan";
+    let markup = -1;
+    let seen: ReturnType<typeof footers> = [];
+    await printDeck({ ...deck(slide("a", "One"), slide("b", "Two")), footer: true }, (win) => {
+      const main = win.document.querySelector("main")!;
+      seen = footers(main);
+      markup = main.querySelectorAll(".docwalk-export-title *").length;
+      win.dispatchEvent(new Event("afterprint"));
+    });
+    expect(seen).toEqual([
+      { number: "1 / 2", title },
+      { number: "2 / 2", title },
+    ]);
+    expect(markup).toBe(0);
+  });
+
+  test("the footer sits in the slide's bottom padding, inside its side margins, in caption type and the slide's muted colour", async () => {
+    let seen: Record<string, boolean | string> = {};
+    await printDeck({ ...deck(slide("a", "One")), footer: true }, (win) => {
+      const doc = win.document;
+      const page = doc.querySelector(".docwalk-export-page")!.getBoundingClientRect();
+      const body = doc.querySelector(".docwalk-slide-body")!.getBoundingClientRect();
+      const footer = doc.querySelector(".docwalk-export-footer")!.getBoundingClientRect();
+      const number = doc.querySelector(".docwalk-export-number")!;
+      const probe = doc.createElement("span");
+      probe.style.color = "var(--dw-color-slide-muted)";
+      probe.style.fontSize = "var(--dw-type-caption-size)";
+      doc.body.append(probe);
+      const style = win.getComputedStyle(number);
+      seen = {
+        // Below everything the slide measured, so it covers no content.
+        belowBody: footer.top >= body.bottom,
+        onPage: footer.bottom <= page.bottom,
+        margins: footer.left === body.left && footer.right === body.right,
+        numberAtEnd: number.getBoundingClientRect().right === footer.right,
+        color: style.color === win.getComputedStyle(probe).color,
+        size: style.fontSize === win.getComputedStyle(probe).fontSize,
+      };
+      win.dispatchEvent(new Event("afterprint"));
+    });
+    expect(seen).toEqual({
+      belowBody: true,
+      onPage: true,
+      margins: true,
+      numberAtEnd: true,
+      color: true,
+      size: true,
+    });
+  });
+
+  test("a title longer than the line ends in an ellipsis on one line and leaves the number whole", async () => {
+    let seen: Record<string, boolean | string> = {};
+    const options = {
+      ...deck(slide("a", "One")),
+      title: "Ledger ".repeat(80).trim(),
+      footer: true,
+    };
+    await printDeck(options, (win) => {
+      const title = win.document.querySelector<HTMLElement>(".docwalk-export-title")!;
+      const number = win.document.querySelector<HTMLElement>(".docwalk-export-number")!;
+      // The text's own box: a wrapped title would be several lines tall, whatever the flex row does.
+      const textHeight = (el: Element) => {
+        const range = win.document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect().height;
+      };
+      seen = {
+        cut: title.scrollWidth > title.clientWidth,
+        ellipsis: win.getComputedStyle(title).textOverflow,
+        oneLine: textHeight(title) === textHeight(number),
+        numberWhole: number.scrollWidth <= number.clientWidth && number.textContent === "1 / 1",
+      };
+      win.dispatchEvent(new Event("afterprint"));
+    });
+    expect(seen).toEqual({ cut: true, ellipsis: "ellipsis", oneLine: true, numberWhole: true });
+  });
+
+  test("the HTML file prints the same numbers and footer; a PNG carries neither, since images go into other decks", async () => {
+    const options = { ...deck(slide("a", "One"), slide("b", "Two")), footer: true };
+    const { doc } = await parseExport(options);
+    const title = "Ledger <b>redesign</b> & plan";
+    expect(footers(doc.querySelector("main")!)).toEqual([
+      { number: "1 / 2", title },
+      { number: "2 / 2", title },
+    ]);
+    const inCapture: number[] = [];
+    await exportPng(options, {
+      save: () =>
+        void inCapture.push(
+          document.querySelectorAll(".docwalk-export-capture .docwalk-export-footer").length,
+        ),
+    });
+    expect(inCapture).toEqual([0, 0]);
+  });
+
+  test("an outline built from the headings lists each section once: continued titles, the notes title and the footnotes label are no headings", async () => {
+    // Chromium (headless) and Firefox build PDF bookmarks from headings; a split section must not
+    // add "One · continued" for each page, nor the hidden "Footnotes" label of every slide.
+    const footnotes = `<div data-footnotes class="footnotes"><h2 class="sr-only" id="footnote-label">Footnotes</h2><ol><li>A note.</li></ol></div>`;
+    const continued = `<h2 class="docwalk-part-title">One<span class="docwalk-continued"> · continued</span></h2><p>More.</p>`;
+    const slides = [
+      pageOf("a", 1, "One", `<h2>One</h2><h3>Detail</h3><p>Text.</p>${footnotes}`),
+      { ...pageOf("a", 2, "One", continued), notes: ["Say this."] },
+      slide("b", "Two"),
+    ];
+    let headings: (string | undefined)[] = [];
+    let continuedShown = "";
+    await printDeck(deck(...slides), (win) => {
+      headings = outlineHeadings(win.document);
+      continuedShown = win.document.querySelector(".docwalk-part-title")?.textContent ?? "";
+      win.dispatchEvent(new Event("afterprint"));
+    });
+    expect(headings).toEqual(["One", "Detail", "Two"]);
+    // The page still shows its title; only the outline leaves it out.
+    expect(continuedShown).toBe("One · continued");
+    const { doc } = await parseExport(deck(...slides));
+    expect(outlineHeadings(doc)).toEqual(["One", "Detail", "Two"]);
   });
 });
 

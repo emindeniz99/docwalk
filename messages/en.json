@@ -217,6 +217,7 @@
   "export_failed": "Export failed: {reason}",
   "export_html": "Download HTML",
   "export_include_marks": "Include marks",
+  "export_title_footer": "Title in footer",
   "export_page_label": "Slide {current} of {total}",
   "export_pdf": "Print or save as PDF",
   "export_png": "Download PNG images",

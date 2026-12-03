@@ -3,7 +3,7 @@ import { inlineFonts, sameOriginRules } from "./css";
 import { downloadBlob } from "./download";
 import "./export.css";
 import { slideFileName } from "./filename";
-import { buildPage, sameOrigin, settled } from "./pages";
+import { buildPage, sameOrigin, settled, slidePlaces } from "./pages";
 import type { ExportOptions } from "./types";
 
 /** A 1x1 transparent GIF: what a refused image renders as. */
@@ -64,10 +64,12 @@ export async function exportPng(options: ExportOptions, hooks: PngHooks = {}): P
   host.inert = true;
   document.body.append(host);
   const files: PngFile[] = [];
+  // No footer: an image goes into other decks, and its file name keeps its place (decision 181).
+  const places = slidePlaces(options.slides);
   try {
     for (const [i, slide] of options.slides.entries()) {
       hooks.onSlide?.(i + 1, total);
-      const page = buildPage(document, slide, i, options, sameOrigin);
+      const page = buildPage(document, slide, places[i] ?? null, options, sameOrigin);
       host.replaceChildren(page);
       await settled(page);
       const blob = await domToBlob(page, {
