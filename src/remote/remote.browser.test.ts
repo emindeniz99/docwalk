@@ -840,6 +840,35 @@ describe("presenter host", () => {
       ).toEqual([["section-2/1", undefined]]);
     });
 
+    test("on the map the state's title is the current frame's, and the slide's where the frame has none or on the slides (decision 179)", async () => {
+      // The phone prints `title`. Walking the ### frames of one section changes no slide,
+      // so the slide's title would stand still while the presenter moves.
+      const relay = new FakeRelay();
+      const controller = fakeController(3);
+      let now: { frame: string | null; title: string | null } = {
+        frame: "section-0-one",
+        title: "Retries in detail",
+      };
+      const props = { ...mapProps(relay, controller), mapNow: () => now };
+      const host = mountHost({ ...props, mapFrame: now.frame });
+      const remote = peer(relay, await joinCreds(host, "remote"), "remote");
+      await vi.waitFor(() =>
+        expect(ofType(remote, "state").at(-1)).toMatchObject({
+          current: "section-0/1",
+          index: 0,
+          title: "Retries in detail",
+        }),
+      );
+      now = { frame: "section-0-two", title: null };
+      mountHost({ ...props, mapFrame: now.frame });
+      await vi.waitFor(() => expect(ofType(remote, "state").at(-1)?.frame).toBe("section-0-two"));
+      expect(ofType(remote, "state").at(-1)?.title, "a frame with no title").toBe("Title 0");
+      now = { frame: "section-0-one", title: "Retries in detail" };
+      mountHost({ ...props, mapView: false, mapFrame: null });
+      await vi.waitFor(() => expect(ofType(remote, "state").at(-1)).not.toHaveProperty("view"));
+      expect(ofType(remote, "state").at(-1)?.title, "on the slides").toBe("Title 0");
+    });
+
     test("a phone remote gets the frame too: the state is the same for every receiver", async () => {
       const relay = new FakeRelay();
       const host = mountHost({ ...mapProps(relay, fakeController()), mapFrame: "section-0-one" });

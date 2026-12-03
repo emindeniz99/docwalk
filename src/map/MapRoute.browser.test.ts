@@ -134,6 +134,8 @@ interface Mounted {
   calls: string[];
   /** Every `onFrame` report, in order (decision 153). */
   reports: { frame: string; head: boolean }[];
+  /** The title each of those reports carried, for the phone remote (decision 179). */
+  titles: string[];
   /** Both callbacks in the order they came: `frame:<id>` and `section:<id>`. */
   log: string[];
   /** The app's current deck section changing from outside (a rebuilt deck, a hash change). */
@@ -181,6 +183,7 @@ async function mountRoute(
   const container = await mapContainer(size);
   const calls: string[] = [];
   const reports: { frame: string; head: boolean }[] = [];
+  const titles: string[] = [];
   const log: string[] = [];
   function Harness() {
     const [text, setText] = useState(markdown);
@@ -207,8 +210,9 @@ async function mountRoute(
       request,
       laser,
       openFrame,
-      onFrame: (report: { frame: string; head: boolean }) => {
-        reports.push(report);
+      onFrame: (report: { frame: string; head: boolean; title: string }) => {
+        reports.push({ frame: report.frame, head: report.head });
+        titles.push(report.title);
         log.push(`frame:${report.frame}`);
       },
       onCurrent: (id: string) => {
@@ -228,6 +232,7 @@ async function mountRoute(
     layer,
     calls,
     reports,
+    titles,
     log,
     setCurrent: async (id) => {
       flushSync(() => outside.setCurrent?.(id));
@@ -738,6 +743,17 @@ describe("the frame the map reports (decision 153)", () => {
       "beta",
       "gamma-detail",
     ]);
+  });
+
+  test("each report carries the frame's title, a ### frame's too, for the phone remote (decision 179)", async () => {
+    // The phone shows where the presenter is. On the map that is a frame, and three
+    // frames of one column would otherwise all read as the column's slide title.
+    const m = await mountRoute(ROUTE, { current: "alpha" });
+    m.pane.focus();
+    await press("{ArrowRight}");
+    await press("{ArrowRight}");
+    await press("{ArrowRight}");
+    expect(m.titles).toEqual(["Alpha", "Alpha one", "Alpha two", "Beta"]);
   });
 
   test("a section the app reports is `onCurrent`'s alone: a ### frame still reports no section", async () => {
