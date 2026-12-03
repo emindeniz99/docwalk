@@ -658,46 +658,62 @@ commits: a decision row first where a rule changes, then a failing test, then
 code; the e2e suite on Chromium, Firefox and WebKit; a pull request from the
 fork, merged with a merge commit.
 
-1. Decisions 151 and 174, the owner's choices:
-   - The layout becomes one column that runs down the page (decision 174,
-     which replaces 151's rows): every frame, `##` sections and their `###`
-     parts alike, in document order from top to bottom, all one width, a
-     little wider than the document view. A wheel or two fingers move it down
-     and up; zoom, roaming and the rest stay. Change `src/map/layout.ts`
-     (`mapColumns`, `placeFrames`) and its tests; the whole map (`0`) is then
-     that column fitted to the pane.
-   - On the map, the phone remote's and an agent's next and previous walk the
-     frames as the arrow keys do, `###` frames included. Today they turn the
-     deck's pages and the map moves only when the section changes
-     (`src/remote/host.ts:425`, `setCurrent` in `MapView.tsx`).
-   - Followers and copied links follow the current frame, `###` parts
-     included, still as a section address (rule 7), never a camera position.
-     Today they stay on the column's head (145, 148, 150).
-   - Present keeps opening the slides; the map view gets its own "present the
-     map full screen" control.
-2. Settle two conflicting copies. `MapView.tsx` has its own text-field check:
-   use `isTextEntry` (`src/annotate/useAnnotationShortcuts.ts`), which also
-   knows `role="textbox"` and leaves checkboxes out. The tap slop is 10 px on
-   the map and 6 in the focus view: pick one and say why.
-3. Share the laser trail. `src/map/laser.ts` copies the `getStroke` settings
-   and fade of `src/annotate/layer.ts`; one small module both import keeps
-   drauu out of the map chunk and stops the copies drifting apart.
-4. Two cheap performance fixes: the whole map queues every diagram at once;
-   the pointer handler reads the pane's box on every pointer move anywhere in
-   the app, before it checks for a drag or pinch.
-5. Decision 172 (owner, 2026-11-16), build it before a second `view` value
-   exists: a follower that meets a view it does not know keeps following on
-   slides and shows a note that a reload shows the newer view. Today the state
-   message accepts only `"map"`, so any other value drops the whole state.
+1. Done 2026-11-25 (decisions 151 and 174; the lead's rows 152 to 155):
+   - One column down the page (174): `placeFrames` stacks every frame at
+     x = 0 in document order, a frame gap inside a section's group and a
+     column gap between groups; `0` fits that column. Review found that a
+     diagram drawn above the frame being read pushed it off screen (the
+     sample's API heading went 400 px above the pane), so 155 keeps the
+     current frame, or the first frame in view, in place when the frames are
+     placed again.
+   - The phone remote walks the map (152): while the map shows, a step goes
+     to `MapView`'s `step()`, the arrow keys' move, `###` frames included; a
+     step the map could not take (its chunk not loaded) turns the deck. An
+     open code, table or image view closes only when the step moves.
+   - Followers and links name the frame (153): `?frame=<id>` beside
+     `view=map` and an optional signed `frame`, only for a frame that is not
+     its column's head; a stale or foreign frame falls back to the section's.
+     The presenter drops `frame` before the document link when a state is too
+     large, and never sends a fallback after a later state.
+   - "Present the map" (154): a 44 px button in the pane and a palette entry;
+     the page root in full screen with the map pane alone, `view=map` kept,
+     the screen awake. Exit, Escape or leaving full screen return to the map
+     view on the same frame; an Escape for a dialog or the laser goes to it
+     first. While presented a resize refits only until the presenter pans or
+     zooms by hand.
+   - Left open: an agent tool for next and previous (152 covers any
+     control-key step, `docwalk-mcp` has none); the phone shows the deck's
+     slide, not the frame; after a presenter reload with `?frame=`, followers
+     may see the column head before the frame; switching view from the
+     palette while the map is presented leaves full screen on, as on the
+     slides. Not verified: Firefox's and WebKit's own Escape in full screen
+     beyond CI, a real phone, tablet or second device.
+2. Done 2026-11-25 (decision 156): `MapView` uses `isTextEntry`; one
+   `TAP_SLOP` of 10 CSS px in `src/deck/tapSlop.ts` serves the map and the
+   focus view, and both pan at 10 px or more.
+3. Done 2026-11-25: `src/annotate/laserTrail.ts` holds the trail's duration,
+   size, stroke and fade for the slides and the map; the map chunk still has
+   no drauu.
+4. Done 2026-11-25 (decision 157): no new diagram is queued while a frame
+   shows narrower than 320 CSS px, so the whole map no longer asks for every
+   diagram; the pointer move listener reads the pane's box only for a tracked
+   finger or a drag. An active pinch is still re-applied on any pointer's
+   move, a mouse's included.
+5. Done 2026-11-25 (decision 172): the signed `view` is any name of one
+   lowercase letter and up to 23 letters or hyphens; a follower shows the map
+   for `"map"` and slides for any other, keeps following, and the follow bar
+   shows a fixed note, wrapped on a phone, that a reload shows the newer
+   view.
 6. Later, after the new layout: moving frames by hand, as in Apple Freeform
    (decision 174, "later"). Positions are viewer state kept in the browser,
    never written to the Markdown (rule 1), with a control that resets the
    layout. Needs its own decision row first.
 7. Optional simplifications: the camera's guards against NaN and enormous
    panes and their tests (about 50 and 285 lines); the diagram reload retry
-   beyond row 146's visible note (needs a row, since 147 and 148 chose it);
-   about 450 lines of test setup copied across the map's browser tests, which
-   one `src/map/testMap.ts` could hold.
+   beyond row 146's visible note (needs a row, since 147 and 148 chose it).
+   Done 2026-11-25: the helpers the map's browser tests shared moved into
+   `src/map/testMap.ts` (152 lines fewer; each file's own mount harness stays,
+   their props differ).
 8. Done: the owner accepted rows 139 to 150 on 2026-11-16; 151 refines
    136, 142, 145, 149 and 150.
 
@@ -734,28 +750,39 @@ smallest first; each needs a failing test before code:
   with no limit; document blocks keep the limit. `e2e/highlight.spec.ts`
   opens the document by link: red 3 of 3 on WebKit before, green 20 of 20
   after, on a machine loaded to 9-12 on 4 cores.
-- Flaky, found 2026-11-17, not fixed: `e2e/comments.spec.ts`, the marker
-  on a scaled slide (line 237). Pinned to two busy cores it failed 4 of 40 on
-  `main` and 2 of 40 by link, always at the marker-position poll.
-  `src/comments/slideMarkers.ts` rebuilds every marker button on each layout,
-  so the poll can time out or read the box of a button already removed. Wait
-  for a stable marker, or stop rebuilding unchanged ones. Also seen only in
-  this container: Firefox's fraction check at `e2e/math.spec.ts:95` overlaps
-  by 1.5 px against 1 allowed (5 of 5 on `main` here; CI passes it).
-- Found while fixing it, not fixed: `src/remote/remote.browser.test.ts`, "a
-  change goes out at once" (decision 112), failed once in the full `pnpm
-  check` on a machine loaded to 14 on 4 cores, with one countdown message
-  more than it counted (expected 2, got 3). It passed 5 of 5 alone under the
-  same load, and CI passes it. The test counts messages after a fixed
-  `settle()`; a second answer to the phone's hello may land after it.
-  Reproduce under load (CONTRIBUTING point 5) and wait for the condition, not
-  a fixed time.
+- Flaky marker test, fixed 2026-12-03 (decision 175): `e2e/comments.spec.ts`,
+  the marker on a scaled slide, failed 4 of 40 on two busy cores on
+  2026-11-17, always at the marker-position poll.
+  `src/comments/slideMarkers.ts` drew new buttons on every layout, so the
+  poll could read the box of a button already removed, and a keyboard user
+  on a marker lost focus whenever the slide scaled again. A layout now keeps
+  the button of a heading that stays marked. On two busy cores the test
+  passed 40 of 40 before and after the fix on Chromium and on WebKit, so the
+  race did not show at that load; with the stage's style rewritten every
+  5 ms during the poll, it failed 37 of 40 before and 0 of 40 after on
+  Chromium. Also seen only in this container, not fixed: Firefox's fraction
+  check at `e2e/math.spec.ts:95` overlaps by 1.5 px against 1 allowed (5 of
+  5 on `main` here; CI passes it).
+- Flaky countdown test, fixed 2026-12-03: `src/remote/remote.browser.test.ts`,
+  "a change goes out at once" (decision 112), failed once in the full `pnpm
+  check` with one countdown message more than it counted (expected 2, got
+  3). It started counting 300 ms after the phone's first state, and the
+  presenter answers the phone's second hello (decision 111) at the end of a
+  250 ms window, so under load that answer landed after the count began.
+  The test, and "a countdown that someone else sends" with the same race,
+  now wait until the phone holds both answers. Alone on two busy cores it
+  passed 40 of 40 before and after; with the hello window stretched to
+  400 ms the old tests failed 9 and 10 of 10, the new ones 0 of 10.
 - Comments: a reopened comment reads "edited" although its text never changed.
   A comment stores one time for any change, and a reopen must move it for
   merges to work, so the label needs a stored time of the last text change
   (an optional `edited` field in `DocComment`, set by `update` only). The
   owner chose that field on 2026-11-16 (decision 171): build it, test first. Drafts typed in the panel are
   lost when presenting starts, because the whole panel unmounts there.
+- Flaky candidate, found 2026-12-03, not reproduced: `src/App.browser.test.ts`,
+  "pen marks across a deck rebuild" (line 190) expected the pen layer and got
+  -1 once in the full `pnpm check` at load 17 on 4 cores; it passed 5 of 5
+  alone. Reproduce under load (CONTRIBUTING point 5) before changing it.
 - Eraser (drauu 1.0): a drag cut short by a slide change or the whiteboard
   toggle removes strokes from the screen and not from the saved record, so they
   return after a reload. This sits in drauu's eraser model and is left. (An
@@ -796,17 +823,31 @@ the countdown on a phone, saved marks, comments), with findings written here.
 
 Every feature ranked in [`docs/feature-gaps.md`](./docs/feature-gaps.md)
 for the last round is built. On 2026-11-16 the owner picked three for the next
-round, from that file's candidates; none is urgent and none is started. Each
+round, from that file's candidates; none is urgent. Item 1 is built; 2 and 3
+are not started. Each
 starts with a decision row (the lead's range, 170 onward), then failing tests,
 then code.
 
-1. **Overflow check from the command line and CI.** A command such as
-   `docwalk check README.md` renders a document in a headless browser with
-   docwalk's own pagination and reports every slide that carries an overflow
-   note or a diagram error, with its section address, and exits non-zero when
-   there are any. A team can run it on a pull request that changes a design
-   doc. No tool in the survey does this; deckrun's lint is textual only.
-   Measure in a real browser (rule 4), never by counting lines.
+1. Done 2026-12-03 (decision 180, the lead's reading; waits for the owner):
+   **the overflow check from the command line and CI.** `docwalk-check`, a
+   third workspace package in `check/`, renders each file with the app's own
+   build in headless Chromium and reports every slide with an overflow note
+   and every diagram that could not be drawn, as
+   `file:line  kind  <section-id>/<n>  note`; `--format json` and
+   `--format github` (annotations) are the machine forms. Exit 0 clean, 1
+   findings, 2 a broken run. The document enters as the draft, every request
+   to another origin is aborted, and the deck writes each section's source
+   line on its slides (`data-line`). Tests: `e2e/check.spec.ts` (7, the built
+   bin, Chromium) and `check/src/*.test.ts` (15).
+   - Left open, each the owner's call: publishing `docwalk-check` to npm
+     (the tarball is 5.9 MB, since it carries the app's build); a reusable
+     workflow for other repositories; a list of accepted findings, since a
+     "too small to read" diagram note fails the check like any other;
+     loading relative images from the document's folder, which the check
+     counts and does not measure today; the block's own line in place of the
+     section's.
+   - Not verified: Firefox and WebKit (the check is Chromium only); a
+     Playwright older or newer than 1.64.1; Windows and macOS.
 2. **Page numbers, a footer and bookmarks in the PDF export.** Slide numbers
    on each page, an optional footer with the document title, and PDF bookmarks
    from the section headings (Marp's `--pdf-outlines` is the model). The

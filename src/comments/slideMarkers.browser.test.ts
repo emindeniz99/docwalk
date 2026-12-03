@@ -183,6 +183,46 @@ describe("a marker on a scaled slide", () => {
       .toBe(48);
   });
 
+  test("a layout keeps the buttons it drew, so a focused marker keeps its focus (decision 175)", async () => {
+    // Each layout made new buttons: reveal.js writing a new scale sent a keyboard user's
+    // focus from the marker to the page, and an e2e check read the box of a removed button.
+    const { stage } = stageAt(0.4);
+    const markers = attachSlideMarkers(
+      stage,
+      () => slide("goals"),
+      () => {},
+    );
+    detach = markers.destroy;
+    markers.update(index, [note("a", "risks")]);
+    const [risks] = markersOn(stage);
+    risks!.focus();
+
+    stage.style.transform = "scale(2)";
+    await expect
+      .poll(() => Math.round(markersOn(stage)[0]?.getBoundingClientRect().height ?? 0))
+      .toBe(48);
+    // The same element, not an equal one: toEqual compares DOM nodes by their content.
+    expect(markersOn(stage)).toHaveLength(1);
+    expect(markersOn(stage)[0]).toBe(risks);
+    expect(document.activeElement).toBe(risks);
+
+    // A heading above it gains a marker, in heading order, and the focused one stays put
+    // with its new count.
+    markers.update(index, [note("a", "risks"), note("b", "risks"), note("c", "goals")]);
+    const [goals, second, ...rest] = markersOn(stage);
+    expect(rest).toHaveLength(0);
+    expect(second).toBe(risks);
+    expect(goals?.getAttribute("aria-label")).toBe("1 comment on “Goals”");
+    expect(risks!.getAttribute("aria-label")).toBe("2 comments on “Risks”");
+    expect(risks!.textContent).toBe("2");
+    expect(document.activeElement).toBe(risks);
+
+    // A heading whose comments are gone loses its button; the other keeps its own.
+    markers.update(index, [note("c", "goals")]);
+    expect(markersOn(stage)).toHaveLength(1);
+    expect(markersOn(stage)[0]).toBe(goals);
+  });
+
   test("only the current slide's headings are marked", () => {
     const { stage, goals, later } = stageAt(1);
     let current = "goals";

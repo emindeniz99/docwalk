@@ -15,8 +15,8 @@ page. Nothing is uploaded.
 ![Presentation mode: the slide on a dark stage with drawing tools](docs/images/present.png)
 
 Status: beta. The first version is feature-complete and runs as a static
-site on GitHub Pages; no version is tagged yet, and `docwalk-mcp` is not
-on npm. Sign-in, the phone remote and agents need the Cloudflare Worker,
+site on GitHub Pages; no version is tagged yet, and `docwalk-mcp` and
+`docwalk-check` are not on npm. Sign-in, the phone remote and agents need the Cloudflare Worker,
 which the Pages site does not run. [`ROADMAP.md`](./ROADMAP.md) lists what
 is open and [`CHANGELOG.md`](./CHANGELOG.md) what the first release holds.
 
@@ -153,6 +153,28 @@ on an iPhone, Safari's **Share › Add to Home Screen** also gives a deck
 without the browser bars, since iPhone Safari has no full-screen mode for
 pages.
 
+## Check a document in CI
+
+`docwalk-check` fails a pull request when a slide of a Markdown file does
+not fit or a diagram cannot be drawn. It renders the file with docwalk's own
+pagination in headless Chromium, makes no outbound request, and names each
+slide by its address:
+
+```text
+$ node check/dist/docwalk-check.js docs/design.md
+docs/design.md:7  overflow note  tall-code/1  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:72  overflow note  text-then-code/2  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:146  diagram error  broken-diagram/1  This diagram could not be rendered: Parse error on line 4:
+docs/design.md: 3 findings in 7 slides (2 overflow notes, 1 diagram error)
+```
+
+It exits 0 with no finding, 1 with any and 2 when the run itself broke.
+`--format github` prints annotations for a pull request and `--format json`
+one object for a script. The package is not on npm yet: build it in a
+checkout (`pnpm install && pnpm build`) and run the bin with the path of
+your file. [`check/README.md`](./check/README.md) has the options, a pull
+request job and the limits.
+
 ## Develop
 
 You need Node 24.22.2 and pnpm 12.16.1 (with [mise](https://mise.jdx.dev),
@@ -235,7 +257,7 @@ pnpm dev:worker       # build, then the app and the Worker on one origin (full m
 pnpm check            # the full gate: typecheck, lint, format, tests, build
 pnpm test             # unit tests (Node)
 pnpm test:browser     # layout tests in real Chromium
-pnpm build            # static build in dist/ (with sw.js and the manifest), docwalk-mcp in mcp/dist/
+pnpm build            # static build in dist/ (with sw.js and the manifest), docwalk-mcp in mcp/dist/, docwalk-check in check/dist/
 pnpm size             # app shell size from dist/ (run pnpm build first)
 pnpm test:e2e         # Playwright on Chromium, Firefox, WebKit, plus a /docwalk/ sub-path build
 pnpm lighthouse       # Lighthouse CI budgets on dist/ (run pnpm build first)
