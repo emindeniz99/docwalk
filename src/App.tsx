@@ -943,19 +943,29 @@ export function App() {
           hidden={((view === "document" || view === "map") && !follow) || followMap}
         >
           <div className="docwalk-preview-head">
-            <strong>
-              {current
-                ? `${current.index + 1} / ${slides.length}`
-                : report?.slides === 0
-                  ? "0 / 0"
-                  : "…"}
-            </strong>
-            {/* Text, not a live region: reveal.js already announces each slide (decision 183). */}
-            {sectionNumber !== undefined && (
-              <span className="docwalk-section-mark">
-                {m.present_section_progress({ n: sectionNumber, total: progress.total })}
-              </span>
-            )}
+            {/* A box of its own only where the short mark stacks under the counter (styles.css). */}
+            <div className="docwalk-preview-count">
+              <strong>
+                {current
+                  ? `${current.index + 1} / ${slides.length}`
+                  : report?.slides === 0
+                    ? "0 / 0"
+                    : "…"}
+              </strong>
+              {/* Text, not a live region: reveal.js already announces each slide (decision 183).
+                  Where the words do not fit the row, "3/8" shows instead and the words stay
+                  for screen readers (decisions 188 and 194). */}
+              {sectionNumber !== undefined && (
+                <>
+                  <span className="docwalk-section-mark">
+                    {m.present_section_progress({ n: sectionNumber, total: progress.total })}
+                  </span>
+                  <span className="docwalk-section-mark-short" aria-hidden="true">
+                    {m.present_section_progress_short({ n: sectionNumber, total: progress.total })}
+                  </span>
+                </>
+              )}
+            </div>
             <span className="docwalk-preview-address">{current?.address ?? ""}</span>
             {/* The header is gone on a follow screen (decision 113): its status and theme button live here. */}
             {follow && !followMap && subline}

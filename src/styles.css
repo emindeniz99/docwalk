@@ -1166,19 +1166,48 @@ kbd {
  * "Section 3 of 8" while presenting (decision 183), after the page counter.
  * It takes about 110 px with three-digit numbers, and the whole row with it
  * about 1110 px (decision 133's row without it: 985 px). So in landscape a
- * head under 1120 px leaves it out, as 133 leaves out the address, and the
- * bar keeps one row. In portrait the bar may take another row: a phone's
- * stage has room above the slide.
+ * head under 1120 px shows "3/8" instead (decisions 188 and 194), and in
+ * portrait the bar may take another row: a phone's stage has room above the
+ * slide. Beside the counter even "140/140" needs 60 px that a 1024 px head
+ * (with the address at its 96 px minimum) and a 667 px head (133's narrow
+ * row) do not have, so it sits under the counter: two caption lines fit the
+ * row's 44 px controls, and the pair is no wider than the counter alone.
  */
-.docwalk-section-mark {
+.docwalk-preview-count {
+  display: contents;
+}
+
+.docwalk-section-mark,
+.docwalk-section-mark-short {
   flex: none;
   white-space: nowrap;
 }
 
+/* "3/8", for the narrow landscape head below; screen readers keep the words. */
+.docwalk-section-mark-short {
+  display: none;
+}
+
 @media (orientation: landscape) {
   @container docwalk-present-pane (width < 1120px) {
+    .docwalk-app[data-view="present"] .docwalk-preview-count {
+      display: flex;
+      flex: none;
+      flex-direction: column;
+      align-items: start;
+    }
+
+    .docwalk-app[data-view="present"] .docwalk-section-mark-short {
+      display: block;
+    }
+
+    /* Out of sight, still read in order after the counter. */
     .docwalk-app[data-view="present"] .docwalk-section-mark {
-      display: none;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
   }
 }

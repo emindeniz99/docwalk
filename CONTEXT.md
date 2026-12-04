@@ -162,8 +162,10 @@ gets a **fallback address**, `heading-<hex code points>` (62). Code:
 
 **Section progress mark**: "Section 3 of 8" in the presenting bar, numbered
 as on the agenda: it counts the chosen sections, never pages, and hides with
-the bar. On by default; the switch is this browser's (183). Code:
-`sectionProgress`, `.docwalk-section-mark`.
+the bar. On by default; the switch is this browser's (183). On a landscape
+bar under 1120 px the **short mark** "3/8" shows under the counter, and the
+words stay for screen readers (188, 194). Code: `sectionProgress`,
+`.docwalk-section-mark`, `.docwalk-section-mark-short`.
 
 **Section selection**: the sections the viewer picks to present, kept in
 the link as `?sections=<id>,<id>`. With none, or with every section

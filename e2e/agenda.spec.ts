@@ -227,7 +227,11 @@ async function presentWindowed(page: Page, markdown: string) {
   await present(page);
 }
 
-/** Shows the hidden bar and returns the vertical middle of each item it shows. */
+/**
+ * Shows the hidden bar and returns the vertical middle of each item it shows.
+ * Where the counter and the short mark stack (decision 194) their box is one
+ * item. A 1 px box is text kept for screen readers only, not an item.
+ */
 async function barMiddles(page: Page): Promise<number[]> {
   await page.mouse.move(5, 200);
   await page.mouse.move(8, 202);
@@ -235,13 +239,28 @@ async function barMiddles(page: Page): Promise<number[]> {
   return page.evaluate(() => {
     const head = document.querySelector(".docwalk-preview-head");
     if (!head) throw new Error("no bar");
-    return [...head.querySelectorAll("button, strong, .docwalk-section-mark")]
+    const count = head.querySelector(".docwalk-preview-count");
+    const stacked = count !== null && getComputedStyle(count).display !== "contents";
+    return [
+      ...head.querySelectorAll(
+        stacked
+          ? "button, .docwalk-preview-count"
+          : "button, strong, .docwalk-section-mark, .docwalk-section-mark-short",
+      ),
+    ]
       .filter((el) => el.checkVisibility({ checkVisibilityCSS: true }))
-      .map((el) => {
-        const b = el.getBoundingClientRect();
-        return b.top + b.height / 2;
-      });
+      .map((el) => el.getBoundingClientRect())
+      .filter((b) => b.width > 1)
+      .map((b) => b.top + b.height / 2);
   });
+}
+
+/** Whether `inner` lies within the top and bottom of the bar's Overview button, a 44 px control. */
+async function withinRow(page: Page, inner: string): Promise<boolean> {
+  const box = await page.locator(inner).boundingBox();
+  const row = await page.locator(".docwalk-overview-trigger").boundingBox();
+  if (!box || !row) throw new Error("no box");
+  return box.y >= row.y - 0.5 && box.y + box.height <= row.y + row.height + 0.5;
 }
 
 /** One row: every item's middle on one line, give or take rounding. */
@@ -259,27 +278,81 @@ test.describe("on a landscape head of 1120 px", () => {
     await expect(counter(page)).toHaveText("141 / 141");
     const middles = await barMiddles(page);
     await expect(mark(page)).toBeVisible();
+    expect((await mark(page).boundingBox())?.width ?? 0).toBeGreaterThan(1);
+    await expect(page.locator(".docwalk-preview-head .docwalk-section-mark-short")).toBeHidden();
     expect(oneRow(middles), JSON.stringify(middles)).toBe(true);
   });
 });
 
+const shortMark = (page: Page) => page.locator(".docwalk-preview-head .docwalk-section-mark-short");
+
+/** What a screen reader finds in the bar: Playwright's accessibility tree of it. */
+const barTree = (page: Page) => page.locator(".docwalk-preview-head").ariaSnapshot();
+
+/**
+ * A 1024x768 projector and phones on their side (decision 188): the full mark
+ * does not fit the one row there, so the bar shows "3/8" in its place.
+ */
 for (const viewport of [
   { width: 1024, height: 768 },
+  { width: 844, height: 390 },
+  { width: 734, height: 343 },
   { width: 667, height: 375 },
 ]) {
   test.describe(`on a ${viewport.width}x${viewport.height} landscape screen`, () => {
-    test.use({ viewport, hasTouch: viewport.width < 700 });
+    test.use({ viewport, hasTouch: viewport.width < 900 });
 
-    test("the mark leaves the bar, which keeps its one row (decision 133)", async ({ page }) => {
+    test("the bar shows the short mark, names the full one, and keeps its one row (decisions 133, 188)", async ({
+      page,
+    }) => {
       await presentWindowed(page, WIDE_DOC);
       await page.keyboard.press("End");
+      await expect(counter(page)).toHaveText("141 / 141");
       const middles = await barMiddles(page);
-      await expect(mark(page)).toHaveCount(1);
-      await expect(mark(page)).toBeHidden();
+      // The room sees where the talk is; the widest numbers the bar holds still fit one row.
+      await expect(shortMark(page)).toHaveText("140/140");
+      await expect(shortMark(page)).toBeVisible();
       expect(oneRow(middles), JSON.stringify(middles)).toBe(true);
+      // Under the counter, both lines inside the row's 44 px: the bar grows no taller.
+      expect(await withinRow(page, ".docwalk-preview-head strong")).toBe(true);
+      expect(await withinRow(page, ".docwalk-preview-head .docwalk-section-mark-short")).toBe(true);
+      // A screen reader reads the words, not a fraction: the full text stays, out of sight.
+      await expect(mark(page)).toHaveText("Section 140 of 140");
+      expect((await mark(page).boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
+      const tree = await barTree(page);
+      expect(tree).toContain("Section 140 of 140");
+      expect(tree).not.toContain("140/140");
     });
   });
 }
+
+test.describe("on a phone on its side in Turkish", () => {
+  test.use({ viewport: { width: 734, height: 343 }, hasTouch: true, locale: "tr-TR" });
+
+  test("the short mark is the same fraction, and the full Turkish text stays the name", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Element.prototype.requestFullscreen = () => Promise.reject(new Error("refused"));
+    });
+    await page.goto(docLink(DOC));
+    await expect(page.locator(".docwalk-statusbar")).toContainText(/\d+ slayt/, {
+      timeout: 30_000,
+    });
+    await page.getByRole("button", { name: "Sunum yap" }).click();
+    await expect(app(page)).toHaveAttribute("data-view", "present");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(current(page)).toHaveAttribute("data-docwalk-id", "long-middle");
+    await barMiddles(page);
+    await expect(shortMark(page)).toHaveText("2/3");
+    await expect(shortMark(page)).toBeVisible();
+    await expect(mark(page)).toHaveText("Bölüm 2 / 3");
+    const tree = await barTree(page);
+    expect(tree).toContain("Bölüm 2 / 3");
+    expect(tree).not.toContain("2/3");
+  });
+});
 
 test.describe("on a phone in portrait", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -289,6 +362,8 @@ test.describe("on a phone in portrait", () => {
     await page.keyboard.press("ArrowRight");
     await expect(mark(page)).toHaveText("Section 1 of 3");
     await expect(mark(page)).toBeVisible();
+    // Portrait has room for the words (decision 183), so the short form stays out.
+    await expect(page.locator(".docwalk-preview-head .docwalk-section-mark-short")).toBeHidden();
     const markBox = await mark(page).boundingBox();
     const slideBox = await current(page).boundingBox();
     if (!markBox || !slideBox) throw new Error("no mark or slide");

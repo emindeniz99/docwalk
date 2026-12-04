@@ -400,6 +400,7 @@
   "phone_countdown_paused": "Duraklatıldı",
   "present_controls_hint": "Düğmeleri göstermek için ekrana dokunun veya fareyi hareket ettirin",
   "present_section_progress": "Bölüm {n} / {total}",
+  "present_section_progress_short": "{n}/{total}",
   "presenter_countdown_left": "Kalan süre",
   "presenter_countdown_over": "Süre aşıldı",
   "presenter_countdown_pause": "Duraklat",
