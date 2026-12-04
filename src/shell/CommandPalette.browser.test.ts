@@ -153,6 +153,25 @@ describe("palette: slide text next to titles (decision 81)", () => {
     expect(items()).toHaveLength(0);
   });
 
+  test("the agenda page is left out of the text search: a section title finds its section once (decision 188)", async () => {
+    // The agenda lists every section title, so its text would answer every title query
+    // with a second, wrong destination. Its own title still matches in Slides.
+    const slides = [
+      slide(0, "intro", 1, "Introduction", "Why we rebuild the ledger."),
+      slide(1, "Agenda", 1, "Agenda", "Failure handling Rollout"),
+      ...SLIDES.slice(1).map((s) => ({ ...s, index: s.index + 1 })),
+    ];
+    render({ slides });
+    await search("rollout");
+    await expect.poll(() => items().length).toBe(1);
+    expect(sectionNames()).toEqual(["Slides"]);
+    expect(items()[0]?.textContent).toContain("Rollout");
+
+    await search("agenda");
+    await expect.poll(() => items().length).toBe(1);
+    expect(sectionNames()).toEqual(["Slides"]);
+  });
+
   test("a command still matches by its label", async () => {
     const run = vi.fn<() => void>();
     render({ commands: [{ id: "overview", label: "Slide overview", run }] });

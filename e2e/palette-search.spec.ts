@@ -158,6 +158,26 @@ test("a speaker note is not searchable: the palette is on the screen the room se
   await expect(results(page)).toHaveCount(0);
 });
 
+test("with the agenda on, a section title finds its section once, never the agenda page (decision 188)", async ({
+  page,
+}) => {
+  // The agenda's text is every section title: as a text hit it would send the
+  // presenter to the agenda instead of the section asked for.
+  await page.addInitScript(() => localStorage.setItem("docwalk.agendaSlide", "true"));
+  await ready(page, docLink("# Talk\n\nWhy.\n\n## Opening\n\nFirst.\n\n## Closing\n\nLast.\n"));
+  await expect(page.locator(".reveal .slides > section[data-docwalk-id='Agenda']")).toHaveCount(1);
+  const box = await openPalette(page);
+  await box.fill("closing");
+  await expect(results(page)).toHaveCount(1);
+  await expect(palette(page).getByText("In slide text", { exact: true })).toHaveCount(0);
+  await results(page).first().click();
+  // A #doc= link keeps its hash, so the slide shown is the proof.
+  await expect(page.locator(".reveal .slides > section.present")).toHaveAttribute(
+    "data-docwalk-id",
+    "closing",
+  );
+});
+
 test("in document mode a text hit scrolls the reading view to the section and stays in Document", async ({
   page,
 }) => {

@@ -14,6 +14,7 @@ import {
 } from "react-aria-components";
 import type { SlideInfo } from "../deck/controller";
 import { m } from "../paraglide/messages.js";
+import { AGENDA_ID } from "../sectioning/agenda";
 import { searchText, titleMatches } from "./slideSearch";
 
 export interface Command {
@@ -87,8 +88,16 @@ function PaletteBody({
   // Slides whose title matches are in the Slides list already; the rest are
   // searched by their text. Each slide's title and text are folded once per
   // deck, and a keystroke runs `indexOf` over them (decisions 116 and 123).
+  // The agenda's text is the section titles, so it is never searched: a title
+  // query would list it beside the section it names (decision 188).
   const text = useMemo(
-    () => searchText(slides, query, locale, (s) => titleMatches(slideLabel(s), query, locale, s)),
+    () =>
+      searchText(
+        slides,
+        query,
+        locale,
+        (s) => s.sectionId === AGENDA_ID || titleMatches(slideLabel(s), query, locale, s),
+      ),
     [slides, query, locale],
   );
 
