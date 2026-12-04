@@ -71,8 +71,8 @@ describe("leaving present mode", () => {
     await expect
       .poll(() => el.querySelector(".docwalk-app")?.getAttribute("data-view"))
       .toBe("present");
-    // present() focuses the deck once the fullscreen request settles; wait for it, or
-    // that late focus call would hide the defect.
+    // present() focuses the deck as the view switches; wait for it, so the focus below is
+    // the Exit button's and nothing from Present lands after it.
     await expect.poll(() => document.activeElement?.classList.contains("reveal")).toBe(true);
     const exit = el.querySelector<HTMLElement>(".docwalk-exit")!;
     act(() => exit.focus());

@@ -294,7 +294,7 @@ describe("leaving", () => {
     );
     await expect.poll(() => app(el).getAttribute("data-view")).toBe("present");
     await expect.poll(() => document.fullscreenElement).toBe(document.documentElement);
-    // Present focuses the deck once full screen has answered; the palette opens after that.
+    // The palette opens once Present has given the deck focus.
     await expect.poll(() => document.activeElement?.classList.contains("reveal")).toBe(true);
     await userEvent.keyboard("{Control>}k{/Control}");
     await expect.poll(() => document.activeElement?.getAttribute("type")).toBe("search");
