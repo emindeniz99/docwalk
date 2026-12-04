@@ -37,12 +37,17 @@
 /*
  * A frame grows with its content (decision 136): its height stays auto so
  * frames.ts measures it, never below the slide-sized minimum `placeFrames`
- * gives it, so its box on screen is its rectangle.
+ * gives it, so its box on screen is its rectangle. A frame that holds only
+ * its heading has no minimum (decision 191).
  */
 .docwalk-map-layer > .docwalk-map-frame {
   position: absolute;
   height: auto;
   min-height: var(--map-min-frame-height);
+}
+
+.docwalk-map-layer > .docwalk-map-frame[data-heading-only] {
+  min-height: 0;
 }
 
 /*

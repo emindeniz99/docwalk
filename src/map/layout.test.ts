@@ -148,9 +148,9 @@ describe("mapColumns: columns from the map plan (decisions 139 and 140)", () => 
     expect(p.levels).toEqual([2, 3]);
     expect(columnIds(p)).toEqual([["ledger"], ["one"], ["two", "two-a", "two-b"], ["three"]]);
     expect(mapColumns(p)[2]).toEqual([
-      { id: "two", title: "Two", depth: 2 },
-      { id: "two-a", title: "Two A", depth: 3 },
-      { id: "two-b", title: "Two B", depth: 3 },
+      { id: "two", title: "Two", depth: 2, headingOnly: false },
+      { id: "two-a", title: "Two A", depth: 3, headingOnly: false },
+      { id: "two-b", title: "Two B", depth: 3, headingOnly: false },
     ]);
   });
 
@@ -177,7 +177,12 @@ describe("mapColumns: columns from the map plan (decisions 139 and 140)", () => 
       ["b"],
     ]);
     // A part has no heading of its own and carries the title of what it continues.
-    expect(columns[1]?.[1]).toEqual({ id: "a-part-2", title: "A", depth: null });
+    expect(columns[1]?.[1]).toEqual({
+      id: "a-part-2",
+      title: "A",
+      depth: null,
+      headingOnly: false,
+    });
   });
 
   test("a part after a ### frame stacks in the same column, after that frame", () => {
@@ -265,12 +270,20 @@ describe("mapColumns marks the frames that hold only their heading (decision 191
     ]);
   });
 
-  test("the acceptance fixture: Goals and non-goals, Failure handling and Appendix", () => {
+  test("the acceptance fixture: the three ## over ### parts, and two in the appendix", () => {
+    // Appendix B's heading is followed straight away by a paragraph that a `---` under it makes
+    // a setext `##`, and that heading by `### C`: neither has text of its own.
     const ids = mapColumns(plan(fixture))
       .flat()
       .filter((f) => f.headingOnly)
       .map((f) => f.id);
-    expect(ids).toEqual(["goals-and-non-goals", "failure-handling", "appendix"]);
+    expect(ids).toEqual([
+      "goals-and-non-goals",
+      "failure-handling",
+      "appendix",
+      "b-a-paragraph-followed-by-a-rule",
+      "the-next-line-is-three-hyphens-directly-under-this-paragraph-with-no-blank-line-between-commonmark-reads-that-as-a-level-2-setext-heading-not-as-a-slide-break-so-this-whole-paragraph-becomes-a-heading",
+    ]);
   });
 });
 

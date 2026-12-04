@@ -9,7 +9,7 @@ import { renderMath } from "../render/math";
 import { enableClickToLoad } from "../render/remoteImages";
 import { nodesToHtml } from "../render/toHtml";
 import type { Section, SectionPlan } from "../sectioning/sectionize";
-import { FRAME_WIDTH } from "./layout";
+import { FRAME_WIDTH, headingOnly } from "./layout";
 
 /**
  * The map's frames (decision 142, Frames, Measuring and Diagrams): one
@@ -84,6 +84,8 @@ function buildFrame(section: Section, plan: SectionPlan, loadRemoteImages: boole
   frame.dataset["mapFrame"] = section.id;
   // Heights mean something only at this width; the view's scale does not change it.
   frame.style.width = `${FRAME_WIDTH}px`;
+  // No slide-sized minimum for a heading alone (decision 191): map.css reads this.
+  if (headingOnly(section)) frame.dataset["headingOnly"] = "";
   const body = document.createElement("div");
   body.className = "docwalk-slide-body";
   const nodes = section.heading ? [section.heading, ...section.nodes] : section.nodes;

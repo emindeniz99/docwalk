@@ -2,6 +2,7 @@ import type { Root } from "mdast";
 import {
   autoSlideLevel,
   type HeadingDepth,
+  type Section,
   sectionize,
   type SectionPlan,
 } from "../sectioning/sectionize";
@@ -16,7 +17,8 @@ export const FRAME_WIDTH = 1280;
 /**
  * One slide's height: a short section's frame is never smaller than the
  * slide the deck makes of it, and an unmeasured frame still has a slide's
- * room on the map.
+ * room on the map. A frame that holds only its heading has no minimum once
+ * measured (decision 191).
  */
 export const MIN_FRAME_HEIGHT = 720;
 
@@ -35,6 +37,8 @@ export interface MapFrame {
   title: string;
   /** The depth of the section's heading; `null` for leading content and thematic-break parts. */
   depth: HeadingDepth | null;
+  /** The frame holds its heading and nothing else (`headingOnly`, decision 191). */
+  headingOnly: boolean;
 }
 
 export interface FrameRect {
@@ -73,6 +77,15 @@ export function mapPlan(root: Root): SectionPlan {
 }
 
 /**
+ * Whether a map section is its heading alone (decision 191): a `##` whose
+ * text all sits in `###` parts, or a heading above the column level with no
+ * text (decision 141). Read from the plan, so a comment counts as a body.
+ */
+export function headingOnly(section: Pick<Section, "heading" | "nodes">): boolean {
+  return section.heading !== null && section.nodes.length === 0;
+}
+
+/**
  * The map's groups (decisions 139 and 140): a section whose heading is at the
  * plan's first level or above opens a group, and every later section down to
  * the next such heading belongs to it. Sections before the first such heading
@@ -84,7 +97,12 @@ export function mapColumns(plan: SectionPlan): MapFrame[][] {
   const level = plan.levels[0];
   for (const section of plan.sections) {
     const depth = section.heading?.depth ?? null;
-    const frame: MapFrame = { id: section.id, title: section.title, depth };
+    const frame: MapFrame = {
+      id: section.id,
+      title: section.title,
+      depth,
+      headingOnly: headingOnly(section),
+    };
     const last = columns.at(-1);
     const opens = depth !== null && level !== undefined && depth <= level;
     if (last && !opens) last.push(frame);
@@ -93,28 +111,33 @@ export function mapColumns(plan: SectionPlan): MapFrame[][] {
   return columns;
 }
 
-/** A measured height in whole units, rounded up so nothing is cut (rule 3); broken ones get the minimum. */
-function frameHeight(measured: number | undefined): number {
-  if (measured === undefined || !Number.isFinite(measured)) return MIN_FRAME_HEIGHT;
-  return Math.max(MIN_FRAME_HEIGHT, Math.ceil(measured));
+/**
+ * A measured height in whole units, rounded up so nothing is cut (rule 3),
+ * never below the minimum unless the frame holds only its heading (decision
+ * 191); a missing, broken or negative one gets the minimum.
+ */
+function frameHeight(measured: number | undefined, bare: boolean): number {
+  if (measured === undefined || !Number.isFinite(measured) || measured < 0) return MIN_FRAME_HEIGHT;
+  return Math.max(bare ? 0 : MIN_FRAME_HEIGHT, Math.ceil(measured));
 }
 
 /**
  * Rectangles for the groups from the measured content heights, keyed by frame
  * id (decision 174): one column, every frame at x = 0, top to bottom in
- * document order. `FRAME_GAP` separates the frames of a group, `COLUMN_GAP` the
+ * document order, a frame that holds only its heading at its own height
+ * (decision 191). `FRAME_GAP` separates the frames of a group, `COLUMN_GAP` the
  * last frame of a group from the first of the next. A frame's place depends
  * only on the frames before it in document order.
  */
 export function placeFrames(
-  columns: readonly (readonly Pick<MapFrame, "id">[])[],
+  columns: readonly (readonly (Pick<MapFrame, "id"> & Partial<Pick<MapFrame, "headingOnly">>)[])[],
   heights: ReadonlyMap<string, number>,
 ): MapPlacement {
   const frames: FrameRect[] = [];
   const bounds = { width: 0, height: 0 };
   columns.forEach((column, c) => {
-    column.forEach(({ id }, row) => {
-      const height = frameHeight(heights.get(id));
+    column.forEach(({ id, headingOnly: bare = false }, row) => {
+      const height = frameHeight(heights.get(id), bare);
       const y = frames.length === 0 ? 0 : bounds.height + (row === 0 ? COLUMN_GAP : FRAME_GAP);
       frames.push({ id, x: 0, y, width: FRAME_WIDTH, height, column: c, row });
       bounds.width = FRAME_WIDTH;
