@@ -498,6 +498,13 @@ Later rounds:
   Firefox build, or narrow the page down and report the crash upstream.
   The steps and a script that reproduces it:
   `docs/research/2026-12-03-firefox-159-aria-crash.md`.
+- Paraglide JS 3.0.0 (2026-12-04, `deps/2026-12-04`): the Vite plugin now
+  serves messages as virtual modules, which costs the app shell 2.6 kB gzip
+  (432.4 kB). 3.3.0, installable from 2026-12-10, moves Vite dev and Vitest
+  back to locale modules; when Dependabot offers it, run `pnpm check` and
+  `e2e/i18n.spec.ts` on three engines and decide whether `vite build` should
+  pin `message-modules`. The nightly Stryker run on 3.0.0 is unchecked.
+  `docs/research/2026-12-04-paraglide-3.md`.
 
 ## Next up
 
