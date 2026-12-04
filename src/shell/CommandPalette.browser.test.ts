@@ -5,7 +5,10 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
+import type { AnnotationMode } from "../annotate/types";
+import { useAnnotationShortcuts } from "../annotate/useAnnotationShortcuts";
 import type { SlideInfo } from "../deck/controller";
+import { useOverviewShortcut } from "../deck/useOverviewShortcut";
 import { CommandPalette, type Command } from "./CommandPalette";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -179,6 +182,61 @@ describe("palette: slide text next to titles (decision 81)", () => {
     await expect.poll(() => items().length).toBe(1);
     await userEvent.click(items()[0]!);
     expect(run).toHaveBeenCalled();
+  });
+});
+
+/** The window-wide letter keys of present mode: O for the overview, the pen letters and W. */
+function PresentKeys(props: {
+  overview: () => void;
+  setMode: (mode: AnnotationMode) => void;
+  board: () => void;
+}) {
+  useOverviewShortcut(props.overview, true);
+  useAnnotationShortcuts({
+    mode: "off",
+    setMode: props.setMode,
+    undo: () => undefined,
+    redo: () => undefined,
+    board: { open: false, toggle: props.board },
+  });
+  return null;
+}
+
+describe("palette: typing while the slides are presented", () => {
+  // React Aria's Autocomplete copies each key typed in the box onto its menu, so a
+  // window listener sees the letter a second time with the menu as its target. A
+  // shortcut that claims that copy cancels the original, and the letter never
+  // reaches the box: "Show map" read "Shw map" and the overview opened.
+  test("O and the pen letters typed in the box are text, not shortcuts", async () => {
+    const overview = vi.fn<() => void>();
+    const setMode = vi.fn<(mode: AnnotationMode) => void>();
+    const board = vi.fn<() => void>();
+    root = createRoot(document.body.appendChild(document.createElement("div")));
+    act(() =>
+      root!.render(
+        h(I18nProvider, {
+          locale: "en-US",
+          children: [
+            h(PresentKeys, { key: "keys", overview, setMode, board }),
+            h(CommandPalette, {
+              key: "palette",
+              isOpen: true,
+              onOpenChange: () => undefined,
+              slides: SLIDES,
+              commands: [],
+              onGoTo: () => undefined,
+            }),
+          ],
+        }),
+      ),
+    );
+    const box = document.querySelector<HTMLInputElement>("input")!;
+    const phrase = "Show map, overview, pen, laser, arrow, circle, eraser, whiteboard";
+    await userEvent.type(box, phrase);
+    expect(box.value).toBe(phrase);
+    expect(overview).not.toHaveBeenCalled();
+    expect(setMode).not.toHaveBeenCalled();
+    expect(board).not.toHaveBeenCalled();
   });
 });
 
