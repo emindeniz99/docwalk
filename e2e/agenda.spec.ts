@@ -78,9 +78,16 @@ async function toggleInMoreMenu(page: Page, name: string) {
   await page.keyboard.press("Escape");
 }
 
-async function present(page: Page) {
-  await page.getByRole("button", { name: "Present" }).click();
+/**
+ * Presents and waits until the deck has focus. The view turns to present at
+ * once, but the deck takes focus only after full screen answers
+ * (`usePresenting.ts`), and reveal.js reads keys only while it has focus: an
+ * arrow pressed in between is lost (CI run 47270092860).
+ */
+async function present(page: Page, name = "Present") {
+  await page.getByRole("button", { name }).click();
   await expect(app(page)).toHaveAttribute("data-view", "present");
+  await expect(page.locator(".docwalk-deck-pane .reveal")).toBeFocused();
 }
 
 test("the agenda switch adds a slide after the cover that lists the chosen sections, and the Markdown never changes", async ({
@@ -339,8 +346,7 @@ test.describe("on a phone on its side in Turkish", () => {
     await expect(page.locator(".docwalk-statusbar")).toContainText(/\d+ slayt/, {
       timeout: 30_000,
     });
-    await page.getByRole("button", { name: "Sunum yap" }).click();
-    await expect(app(page)).toHaveAttribute("data-view", "present");
+    await present(page, "Sunum yap");
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
     await expect(current(page)).toHaveAttribute("data-docwalk-id", "long-middle");
