@@ -1394,9 +1394,10 @@ const NO_LEVELS: readonly number[] = [];
 
 /**
  * "Present the map", and Exit while it is presented (decision 154): a 44 px
- * target at the end of the bar above the pane (decision 178). Exit names its
- * key in a tooltip, as on the slides (decision 133), for a keyboard; a tablet
- * with no keyboard has the button.
+ * target at the end of the bar above the pane (decision 178). On a phone
+ * "Present the map" shows its icon alone and its words stay its name
+ * (decision 191, map.css). Exit names its key in a tooltip, as on the slides
+ * (decision 133), for a keyboard; a tablet with no keyboard has the button.
  */
 function PresentMapButton({
   on,
@@ -1431,7 +1432,7 @@ function PresentMapButton({
     return (
       <Button className="docwalk-button docwalk-map-present" data-variant="primary" onPress={start}>
         <Presentation size={16} aria-hidden="true" />
-        {m.app_present_map()}
+        <span className="docwalk-button-label">{m.app_present_map()}</span>
       </Button>
     );
   return (
