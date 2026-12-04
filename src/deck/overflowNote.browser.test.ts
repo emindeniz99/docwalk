@@ -120,3 +120,31 @@ describe("code wider than the slide", () => {
     expect(noteOf(page!).hidden).toBe(true);
   });
 });
+
+describe("the note names what it reports", () => {
+  test("data-kinds says whether the page does not fit, holds a diagram too small to read, or both", async () => {
+    // Why: docwalk-check fails a pull request on content that does not fit
+    // but only warns about a small diagram (decision 188). It must tell the
+    // two apart without matching the note's English text, which changes with
+    // the wording and the interface language. One note can report both.
+    const long = `GET /v1/ledger/entries?account=${"0123456789abcdef".repeat(17)} 200`;
+    const tall = Array.from({ length: 60 }, (_, i) => `const line${i} = ${i};`).join("\n");
+    const pages = await deckPages(
+      [
+        `## Small\n\n${WIDE_DIAGRAM}`,
+        `## Tall\n\n\`\`\`js\n${tall}\n\`\`\``,
+        `## Both\n\n${WIDE_DIAGRAM}\n\n\`\`\`\n${long}\n\`\`\``,
+        "## Fits\n\nOne line.",
+      ].join("\n\n"),
+    );
+    const kinds = Object.fromEntries(
+      pages.map((p) => [p.dataset["docwalkId"], noteOf(p).dataset["kinds"] ?? null]),
+    );
+    expect(kinds).toEqual({
+      small: "too-small",
+      tall: "overflow",
+      both: "overflow too-small",
+      fits: null,
+    });
+  });
+});
