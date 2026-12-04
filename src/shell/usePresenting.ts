@@ -73,7 +73,10 @@ export function usePresenting({
   // then leaves the full screen it asked for, or the reader has no Exit left (decision 178).
   // A focus view's own full screen is another element's and is left alone.
   const presentingAny = view === "present" || mapPresented;
+  // Whether presenting is on now, for a full screen that answers late (goFullscreen).
+  const presentingNow = useRef(presentingAny);
   useEffect(() => {
+    presentingNow.current = presentingAny;
     if (!presentingAny && document.fullscreenElement === document.documentElement)
       void document.exitFullscreen();
   }, [presentingAny]);
@@ -82,28 +85,51 @@ export function usePresenting({
   const fullscreenLeft = useRef(false);
   const goFullscreen = useCallback(async () => {
     fullscreenLeft.current = false;
+    presentingNow.current = true;
     try {
       // The whole page goes fullscreen, not just the deck or the map: dialogs such as the
       // command palette render outside them and would be invisible.
       await document.documentElement.requestFullscreen?.();
     } catch {
       // Fullscreen can be refused (iOS, iframes); present mode still fills the window.
+      return;
+    }
+    // The presenter can leave before full screen answers (Exit, Escape, a palette command).
+    // Full screen arriving after that is left at once, as an exit already acted on, or it
+    // holds the editor or the map with no Exit on screen (decision 178).
+    if (!presentingNow.current && document.fullscreenElement === document.documentElement) {
+      fullscreenLeft.current = true;
+      void document.exitFullscreen();
     }
   }, []);
+  // Present gives the keys to the deck, and "Present the map" to the map's pane, in the commit
+  // that shows them, not once full screen answers: a browser can take its time (an enter
+  // animation, a busy machine, a permission prompt) or refuse late, and a key pressed in
+  // between reached no handler. Nor does the answer move focus: by then the presenter may
+  // have tabbed to a control on the bar. A passive effect, not a layout one: the command
+  // palette makes the rest of the page inert while open and lifts that in its own passive
+  // cleanup, which runs before this; React runs it before the next key event either way.
+  const [focusAsked, askFocus] = useState<{ target: "deck" | "map" } | null>(null);
+  useEffect(() => {
+    if (focusAsked?.target === "deck")
+      deckRef.current?.querySelector<HTMLElement>(".reveal")?.focus();
+    else if (focusAsked?.target === "map") mapRef.current?.focus();
+  }, [focusAsked, deckRef, mapRef]);
+
   const present = useCallback(async () => {
     show("present");
+    askFocus({ target: "deck" });
     await goFullscreen();
-    deckRef.current?.querySelector<HTMLElement>(".reveal")?.focus();
-  }, [show, goFullscreen, deckRef]);
+  }, [show, goFullscreen]);
 
   // The Exit button leaves for good, so the laser has no say in that exit (see onFullscreen).
   const exitedByButton = useRef(false);
   const presentMap = useCallback(async () => {
     exitedByButton.current = false;
     setMapPresented(true);
+    askFocus({ target: "map" });
     await goFullscreen();
-    mapRef.current?.focus();
-  }, [goFullscreen, mapRef]);
+  }, [goFullscreen]);
   const leaveMap = useCallback(() => setMapPresented(false), []);
   const exitMap = useCallback(() => {
     // The button unmounts into "Present the map"; keep focus on the map, as Escape does.

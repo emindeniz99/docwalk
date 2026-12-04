@@ -868,13 +868,19 @@ smallest first; each needs a failing test before code:
   into the layer's start it failed 10 of 10 on each engine before and passed
   10 of 10 after; under the same delay three `e2e/whiteboard.spec.ts` tests
   and the board test in `e2e/export.spec.ts` failed before and passed after.
-- Flaky candidate, found 2026-12-03, not reproduced: `e2e/present-frame.spec.ts:234`
-  (the deck's focus ring) failed once on `main`'s Chromium CI (run
-  47212731028): after Tab and Shift+Tab the deck was not focused. It passed 10
-  of 10 locally and 40 of 40 pinned to two busy cores. Likely cause: a key
-  press shows the hidden presenting bar (75), so Shift+Tab can land on a bar
-  button if the bar appears between the two presses. The run's traces were
-  lost because the timing step emptied `test-results/`; CI now keeps both.
+- Flaky test, found 2026-12-03, fixed 2026-12-04 on `fix/present-focus`:
+  `e2e/present-frame.spec.ts:234` (the deck's focus ring) failed once on
+  `main`'s Chromium CI (run 47212731028): after Tab and Shift+Tab the deck was
+  not focused. It passed 10 of 10 locally and 40 of 40 pinned to two busy
+  cores. Cause: Present focused the deck only once full screen answered. When
+  that answer landed between the test's Tab and Shift+Tab, it pulled focus
+  back to the deck, and Shift+Tab then went to the bar's last control (75).
+  Pinned to two busy cores, with full screen answering at the first Tab's
+  keyup, the old build failed 10 of 10 at that step and the fixed one passed
+  10 of 10; with full screen 300 ms late, or a random 0 to 300 ms late, both
+  passed 20 of 20, since the late focus came after both keys. Present now
+  focuses the deck as the view switches and leaves focus alone when full
+  screen answers.
 - Flaky candidate, found 2026-12-03, not reproduced: `src/App.browser.test.ts`,
   "pen marks across a deck rebuild" (line 190) expected the pen layer and got
   -1 once in the full `pnpm check` at load 17 on 4 cores; it passed 5 of 5

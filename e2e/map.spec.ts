@@ -1229,6 +1229,30 @@ test.describe("presenting the map full screen (decision 154)", () => {
     expect(new URL(page.url()).searchParams.get("view")).toBe("map");
   });
 
+  test("an arrow pressed right after the button walks the route, before full screen has answered", async ({
+    page,
+  }) => {
+    // The pane took focus only once full screen answered, so a first arrow in that gap was
+    // lost. Here full screen answers a second late, and then really enters.
+    await page.addInitScript(() => {
+      const request = Element.prototype.requestFullscreen;
+      Element.prototype.requestFullscreen = function (this: Element, options?: FullscreenOptions) {
+        return new Promise<void>((resolve, reject) => {
+          setTimeout(() => request.call(this, options).then(resolve, reject), 1_000);
+        });
+      };
+    });
+    const frame = await onSecondFrame(page);
+    await presentMapButton(page).click();
+    await page.keyboard.press("ArrowRight");
+    await expect(current(page)).not.toHaveAttribute("data-map-frame", frame);
+
+    await expect.poll(() => fullScreen(page)).toBe(true);
+    await expect(mapRegion(page)).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(current(page)).toHaveAttribute("data-map-frame", frame);
+  });
+
   test("Escape returns to the map view, not the editor, on the same frame", async ({ page }) => {
     const frame = await onSecondFrame(page);
     await presentMapButton(page).click();

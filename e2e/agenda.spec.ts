@@ -79,10 +79,10 @@ async function toggleInMoreMenu(page: Page, name: string) {
 }
 
 /**
- * Presents and waits until the deck has focus. The view turns to present at
- * once, but the deck takes focus only after full screen answers
- * (`usePresenting.ts`), and reveal.js reads keys only while it has focus: an
- * arrow pressed in between is lost (CI run 47270092860).
+ * Presents and waits until the deck has focus: reveal.js reads keys only
+ * while it has focus. The deck once took focus only after full screen
+ * answered, and an arrow pressed in between was lost (CI run 47270092860);
+ * `usePresenting.ts` now focuses it as the view switches.
  */
 async function present(page: Page, name = "Present") {
   await page.getByRole("button", { name }).click();
