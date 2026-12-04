@@ -31,6 +31,16 @@ updates:
       # Raise this bound in the same change that moves .tool-versions.
       - dependency-name: "@types/node"
         versions: [">=25"]
+      # Playwright 1.65's Firefox 159 build crashes the page when axe reads
+      # `ariaLabelledByElements` on the share dialog's link field, so 14
+      # Firefox e2e tests fail (docs/research/2026-12-03-firefox-159-aria-crash.md).
+      # Lift these two rules once `e2e/a11y.spec.ts` passes on the Firefox
+      # build of a newer Playwright (run the script beside that note), or
+      # once the crash is reported upstream and fixed.
+      - dependency-name: "playwright"
+        versions: [">=1.65"]
+      - dependency-name: "@playwright/test"
+        versions: [">=1.65"]
 
   # The workflows pin every action to a commit SHA; this keeps the pins and
   # their tag comments current.
