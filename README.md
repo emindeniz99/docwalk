@@ -156,19 +156,22 @@ pages.
 ## Check a document in CI
 
 `docwalk-check` fails a pull request when a slide of a Markdown file does
-not fit or a diagram cannot be drawn. It renders the file with docwalk's own
-pagination in headless Chromium, makes no outbound request, and names each
-slide by its address:
+not fit or a diagram cannot be drawn, and warns about a diagram too small to
+read at slide size. It renders the file with docwalk's own pagination in
+headless Chromium, loads images from the file's own folder, makes no
+outbound request, and names each slide by its address:
 
 ```text
 $ node check/dist/docwalk-check.js docs/design.md
-docs/design.md:7  overflow note  tall-code/1  Does not fit: 1147 px too tall. Scroll inside the slide.
-docs/design.md:72  overflow note  text-then-code/2  Does not fit: 1147 px too tall. Scroll inside the slide.
-docs/design.md:146  diagram error  broken-diagram/1  This diagram could not be rendered: Parse error on line 4:
-docs/design.md: 3 findings in 7 slides (2 overflow notes, 1 diagram error)
+docs/design.md:7  error  overflow note  tall-code/1  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:72  error  overflow note  text-then-code/2  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:146  error  diagram error  broken-diagram/1  This diagram could not be rendered: Parse error on line 4:
+docs/design.md:153  warning  overflow note  wide-diagram/1  1 diagram is too small to read here. Click to open full screen.
+docs/design.md: 3 errors, 1 warning in 8 slides
 ```
 
-It exits 0 with no finding, 1 with any and 2 when the run itself broke.
+It exits 0 when there is no error, 1 with any error and 2 when the run
+itself broke; `--strict` makes warnings fail too.
 `--format github` prints annotations for a pull request and `--format json`
 one object for a script. The package is not on npm yet: build it in a
 checkout (`pnpm install && pnpm build`) and run the bin with the path of
