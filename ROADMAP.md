@@ -981,8 +981,15 @@ then code.
    `src/export/export.browser.test.ts`, 1 in
    `src/export/ExportMenu.browser.test.ts`, 3 in `e2e/export.spec.ts` (the
    outline test runs on Chromium only).
-   - Left open, each the owner's call: the footer on by default or kept
-     across reloads; numbers on the PNGs; no footer on the cover.
+   - The owner's answers (decision 188), built 2026-12-04 (decision 195, the
+     lead's reading): "Title in footer" stays off by default and this browser
+     remembers it (`localStorage`, never the Markdown); the cover page prints
+     no footer and still counts as slide 1, so the next page reads `2 / N`;
+     whiteboard pages stay unnumbered. Tests: 1 more in
+     `src/export/export.browser.test.ts`, 2 in
+     `src/export/ExportMenu.browser.test.ts`, and the footer test in
+     `e2e/export.spec.ts` now covers the cover and a reload.
+   - Left open, the owner's call: numbers on the PNGs.
    - Not verified: Firefox's outline, which needs its tagged output (on by
      default from Firefox 158, bug 2021819; the test setup has 157, and
      Playwright prints PDFs in Chromium only), and how Firefox reads
@@ -1001,14 +1008,18 @@ then code.
    presenter's address names it. Tests: `src/sectioning/agenda.test.ts` (15),
    `src/deck/agenda.browser.test.ts` (4), `e2e/agenda.spec.ts` (10, three
    engines).
-   - Left open, each the owner's call: the default (off for the agenda, on
-     for the mark); a follower's agenda lists every section, not the
-     presenter's choice (decision 100's limit); the mark leaves the bar on a
-     landscape head under 1120 px, so a 1024 by 768 projector and a phone on
-     its side never show it; the palette's text search also finds a title on
-     the agenda page.
+   - The owner's answers (decision 188): the defaults stay (agenda off, mark
+     on), and a follower's agenda lists every section (100's limit,
+     accepted). Built 2026-12-04: on a landscape head under 1120 px the bar
+     shows "3/8" as a second line under the counter, with the words kept for
+     screen readers (decision 194; the bar stays one 68 px row at 1024, 844,
+     734 and 667 px on three engines), and the palette's text search leaves
+     the agenda page out. Tests: `e2e/agenda.spec.ts` (13), 1 more in
+     `src/shell/CommandPalette.browser.test.ts`, 1 in
+     `e2e/palette-search.spec.ts`.
    - Not verified: a real phone, tablet or projector; a screen reader (the
-     mark is plain text in the bar, read in order after the counter).
+     mark is plain text in the bar, read in order after the counter, and
+     out of sight on a narrow landscape bar).
 
 After that round, re-check the survey as its "Re-check" section says.
 

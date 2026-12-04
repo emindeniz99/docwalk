@@ -225,31 +225,50 @@ test("printed pages are numbered as the deck counts its slides: the chosen secti
   await expect(pages.last()).toContainText("Charlie");
 });
 
-test("Title in footer prints the document title on each slide page, as text even when it reads like markup (decision 181)", async ({
+test("Title in footer prints the document title on each slide page but the cover, as text even when it reads like markup (decisions 181, 188)", async ({
   page,
 }) => {
   await page.addInitScript(() => {
     window.print = () => {};
   });
   // The backslash makes the tag text in Markdown, so the title holds it literally.
-  await ready(
-    page,
-    docLink('# Ledger \\<img src=x onerror="window.pwned=1"> & co\n\n## A\n\nA.\n'),
-  );
+  const markdown =
+    '# Ledger \\<img src=x onerror="window.pwned=1"> & co\n\n## A\n\nA.\n\n## B\n\nB.\n';
+  await ready(page, docLink(markdown));
   const title = 'Ledger <img src=x onerror="window.pwned=1"> & co';
   const frame = page.frameLocator("iframe[data-docwalk-print]");
+  const pages = frame.locator("main > .docwalk-export-page");
 
-  // Off by default: the number alone.
+  // Off by default: the number alone. The cover shows the title whole and carries no
+  // footer, yet it is slide 1, as in the room, so the next page is 2.
   await exportAs(page, "Print or save as PDF");
-  await expect(frame.locator(".docwalk-export-number")).toHaveText(["1 / 2", "2 / 2"]);
+  await expect(pages).toHaveCount(3);
+  await expect(pages.first()).toContainText("Ledger");
+  await expect(pages.first().locator(".docwalk-export-footer")).toHaveCount(0);
+  await expect(frame.locator(".docwalk-export-number")).toHaveText(["2 / 3", "3 / 3"]);
   await expect(frame.locator(".docwalk-export-title")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Export" }).click();
   await page.getByRole("menuitemcheckbox", { name: "Title in footer" }).click();
   await page.getByRole("menuitem", { name: "Print or save as PDF" }).click();
   await expect(frame.locator(".docwalk-export-title")).toHaveText([title, title]);
+  await expect(pages.first().locator(".docwalk-export-footer")).toHaveCount(0);
   await expect(frame.locator(".docwalk-export-footer img")).toHaveCount(0);
   expect(await page.evaluate(() => (window as Window & { pwned?: number }).pwned)).toBeUndefined();
+
+  // The choice is this browser's (rule 1): a reload keeps it, and neither the link
+  // nor the document carries it.
+  await page.reload();
+  await expect(page.locator(".docwalk-statusbar")).toContainText(/\d+ slides/, { timeout: 30_000 });
+  await page.getByRole("button", { name: "Export" }).click();
+  await expect(page.getByRole("menuitemcheckbox", { name: /^Title in footer/ })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await page.getByRole("menuitem", { name: "Print or save as PDF" }).click();
+  await expect(frame.locator(".docwalk-export-title")).toHaveText([title, title]);
+  expect(await page.evaluate(() => localStorage.getItem("docwalk.exportTitleFooter"))).toBe("true");
+  expect(page.url()).toBe(new URL(docLink(markdown), page.url()).href);
 });
 
 interface Bookmark {

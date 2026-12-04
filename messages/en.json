@@ -400,6 +400,7 @@
   "phone_countdown_paused": "Paused",
   "present_controls_hint": "Tap or move to show controls",
   "present_section_progress": "Section {n} of {total}",
+  "present_section_progress_short": "{n}/{total}",
   "presenter_countdown_left": "Time left",
   "presenter_countdown_over": "Over time",
   "presenter_countdown_pause": "Pause",
