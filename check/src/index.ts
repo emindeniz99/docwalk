@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, USAGE, type Options } from "./args.ts";
 import { CheckError, MAX_DOCUMENT_BYTES, startChecker, type Checker } from "./render.ts";
@@ -39,7 +40,7 @@ async function run(options: Options): Promise<number> {
       });
       let result;
       try {
-        result = await checker.check(markdown);
+        result = await checker.check(markdown, dirname(resolve(file)));
       } catch (error) {
         if (error instanceof CheckError) throw new CheckError(`${file}: ${error.message}`);
         throw error;

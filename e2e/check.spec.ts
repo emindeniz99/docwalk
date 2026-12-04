@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { docLink } from "./helpers";
@@ -320,6 +320,84 @@ test("a document that names another host makes no request to it", async () => {
   } finally {
     remote.close();
   }
+});
+
+/** An SVG image of `width` by `height` px: it has a natural size, like a PNG, and is one line of text. */
+const picture = (width: number, height: number) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#888"/></svg>`;
+
+test("an image next to the document loads, so a slide it makes too tall is reported", async () => {
+  // Why: a design doc keeps its screenshots and charts beside it, and an
+  // image is often what makes a slide too tall. Measured without it, the
+  // slide fits and the check passes a talk that overflows (decision 188).
+  // The 1600 px picture overflows only once it has loaded: its alt text
+  // alone fits.
+  const dir = test.info().outputPath();
+  mkdirSync(`${dir}/docs/img`, { recursive: true });
+  writeFileSync(`${dir}/docs/img/tall.svg`, picture(400, 1600));
+  writeFileSync(
+    `${dir}/docs/images.md`,
+    "# Images fixture\n\n## Tall picture\n\n![a tall chart](img/tall.svg)\n",
+  );
+  const run = await check(["--format", "json", "docs/images.md"], dir);
+
+  const report = JSON.parse(run.stdout) as {
+    files: {
+      findings: { severity: string; address: string; message: string }[];
+      imagesNotLoaded: number;
+      blockedRequests: string[];
+    }[];
+  };
+  const [file] = report.files;
+  expect(file?.findings.map(({ severity, address }) => ({ severity, address }))).toEqual([
+    { severity: "error", address: "tall-picture/1" },
+  ]);
+  expect(file?.findings[0]?.message).toMatch(/^Does not fit: \d+ px too tall/);
+  expect(file?.imagesNotLoaded).toBe(0);
+  // Rule 8: the image came from this machine, and nothing else was asked for.
+  expect(file?.blockedRequests).toEqual([]);
+  expect(run.stderr).toBe("");
+  expect(run.code).toBe(1);
+});
+
+test("an image outside the document's folder is not served, by `..`, an encoded slash or a symlink", async () => {
+  // Why: the document comes from a pull request anyone can open. Its folder
+  // is served so its own images load; a path that climbs out of it must not
+  // reach the rest of the checkout or the machine. The picture outside is
+  // tall, so serving it would have raised an overflow note.
+  const dir = test.info().outputPath();
+  mkdirSync(`${dir}/docs`, { recursive: true });
+  writeFileSync(`${dir}/outside.svg`, picture(400, 1600));
+  symlinkSync(`${dir}/outside.svg`, `${dir}/docs/link.svg`);
+  writeFileSync(
+    `${dir}/docs/escape.md`,
+    [
+      "# Escape fixture",
+      "",
+      "## Up",
+      "",
+      "![up](../outside.svg)",
+      "",
+      "## Encoded",
+      "",
+      "![encoded](..%2Foutside.svg)",
+      "",
+      "## Link",
+      "",
+      "![link](link.svg)",
+      "",
+    ].join("\n"),
+  );
+  const run = await check(["--format", "json", "docs/escape.md"], dir);
+
+  const report = JSON.parse(run.stdout) as {
+    files: { findings: unknown[]; imagesNotLoaded: number; blockedRequests: string[] }[];
+  };
+  expect(report.files[0]?.findings).toEqual([]);
+  // Each of the three is counted as an image whose height was not measured.
+  expect(report.files[0]?.imagesNotLoaded).toBe(3);
+  expect(report.files[0]?.blockedRequests).toEqual([]);
+  expect(run.code).toBe(0);
 });
 
 test("a document too long for a share link is still checked", async () => {
