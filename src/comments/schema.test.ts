@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   DAMAGED_FILE,
+  mergeKeepingLocal,
   mergeSets,
   NEWER_VERSION,
   NOT_A_COMMENTS_FILE,
@@ -446,5 +447,86 @@ describe("the sidecar format with tombstones, names and diagram signatures", () 
     for (const sig of ["<img>", "", "0".repeat(17), 5]) {
       expect(parseCommentsText(file([{ ...comment(), anchor: { ...node, sig } }])).ok).toBe(false);
     }
+  });
+});
+
+/** A link's or a file's merge into comments this browser has, with no deletions of its own. */
+const keep = (local: DocComment[], comments: DocComment[], deleted: Tombstone[] = []) =>
+  mergeKeepingLocal({ comments: local, deleted: [] }, { comments, deleted });
+
+describe("a link or a file changes no comment's text here without asking (decision 196)", () => {
+  // A link is written by anyone and names any ids it likes. Merged by "last edit
+  // wins" alone, it rewrote the text of a reviewer's comment without a word.
+  const mine = comment({ id: "a", text: "Mine", updated: 1_700_000_000_100 });
+
+  test("a newer copy with another text is held back whole, and the comment here stays", () => {
+    const theirs = comment({ id: "a", text: "Theirs", updated: 1_700_000_000_200, resolved: true });
+    const { merged, held, offered } = keep([mine], [theirs]);
+    expect(merged?.comments).toEqual([mine]);
+    expect(offered).toEqual([theirs]);
+    expect(held).toEqual([]);
+    // Nothing of the copy is stored: a save or a reload keeps the text here.
+    expect(merged?.dirty).toBe(false);
+    expect(merged?.changed).toBe(0);
+  });
+
+  test("a newer copy with the same text merges at once: a resolve is no new text", () => {
+    const theirs = comment({ ...mine, updated: 1_700_000_000_200, resolved: true });
+    const { merged, offered } = keep([mine], [theirs]);
+    expect(merged?.comments).toEqual([theirs]);
+    expect(offered).toEqual([]);
+  });
+
+  test("an older copy with another text is neither merged nor offered", () => {
+    const theirs = comment({ id: "a", text: "Theirs", updated: 1_700_000_000_050 });
+    const { merged, offered } = keep([mine], [theirs]);
+    expect(merged?.comments).toEqual([mine]);
+    expect(offered).toEqual([]);
+  });
+
+  test("a comment this browser does not have still merges at once, beside a held one", () => {
+    const theirs = comment({ id: "a", text: "Theirs", updated: 1_700_000_000_200 });
+    const fresh = comment({ id: "b", text: "New here" });
+    const { merged, offered } = keep([mine], [theirs, fresh]);
+    expect(merged?.comments).toEqual([mine, fresh]);
+    expect(merged?.changed).toBe(1);
+    expect(offered).toEqual([theirs]);
+  });
+
+  test("a tombstone older than the offered copy is dropped with it, so it cannot delete the comment", () => {
+    // Without the copy that beat it, the tombstone would be newer than the
+    // comment here and remove it: a deletion nobody was asked about.
+    const theirs = comment({ id: "a", text: "Theirs", updated: 1_700_000_000_300 });
+    const { merged, held, offered } = keep(
+      [mine],
+      [theirs],
+      [{ id: "a", deleted: 1_700_000_000_200 }],
+    );
+    expect(merged?.comments).toEqual([mine]);
+    expect(merged?.deleted).toEqual([]);
+    expect(held).toEqual([]);
+    expect(offered).toEqual([theirs]);
+  });
+
+  test("a deletion not older than the copy is the one held, and the copy's text does not slip in", () => {
+    // 119 held the tombstone and then merged the rest, so the copy it had
+    // beaten replaced the text of the comment the reader was asked to delete.
+    const theirs = comment({ id: "a", text: "Theirs", updated: 1_700_000_000_200 });
+    const gone = { id: "a", deleted: 1_700_000_000_200 };
+    const { merged, held, offered } = keep([mine], [theirs], [gone]);
+    expect(merged?.comments).toEqual([mine]);
+    expect(held).toEqual([gone]);
+    expect(offered).toEqual([]);
+  });
+
+  test("offers are bounded by the comments here: one per comment, at most the cap", () => {
+    const local = Array.from({ length: MAX_COMMENTS }, (_, i) =>
+      comment({ id: `c${i}`, text: `Mine ${i}` }),
+    );
+    const theirs = local.map((c) => ({ ...c, text: "x".repeat(8), updated: c.updated + 1 }));
+    const { merged, offered } = keep(local, theirs);
+    expect(merged?.comments).toEqual(local);
+    expect(offered).toHaveLength(MAX_COMMENTS);
+    expect(new Set(offered.map((c) => c.id)).size).toBe(MAX_COMMENTS);
   });
 });

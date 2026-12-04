@@ -75,6 +75,9 @@ function Harness({ sheet, notice }: { sheet: boolean; notice?: CommentNotice }) 
         list.map((c) => (c.id === id ? { ...c, resolved, updated: c.updated + 1 } : c)),
       ),
     importFile: async () => notice ?? { message: "", tone: "info" },
+    offers: [],
+    acceptOffers: () => {},
+    declineOffers: () => {},
   };
   return h(CommentsPanel, {
     isOpen: open,

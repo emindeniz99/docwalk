@@ -207,6 +207,204 @@ describe("deleting a comment", () => {
   });
 });
 
+describe("a newer text from a link or a file waits for the reader (decision 196)", () => {
+  // "Last edit wins" (65) let a link someone sent rewrite the text of any comment
+  // whose id it named. The copy is held as an offer until the reader answers.
+  const OFFERS_ONE =
+    "It has a newer text for 1 of your comments here; it stays as it is until you choose.";
+
+  /** A document with one comment of this browser's, and a newer copy of it with another text. */
+  const withMine = async () => {
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    act(() => void api.current!.add(heading, "Mine"));
+    const mine = api.current!.comments[0]!;
+    const theirs: DocComment = { ...mine, text: "Theirs", updated: mine.updated + 10 };
+    return { doc, api, mine, theirs };
+  };
+
+  test("a file with a changed text leaves the comment as it is, offers the text and stores nothing", async () => {
+    const { doc, api, mine, theirs } = await withMine();
+    const notice = await act(() => api.current!.importFile(sidecar([theirs, comment()])));
+    expect(notice.message).toBe(`Imported 1 comment. ${OFFERS_ONE}`);
+    expect(notice.action).toBeUndefined();
+    expect(api.current!.comments.find((c) => c.id === mine.id)).toEqual(mine);
+    expect(api.current!.offers).toEqual([theirs]);
+    // A reload (a new read of the store) finds the text of this browser.
+    await settle();
+    const stored = await (await openCommentStore()).read(keyOf(doc));
+    expect(stored.comments.find((c) => c.id === mine.id)).toEqual(mine);
+  });
+
+  test("accepting the offer applies the copy and stores it", async () => {
+    const { doc, api, mine } = await withMine();
+    const theirs: DocComment = {
+      ...mine,
+      text: "Theirs",
+      updated: mine.updated + 10,
+      edited: mine.updated + 10,
+      resolved: true,
+    };
+    await act(() => api.current!.importFile(sidecar([theirs])));
+    act(() => api.current!.acceptOffers([mine.id]));
+    // The whole copy: the text with its time and its resolved state, so both browsers hold the same comment.
+    expect(api.current!.comments).toEqual([theirs]);
+    expect(api.current!.offers).toEqual([]);
+    await settle();
+    expect((await (await openCommentStore()).read(keyOf(doc))).comments).toEqual([theirs]);
+  });
+
+  test("keeping the local text drops the offer and changes nothing", async () => {
+    const { doc, api, mine, theirs } = await withMine();
+    await act(() => api.current!.importFile(sidecar([theirs])));
+    act(() => api.current!.declineOffers([mine.id]));
+    expect(api.current!.offers).toEqual([]);
+    expect(api.current!.comments).toEqual([mine]);
+    // The next save must not carry the refused text along.
+    act(() => void api.current!.add(heading, "Another"));
+    await settle();
+    const stored = await (await openCommentStore()).read(keyOf(doc));
+    expect(stored.comments.find((c) => c.id === mine.id)).toEqual(mine);
+  });
+
+  test("a share link with a changed text asks too, and a reload does not bring the offer back", async () => {
+    const doc: LoadedDocument = {
+      markdown: "# T\n\n## Goals\n\nText.\n",
+      source: { kind: "url", url: `https://docs.example/${crypto.randomUUID()}.md`, trusted: true },
+    };
+    const key = `url:${(doc.source as { url: string }).url}`;
+    const store = await openCommentStore();
+    const mine = comment({ id: "mine-before-the-link", text: "Mine" });
+    await store.save(key, [mine]);
+    const theirs = { ...mine, text: "Theirs", updated: mine.updated + 10 };
+    history.replaceState(null, "", `#c=${await encodeComments([theirs])}`);
+
+    const api = mount(doc);
+    await ready(api);
+    await expect.poll(() => notices.length).toBe(1);
+    expect(notices[0]!.message).toBe(
+      `This link carries 1 comment; open Comments to read it. ${OFFERS_ONE}`,
+    );
+    // No action of its own: the shell adds "Show comments", where the offer is answered.
+    expect(notices[0]!.action).toBeUndefined();
+    expect(api.current!.comments).toEqual([mine]);
+    expect(api.current!.offers).toEqual([theirs]);
+    // The link's comments left the address at import, so a reload has nothing to offer again.
+    expect(location.hash).toBe("");
+
+    act(() => api.current!.declineOffers([mine.id]));
+    act(() => root?.unmount());
+    const again = mount(doc);
+    await ready(again);
+    await settle();
+    expect(again.current!.comments).toEqual([mine]);
+    expect(again.current!.offers).toEqual([]);
+    expect(notices).toHaveLength(1);
+  });
+
+  test("an unanswered offer does not survive a reload either: nothing of it was stored", async () => {
+    const { doc, api, mine, theirs } = await withMine();
+    await act(() => api.current!.importFile(sidecar([theirs])));
+    await settle();
+    act(() => root?.unmount());
+    const again = mount(doc);
+    await ready(again);
+    expect(again.current!.comments).toEqual([mine]);
+    expect(again.current!.offers).toEqual([]);
+  });
+
+  test("a hostile text is held as the text it is, within the file's own limits", async () => {
+    const { api, mine } = await withMine();
+    const markup = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
+    await act(() =>
+      api.current!.importFile(sidecar([{ ...mine, text: markup, updated: mine.updated + 10 }])),
+    );
+    expect(api.current!.offers.map((o) => o.text)).toEqual([markup]);
+    // A text longer than a comment may be refuses the whole file, offered or not.
+    const tooLong = { ...mine, text: "x".repeat(4001), updated: mine.updated + 20 };
+    const notice = await act(() => api.current!.importFile(sidecar([tooLong])));
+    expect(notice.tone).toBe("error");
+    expect(api.current!.offers.map((o) => o.text)).toEqual([markup]);
+  });
+
+  test("offers are one per comment: a later file replaces an offer, it does not add one", async () => {
+    // A link or a file opened again and again must not grow a list in this page.
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    for (const text of ["One", "Two", "Three"]) act(() => void api.current!.add(heading, text));
+    const local = api.current!.comments;
+    for (let round = 1; round <= 4; round++) {
+      const copies = local.map((c) => ({
+        ...c,
+        text: `${c.text}, round ${round}`,
+        updated: c.updated + round,
+      }));
+      await act(() => api.current!.importFile(sidecar(copies)));
+    }
+    expect(api.current!.offers).toHaveLength(3);
+    expect(api.current!.offers.map((o) => o.text).toSorted()).toEqual([
+      "One, round 4",
+      "Three, round 4",
+      "Two, round 4",
+    ]);
+    // An earlier copy opened after a later one does not take the offer back.
+    const stale = local.map((c) => ({ ...c, text: "Stale", updated: c.updated + 1 }));
+    await act(() => api.current!.importFile(sidecar(stale)));
+    expect(api.current!.offers.map((o) => o.text)).not.toContain("Stale");
+    expect(api.current!.comments).toEqual(local);
+  });
+
+  test("a change the reader makes after the offer arrived is the later one, and deleting drops the offer", async () => {
+    // Accepting merges the held copy as it would have merged on arrival now:
+    // a copy the comment here has overtaken would change nothing, so it is no offer.
+    // The comment here and the copy are both dated in the past, so a resolve now is later.
+    const api = mount(freshDoc());
+    await ready(api);
+    const mine = comment({ id: "mine", text: "Mine" });
+    await act(() => api.current!.importFile(sidecar([mine, comment({ id: "other" })])));
+    const theirs = { ...mine, text: "Theirs", updated: mine.updated + 10 };
+    await act(() => api.current!.importFile(sidecar([theirs])));
+    expect(api.current!.offers).toEqual([theirs]);
+    act(() => api.current!.setResolved(mine.id, true));
+    expect(api.current!.offers).toEqual([]);
+    expect(api.current!.comments.find((c) => c.id === mine.id)?.text).toBe("Mine");
+
+    // A copy dated ahead of the clock outlives the resolve, but not the comment.
+    const ahead = { ...mine, text: "Ahead", updated: Date.now() + 60_000, resolved: true };
+    await act(() => api.current!.importFile(sidecar([ahead])));
+    expect(api.current!.offers).toEqual([ahead]);
+    act(() => api.current!.remove(mine.id));
+    expect(api.current!.offers).toEqual([]);
+    act(() => api.current!.acceptOffers([mine.id]));
+    expect(api.current!.comments.map((c) => c.id)).toEqual(["other"]);
+  });
+
+  test("a file that both deletes and rewrites comments asks each question on its own", async () => {
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    act(() => void api.current!.add(heading, "Rewritten"));
+    act(() => void api.current!.add(heading, "Deleted"));
+    const [a, b] = api.current!.comments as [DocComment, DocComment];
+    const theirs = { ...a, text: "Theirs", updated: a.updated + 10 };
+    const file = new File(
+      [serializeComments([theirs], [{ id: b.id, deleted: b.updated + 10 }])],
+      "x.comments.json",
+    );
+    const notice = await act(() => api.current!.importFile(file));
+    expect(notice.message).toBe(
+      `It also deletes 1 of your comments here; it stays unless you delete it. ${OFFERS_ONE}`,
+    );
+    expect(notice.action?.label).toBe("Delete 1 comment");
+    act(() => void notice.action!.run());
+    // The deletion was agreed to; the text still waits.
+    expect(api.current!.comments).toEqual([a]);
+    expect(api.current!.offers).toEqual([theirs]);
+  });
+});
+
 describe("when a comment's text last changed (decisions 171 and 185)", () => {
   // A comment stores one `updated` for any change, and a reopen must move it
   // for merges to work, so "edited" needs a time of its own.
