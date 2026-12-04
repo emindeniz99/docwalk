@@ -26,7 +26,6 @@ import {
   anchorFrame,
   clamp,
   FIT_MARGIN,
-  fitAll,
   fitFrame,
   fitScale,
   framesNear,
@@ -731,17 +730,20 @@ function mountMap(
   };
 
   /**
+   * The whole map (`0`, decision 190): the column at the pane's width, the
+   * reading scale, from its first frame, so the reader scrolls down through it.
+   */
+  const wholeCamera = () =>
+    fitFrame({ x: 0, y: 0, width: placement.bounds.width }, placement.bounds, paneSize);
+
+  /**
    * The camera fitted to the pane as it is now (decision 154): the current
    * frame as at opening, or the whole map while that is what is shown.
    */
   const refit = () => {
     paneSize = { width: pane.clientWidth, height: pane.clientHeight };
     if (!camera || paneSize.width <= 0 || paneSize.height <= 0) return;
-    const next = whole
-      ? fitAll(placement.bounds, paneSize)
-      : currentFrame === null
-        ? null
-        : frameCamera(currentFrame);
+    const next = whole ? wholeCamera() : currentFrame === null ? null : frameCamera(currentFrame);
     fitted = true;
     setCamera(next ?? clamp(camera, placement.bounds, paneSize));
   };
@@ -1135,7 +1137,7 @@ function mountMap(
       } else {
         whole = true;
         waiting = false;
-        moveTo(() => fitAll(placement.bounds, paneSize), true);
+        moveTo(wholeCamera, true);
       }
       return;
     }

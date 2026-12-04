@@ -187,19 +187,6 @@ export function fitFrame(
   return clamp(camera, bounds, pane);
 }
 
-/** The whole map centred in the pane at `minScale`, clamped. */
-export function fitAll(bounds: Size, pane: Size): Camera {
-  const b = sizeOf(bounds);
-  const p = sizeOf(pane);
-  const scale = minScale(b, p);
-  const camera = {
-    x: (p.width - b.width * scale) / 2,
-    y: (p.height - b.height * scale) / 2,
-    scale,
-  };
-  return clamp(camera, b, p);
-}
-
 /** The map moved by (dx, dy) CSS pixels, clamped; a broken delta does not move it. */
 export function pan(camera: Camera, dx: number, dy: number, bounds: Size, pane: Size): Camera {
   const c = clamp(camera, bounds, pane);
