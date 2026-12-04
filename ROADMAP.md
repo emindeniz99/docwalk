@@ -909,6 +909,12 @@ smallest first; each needs a failing test before code:
     a newer copy with the same text still moves a comment's anchor, name and
     resolved state at once, and the same link or file opened again offers a
     refused text again.
+  - Done 2026-12-04 on `feat/refused-offers` (not merged; decision 200): a
+    text the reader refused stays refused in this browser. "Keep my text"
+    stores a hash of the offered text per comment in the document's IndexedDB
+    record, and a link or file that brings the same text again holds it back
+    without offering or counting it. A different text is offered as before.
+    Without IndexedDB the refusal lasts until the page closes.
   - Confirmed from the code, not fixed: a stage constructor that throws.
     `mountView` in `src/deck/focus.ts` makes the page inert and mounts the
     overlay before it calls `makeStage`, and nothing catches a throw there, so
