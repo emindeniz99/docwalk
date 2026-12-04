@@ -9,13 +9,15 @@ import "@fontsource-variable/jetbrains-mono";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
-import { type Camera, fitAll } from "./camera";
+import { type Camera, fitFrame } from "./camera";
+import { FRAME_WIDTH } from "./layout";
 import MapView, { type MapHandle } from "./MapView";
 import { roomFrame } from "../remote/types";
 import { ZOOM_STEP } from "./route";
 import {
   boundsOf,
   cameraOf,
+  COLUMN_PANE,
   currentIds,
   expectAt,
   fittedTo,
@@ -259,8 +261,30 @@ async function mountRoute(
   };
 }
 
-/** The whole map centred, as `0` shows it. */
-const wholeMap = (m: Mounted) => fitAll(boundsOf(m.layer), paneSize(m.pane));
+/** The column at the pane's width from its top, as `0` shows it (decision 190). */
+const wholeMap = (m: Mounted) =>
+  fitFrame({ x: 0, y: 0, width: FRAME_WIDTH }, boundsOf(m.layer), paneSize(m.pane));
+
+/**
+ * The map zoomed out as far as it goes, by hand: forty Ctrl + wheel steps at
+ * the pane's centre in one task, so the layer is written once, at the end.
+ */
+async function zoomOutFully(m: Mounted) {
+  const p = m.pane.getBoundingClientRect();
+  for (let i = 0; i < 40; i++) {
+    m.pane.dispatchEvent(
+      new WheelEvent("wheel", {
+        deltaY: 100,
+        ctrlKey: true,
+        clientX: p.left + p.width / 2,
+        clientY: p.top + p.height / 2,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }
+  await frames(2);
+}
 
 describe("the opening frame (decision 145, Address)", () => {
   beforeEach(reduceMotion);
@@ -446,19 +470,23 @@ describe("the keys from a frame (decision 145, Keys)", () => {
 describe("the whole map (decision 145, Keys)", () => {
   beforeEach(reduceMotion);
 
-  test("0 shows the whole map, centred; 0 again returns to the current frame", async () => {
+  test("0 shows the column at the pane's width from its first frame; 0 again returns to the current frame", async () => {
+    // Decision 190: fitted to the pane's height, the column of a long document was a strip
+    // too thin to read. At the pane's width the reader scrolls down through the document.
     const m = await mountRoute(ROUTE, { current: "beta" });
     m.pane.focus();
     expect(await press("0")).toBe(true);
     expectAt(m, wholeMap(m));
+    // The scale a frame is read at, so the text is as readable as on the current frame.
+    expect(cameraOf(m.layer).scale).toBeCloseTo(fittedTo(m, "beta").scale, 5);
     const p = m.pane.getBoundingClientRect();
-    for (const id of ROUTE_IDS) {
-      const b = frameEl(m.container, id).getBoundingClientRect();
-      expect(
-        b.left >= p.left && b.right <= p.right && b.top >= p.top && b.bottom <= p.bottom,
-        `${id}`,
-      ).toBe(true);
-    }
+    const first = frameEl(m.container, "alpha").getBoundingClientRect();
+    expect(first.left).toBeGreaterThanOrEqual(p.left);
+    expect(first.right).toBeLessThanOrEqual(p.right);
+    expect(Math.abs(first.width - (p.width - 2 * 24))).toBeLessThan(1);
+    expect(Math.abs(first.top - (p.top + 24))).toBeLessThan(1);
+    // The rest lies below, reached by scrolling down.
+    expect(frameEl(m.container, "beta").getBoundingClientRect().top).toBeGreaterThan(p.bottom);
     // The current frame stays current, and marked, while the map is whole.
     expect(currentIds(m.container)).toEqual(["beta"]);
     expect(await press("0")).toBe(true);
@@ -502,10 +530,10 @@ describe("the whole map (decision 145, Keys)", () => {
     expect(m.layer.style.transform).toBe(zoomed);
   });
 
-  // At the whole map of a long document every frame is a few dozen pixels wide, so a diagram
-  // there is a smudge; asking Mermaid for all of them at once is the cost of that smudge.
+  // Zoomed all the way out, every frame of a long document is a few dozen pixels wide, so a
+  // diagram there is a smudge; asking Mermaid for all of them at once is the cost of that smudge.
   test(
-    "a diagram too small on screen to read is not asked for at the whole map, and is when zoomed in on",
+    "a diagram too small on screen to read is not asked for zoomed far out, and is when zoomed in on",
     { timeout: 90_000 },
     async () => {
       const count = 24;
@@ -531,16 +559,15 @@ describe("the whole map (decision 145, Keys)", () => {
       await frames(10);
       m.pane.focus();
       asked.calls.length = 0;
-      await press("0");
-      expectAt(m, wholeMap(m));
+      await zoomOutFully(m);
       await frames(10);
       const small = frameEl(m.container, "section-1").getBoundingClientRect().width;
-      expect(small, "a frame on the whole map is too small to read").toBeLessThan(100);
-      expect([...new Set(asked.calls.flat())], "frames asked for at the whole map").toEqual([]);
-      // Zooming in on a frame far from the opening view draws its diagram.
+      expect(small, "a frame zoomed far out is too small to read").toBeLessThan(100);
+      expect([...new Set(asked.calls.flat())], "frames asked for zoomed far out").toEqual([]);
+      // Going to a frame far from the opening view draws its diagram.
       const target = frameEl(m.container, "section-12");
       expect(target.querySelector(".docwalk-diagram")).toBeNull();
-      await userEvent.click(target);
+      await userEvent.click(target.querySelector("h2")!);
       await expect
         .poll(() => target.querySelector(".docwalk-diagram svg"), { timeout: 20_000 })
         .not.toBeNull();
@@ -629,9 +656,9 @@ describe("the current frame's marks (decision 145, Current frame)", () => {
     expect(frameEl(m.container, "alpha").hasAttribute("aria-current")).toBe(false);
   });
 
-  test("the current frame has a ring of the same screen width at reading zoom and on the whole map", async () => {
+  test("the current frame has a ring of the same screen width at reading zoom and zoomed far out", async () => {
     // The layer is scaled; a ring of a fixed map width would vanish when the
-    // map is whole. Compared ring to ring, never with a pixel count.
+    // map is zoomed out. Compared ring to ring, never with a pixel count.
     const m = await mountRoute(ROUTE);
     const el = frameEl(m.container, "alpha");
     const ringOf = () => {
@@ -644,8 +671,7 @@ describe("the current frame's marks (decision 145, Current frame)", () => {
     const reading = ringOf();
     expect(reading.style).not.toBe("none");
     expect(reading.onScreen).toBeGreaterThanOrEqual(1);
-    m.pane.focus();
-    await press("0");
+    await zoomOutFully(m);
     const whole = ringOf();
     expect(cameraOf(m.layer).scale).toBeLessThan(0.5);
     // Within a pixel: the engine may snap an outline's width to whole pixels.
@@ -999,7 +1025,7 @@ describe("the pointer (decision 145, Pointer)", () => {
   });
 
   test("on the whole map a click anywhere in a frame goes there, and opens or follows nothing", async () => {
-    const m = await mountRoute(ROUTE);
+    const m = await mountRoute(ROUTE, { size: COLUMN_PANE });
     m.pane.focus();
     await press("0");
     // A link in Alpha, which would go to Gamma detail at reading zoom.
@@ -1020,7 +1046,10 @@ describe("the pointer (decision 145, Pointer)", () => {
   });
 
   test("on the whole map a click on a code block goes to its frame and opens no focus view", async () => {
-    const m = await mountRoute(`${ROUTE}\n## Code\n\n\`\`\`ts\nconst answer = 42;\n\`\`\`\n`);
+    // The code's frame first, so the whole map (decision 190) shows it.
+    const m = await mountRoute(`## Code\n\n\`\`\`ts\nconst answer = 42;\n\`\`\`\n\n${ROUTE}`, {
+      current: "beta",
+    });
     const pre = frameEl(m.container, "code").querySelector<HTMLElement>("pre")!;
     await expect.poll(() => pre.dataset["docwalkFocus"], { timeout: 20_000 }).toBe("code");
     m.pane.focus();
@@ -1033,7 +1062,7 @@ describe("the pointer (decision 145, Pointer)", () => {
   });
 
   test("a drag on the whole map pans, chooses no frame and ends the whole map", async () => {
-    const m = await mountRoute(ROUTE);
+    const m = await mountRoute(ROUTE, { size: COLUMN_PANE });
     m.pane.focus();
     await press("0");
     const beta = frameEl(m.container, "beta");
@@ -1051,7 +1080,7 @@ describe("the pointer (decision 145, Pointer)", () => {
 
   test("a selection left from before does not stop a click on the whole map from choosing its frame", async () => {
     // Row 148: only a selection that changed during the press is a drag.
-    const m = await mountRoute(ROUTE);
+    const m = await mountRoute(ROUTE, { size: COLUMN_PANE });
     m.pane.focus();
     getSelection()!.selectAllChildren(frameEl(m.container, "beta").querySelector("p")!);
     await press("0");

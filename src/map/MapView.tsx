@@ -26,7 +26,6 @@ import {
   anchorFrame,
   clamp,
   FIT_MARGIN,
-  fitAll,
   fitFrame,
   fitScale,
   framesNear,
@@ -731,17 +730,20 @@ function mountMap(
   };
 
   /**
+   * The whole map (`0`, decision 190): the column at the pane's width, the
+   * reading scale, from its first frame, so the reader scrolls down through it.
+   */
+  const wholeCamera = () =>
+    fitFrame({ x: 0, y: 0, width: placement.bounds.width }, placement.bounds, paneSize);
+
+  /**
    * The camera fitted to the pane as it is now (decision 154): the current
    * frame as at opening, or the whole map while that is what is shown.
    */
   const refit = () => {
     paneSize = { width: pane.clientWidth, height: pane.clientHeight };
     if (!camera || paneSize.width <= 0 || paneSize.height <= 0) return;
-    const next = whole
-      ? fitAll(placement.bounds, paneSize)
-      : currentFrame === null
-        ? null
-        : frameCamera(currentFrame);
+    const next = whole ? wholeCamera() : currentFrame === null ? null : frameCamera(currentFrame);
     fitted = true;
     setCamera(next ?? clamp(camera, placement.bounds, paneSize));
   };
@@ -1135,7 +1137,7 @@ function mountMap(
       } else {
         whole = true;
         waiting = false;
-        moveTo(() => fitAll(placement.bounds, paneSize), true);
+        moveTo(wholeCamera, true);
       }
       return;
     }
@@ -1392,9 +1394,10 @@ const NO_LEVELS: readonly number[] = [];
 
 /**
  * "Present the map", and Exit while it is presented (decision 154): a 44 px
- * target at the end of the bar above the pane (decision 178). Exit names its
- * key in a tooltip, as on the slides (decision 133), for a keyboard; a tablet
- * with no keyboard has the button.
+ * target at the end of the bar above the pane (decision 178). On a phone
+ * "Present the map" shows its icon alone and its words stay its name
+ * (decision 191, map.css). Exit names its key in a tooltip, as on the slides
+ * (decision 133), for a keyboard; a tablet with no keyboard has the button.
  */
 function PresentMapButton({
   on,
@@ -1429,7 +1432,7 @@ function PresentMapButton({
     return (
       <Button className="docwalk-button docwalk-map-present" data-variant="primary" onPress={start}>
         <Presentation size={16} aria-hidden="true" />
-        {m.app_present_map()}
+        <span className="docwalk-button-label">{m.app_present_map()}</span>
       </Button>
     );
   return (

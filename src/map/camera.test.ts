@@ -7,7 +7,6 @@ import {
   clamp,
   COORD_LIMIT,
   FIT_MARGIN,
-  fitAll,
   fitFrame,
   fitScale,
   framesNear,
@@ -193,31 +192,6 @@ describe("fitFrame: the opening camera", () => {
   test("the result obeys the camera's limits", () => {
     const c = fitFrame(frame, { width: FRAME_WIDTH, height: 720 }, { width: 1300, height: 800 });
     expect(clamp(c, { width: FRAME_WIDTH, height: 720 }, { width: 1300, height: 800 })).toEqual(c);
-  });
-});
-
-describe("fitAll", () => {
-  test("the whole map is centred at the minimum scale", () => {
-    const s = minScale(BIG, PANE);
-    expect(fitAll(BIG, PANE)).toEqual(
-      near({
-        x: (PANE.width - BIG.width * s) / 2,
-        y: (PANE.height - BIG.height * s) / 2,
-        scale: s,
-      }),
-    );
-  });
-
-  test("a small map is centred at scale 1, not blown up", () => {
-    expect(fitAll({ width: 400, height: 200 }, PANE)).toEqual(near({ x: 300, y: 300, scale: 1 }));
-  });
-
-  test("an empty map or a pane not laid out gives a finite camera", () => {
-    expect(isFiniteCamera(fitAll({ width: 0, height: 0 }, PANE))).toBe(true);
-    expect(isFiniteCamera(fitAll(BIG, { width: 0, height: 0 }))).toBe(true);
-    expect(
-      isFiniteCamera(fitAll({ width: Number.NaN, height: 1 }, { width: Infinity, height: -5 })),
-    ).toBe(true);
   });
 });
 
@@ -632,7 +606,7 @@ describe("properties", () => {
   fcTest.prop([size(1e7), paneSize])(
     "the opening and the overview cameras obey the limits",
     (b, p) => {
-      holdsLimits(fitAll(b, p), b, p);
+      holdsLimits(fitFrame({ x: 0, y: 0, width: b.width }, b, p), b, p);
       holdsLimits(fitFrame({ x: 0, y: 0, width: FRAME_WIDTH }, b, p), b, p);
     },
   );
@@ -643,7 +617,10 @@ describe("properties", () => {
       { width: 1000, height: 0 },
       { width: 0, height: 800 },
     ]) {
-      for (const c of [fitAll(b, p), fitFrame({ x: 0, y: 0, width: FRAME_WIDTH }, b, p)]) {
+      for (const c of [
+        fitFrame({ x: 0, y: 0, width: b.width }, b, p),
+        fitFrame({ x: 0, y: 0, width: FRAME_WIDTH }, b, p),
+      ]) {
         expect(isFiniteCamera(c)).toBe(true);
         holdsLimits(c, b, p);
       }
@@ -658,7 +635,10 @@ describe("properties", () => {
       { width: FRAME_WIDTH, height: 720 },
     ]) {
       const p = { width: 1e300, height: 0 };
-      for (const c of [fitAll(b, p), fitFrame({ x: 0, y: 0, width: FRAME_WIDTH }, b, p)]) {
+      for (const c of [
+        fitFrame({ x: 0, y: 0, width: b.width }, b, p),
+        fitFrame({ x: 0, y: 0, width: FRAME_WIDTH }, b, p),
+      ]) {
         expect(isFiniteCamera(c)).toBe(true);
         expect(c.scale).toBeGreaterThanOrEqual(minScale(b, p));
         expect(c.scale).toBeLessThanOrEqual(MAX_SCALE);

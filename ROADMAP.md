@@ -762,6 +762,24 @@ fork, merged with a merge commit.
      The map's step tests now join through `answeredPhone`, as 175's
      countdown tests do. On a 390 px phone the bar leaves the section's title
      about 60 px, so most titles are cut short.
+10. Done 2026-12-04 on `feat/map-fit-width` (decisions 190 and 191): the map
+    part of the owner's answers in 188.
+    - `0` shows the column at the pane's width, the reading scale, from its
+      first frame, in place of the strip about 16 px wide that fitted the
+      sample's 40 frames to the pane's height (190). `0` again or Enter
+      returns to the current frame; a pan or zoom still ends the whole map,
+      and zooming out by hand still reaches the whole column. `fitAll` went.
+    - A frame whose map section is its heading alone (a `##` over `###`
+      parts, an empty heading above the column level) is as tall as its
+      content; the others keep the 720-unit minimum (191). The sample has
+      five: Goals and non-goals, Failure handling, Appendix, and two in the
+      appendix. A section whose body is only a comment keeps the minimum.
+    - At 640 px or less "Present the map" is a 44 px icon named by its
+      words, so the bar leaves the section's title more room; Exit keeps its
+      word (191).
+    - Left: where `0` puts the column is this branch's reading of 188 (the
+      document's start, not the current frame's place); the owner may want
+      the other. Not verified: a real phone or tablet.
 
 **Outside the map (lead).** Found by the security review, older than the map:
 a follower's replay guard counts per sender id, and every presenter

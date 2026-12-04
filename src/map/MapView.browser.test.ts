@@ -308,6 +308,50 @@ describe("frames stand where placeFrames puts them (decision 142, Frames)", () =
   });
 });
 
+/** A length from an element's computed style, in CSS px. */
+const px = (el: Element, prop: "paddingBottom" | "marginBottom") =>
+  Number.parseFloat(getComputedStyle(el)[prop]);
+
+describe("a frame that holds only its heading (decision 191)", () => {
+  test("is as tall as its heading and padding on screen and in its placement; a short frame keeps the minimum", async () => {
+    // "Goals and non-goals" in the sample: a ## whose text all sits in ### parts was drawn as
+    // a heading over a slide's height of nothing, and the reader scrolled past the gap.
+    const doc = [
+      "## Alpha",
+      "",
+      "### Alpha one",
+      "",
+      para("One", 2),
+      "",
+      "## Beta",
+      "",
+      "Short.",
+    ].join("\n");
+    const { container } = await mountMap(doc);
+    const alpha = frameEl(container, "alpha");
+    const body = alpha.querySelector<HTMLElement>(".docwalk-slide-body")!;
+    const heading = alpha.querySelector("h2")!;
+    // What may sit below the heading: its margin and the body's and the frame's padding.
+    const below =
+      px(heading, "marginBottom") + px(body, "paddingBottom") + px(alpha, "paddingBottom");
+    const box = alpha.getBoundingClientRect();
+    const s = scaleOf(box);
+    expect(
+      box.bottom - heading.getBoundingClientRect().bottom,
+      "no room below the heading but its margin and the paddings",
+    ).toBeLessThanOrEqual(below * s + 1);
+    const beta = frameEl(container, "beta");
+    expect(alpha.offsetHeight * 2, "far shorter than a slide-sized frame").toBeLessThan(
+      beta.offsetHeight,
+    );
+    // Placed by that height: its part sits one frame gap below it, not below a slide's height.
+    const one = frameEl(container, "alpha-one");
+    expect(
+      off(Number.parseFloat(one.style.top), alpha.offsetTop + alpha.offsetHeight + FRAME_GAP),
+    ).toBeLessThanOrEqual(1);
+  });
+});
+
 describe("the opening view (decision 142, Camera)", () => {
   test("the first frame spans the pane's width inside the margin, its top at the pane's top margin", async () => {
     const { container, pane } = await mountMap(DOC);

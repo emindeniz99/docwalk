@@ -208,7 +208,8 @@ export function tween(from: Camera, to: Camera, t: number, pane: Size): Camera {
 /**
  * One press of Plus (`"in"`) or minus (`"out"`): the scale multiplied or
  * divided by `ZOOM_STEP` around the pane's centre, through `zoomAt`, so the
- * camera's limits hold. The whole map (`0`) is camera.ts's `fitAll`.
+ * camera's limits hold. The whole map (`0`) is the column fitted to the pane's
+ * width (decision 190), camera.ts's `fitFrame` of the map's box.
  */
 export function zoomStep(
   camera: Camera,

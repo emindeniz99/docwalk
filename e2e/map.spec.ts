@@ -567,23 +567,31 @@ test.describe("the route through the sample", () => {
       await expect(mapRegion(page).getByRole("status")).toHaveText("Glossary, 6 of 40");
     });
 
-    test("0 shows the whole map, first frame to last, and Enter returns to the current frame", async ({
+    test("0 shows the column at the pane's width from the first frame, and Enter returns to the current frame", async ({
       page,
     }) => {
-      await openAt(page, "/?view=map#summary/1", "summary");
+      // Decision 190: fitted to the pane's height, the sample's 40 frames made a strip about
+      // 16 px wide. At the pane's width the frames are as wide as the one being read, and the
+      // reader scrolls down through the document from its start.
+      await openAt(page, "/?view=map#api/1", "api");
+      const reading = await boxOf(current(page));
       await mapRegion(page).focus();
       await page.keyboard.press("0");
-      const last = mapRegion(page).locator('[data-map-frame="changelog"]');
-      await expect.poll(() => inPane(page, last)).toBe(true);
-      // Decision 174: the whole map is the one column fitted to the pane, top frame to last.
-      expect(await inPane(page, frames(page).first())).toBe(true);
-      const whole = await boxOf(current(page));
+      const first = frames(page).first();
+      await expect.poll(() => inPane(page, first)).toBe(true);
+      const pane = await boxOf(mapRegion(page));
+      const top = await boxOf(first);
+      expect(
+        Math.abs(top.width - reading.width),
+        "the width the API frame was read at",
+      ).toBeLessThan(1);
+      expect(Math.abs(top.width - (pane.width - 48))).toBeLessThan(1);
+      expect(Math.abs(top.y - (pane.y + 24))).toBeLessThan(1);
+      expect(await inPane(page, current(page)), "the API frame lies further down").toBe(false);
+      await expect(current(page)).toHaveAttribute("data-map-frame", "api");
       await page.keyboard.press("Enter");
-      await expect
-        .poll(async () => (await boxOf(current(page))).width)
-        .toBeGreaterThan(whole.width * 3);
       await expect.poll(() => inPane(page, current(page))).toBe(true);
-      await expect(current(page)).toHaveAttribute("data-map-frame", "summary");
+      await expect(current(page)).toHaveAttribute("data-map-frame", "api");
     });
 
     test("the API frame stays where the map put it while the diagrams above it draw (decision 155)", async ({
@@ -1131,6 +1139,17 @@ for (const viewport of [{ width: 1280, height: 800 }, PHONE]) {
       const box = await boxOf(button);
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      // On a phone it is an icon named by its words, so the bar it shares with the outline's
+      // button keeps room for the section's title; wider screens show the words (decision 191).
+      const label = button.getByText("Present the map");
+      if (viewport.width <= 640) {
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.width, "an icon, not the words").toBeLessThan(48);
+        expect((await boxOf(label)).width, "the words are out of sight").toBeLessThanOrEqual(1);
+      } else {
+        expect((await boxOf(label)).width, "the words show").toBeGreaterThan(60);
+      }
+      await expect(button).toHaveAccessibleName("Present the map");
       // One bar above the map: on a phone the outline's button shares it.
       await expect(page.locator(".docwalk-document-bar")).toHaveCount(1);
       if (viewport.width <= 640) {

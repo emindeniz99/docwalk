@@ -12,7 +12,7 @@ import {
   MIN_FRAME_HEIGHT,
   placeFrames,
 } from "./layout";
-import { fitAll } from "./camera";
+import { FIT_MARGIN, fitFrame } from "./camera";
 
 const fixture = readFileSync(new URL("../../fixtures/ledger-redesign.md", import.meta.url), "utf8");
 
@@ -148,9 +148,9 @@ describe("mapColumns: columns from the map plan (decisions 139 and 140)", () => 
     expect(p.levels).toEqual([2, 3]);
     expect(columnIds(p)).toEqual([["ledger"], ["one"], ["two", "two-a", "two-b"], ["three"]]);
     expect(mapColumns(p)[2]).toEqual([
-      { id: "two", title: "Two", depth: 2 },
-      { id: "two-a", title: "Two A", depth: 3 },
-      { id: "two-b", title: "Two B", depth: 3 },
+      { id: "two", title: "Two", depth: 2, headingOnly: false },
+      { id: "two-a", title: "Two A", depth: 3, headingOnly: false },
+      { id: "two-b", title: "Two B", depth: 3, headingOnly: false },
     ]);
   });
 
@@ -177,7 +177,12 @@ describe("mapColumns: columns from the map plan (decisions 139 and 140)", () => 
       ["b"],
     ]);
     // A part has no heading of its own and carries the title of what it continues.
-    expect(columns[1]?.[1]).toEqual({ id: "a-part-2", title: "A", depth: null });
+    expect(columns[1]?.[1]).toEqual({
+      id: "a-part-2",
+      title: "A",
+      depth: null,
+      headingOnly: false,
+    });
   });
 
   test("a part after a ### frame stacks in the same column, after that frame", () => {
@@ -249,6 +254,39 @@ describe("mapColumns: columns from the map plan (decisions 139 and 140)", () => 
   });
 });
 
+describe("mapColumns marks the frames that hold only their heading (decision 191)", () => {
+  test("a ## whose text all sits in ### parts, and an empty heading above L; nothing else", () => {
+    const columns = mapColumns(
+      plan("## A\n\n### A1\n\nText.\n\n# Part\n\n## B\n\nText.\n\n## C\n\n<!-- notes -->\n"),
+    );
+    const marked = columns.flat().map((f) => [f.id, f.headingOnly]);
+    // C's comment is a body node, so C keeps the minimum though it shows nothing more.
+    expect(marked).toEqual([
+      ["a", true],
+      ["a1", false],
+      ["part", true],
+      ["b", false],
+      ["c", false],
+    ]);
+  });
+
+  test("the acceptance fixture: the three ## over ### parts, and two in the appendix", () => {
+    // Appendix B's heading is followed straight away by a paragraph that a `---` under it makes
+    // a setext `##`, and that heading by `### C`: neither has text of its own.
+    const ids = mapColumns(plan(fixture))
+      .flat()
+      .filter((f) => f.headingOnly)
+      .map((f) => f.id);
+    expect(ids).toEqual([
+      "goals-and-non-goals",
+      "failure-handling",
+      "appendix",
+      "b-a-paragraph-followed-by-a-rule",
+      "the-next-line-is-three-hyphens-directly-under-this-paragraph-with-no-blank-line-between-commonmark-reads-that-as-a-level-2-setext-heading-not-as-a-slide-break-so-this-whole-paragraph-becomes-a-heading",
+    ]);
+  });
+});
+
 describe("placeFrames: rectangles from measured heights (decisions 139 and 174)", () => {
   test("frames are one slide wide, so text on the map has its slide size", () => {
     // Compared with the literal: src/deck/pages.ts imports DOM measuring code,
@@ -300,6 +338,40 @@ describe("placeFrames: rectangles from measured heights (decisions 139 and 174)"
     expect(frames.map((f) => f.height)).toEqual(ids.map(() => MIN_FRAME_HEIGHT));
   });
 
+  test("a frame that holds only its heading is as tall as it measures; the others keep the minimum (decision 191)", () => {
+    // A `##` whose text all sits in `###` parts was a heading over 600 units of nothing.
+    const columns = [
+      [
+        { id: "a", headingOnly: true },
+        { id: "a-one", headingOnly: false },
+      ],
+      [{ id: "b" }],
+    ];
+    const { frames } = placeFrames(
+      columns,
+      new Map([
+        ["a", 180.4],
+        ["a-one", 10],
+        ["b", 10],
+      ]),
+    );
+    expect(frames.map((f) => f.height)).toEqual([181, MIN_FRAME_HEIGHT, MIN_FRAME_HEIGHT]);
+    expect(frames[1]!.y, "its part right under it").toBe(181 + FRAME_GAP);
+  });
+
+  test("a heading-only frame not measured yet, or measured broken, still gets the minimum", () => {
+    const ids = ["missing", "nan", "negative", "infinite"];
+    const { frames } = placeFrames(
+      [ids.map((id) => ({ id, headingOnly: true }))],
+      new Map([
+        ["nan", Number.NaN],
+        ["negative", -50],
+        ["infinite", Number.POSITIVE_INFINITY],
+      ]),
+    );
+    expect(frames.map((f) => f.height)).toEqual(ids.map(() => MIN_FRAME_HEIGHT));
+  });
+
   test("a fractional height is rounded up, so no content is cut and edges stay whole", () => {
     // Rule 3: rounding down could clip up to a unit of the frame's last line.
     const { frames } = placeFrames(
@@ -325,24 +397,24 @@ describe("placeFrames: rectangles from measured heights (decisions 139 and 174)"
   });
 });
 
-describe("the whole map is the one column fitted to the pane (decision 174)", () => {
-  test("every frame of the fixture is on screen, centred on one vertical line", () => {
-    // The `0` key: one column of 40 frames, a tall narrow map, so the pane's
-    // height sets the scale and the column sits in the middle of its width.
+describe("the whole map is the column at the pane's width, from its top (decisions 174 and 190)", () => {
+  test("every frame of the fixture spans the pane's width inside the margin, on one vertical line, the first at the top", () => {
+    // The `0` key: one column of 40 frames, a tall narrow map. Fitted to the pane's height it
+    // was a strip nobody could read (decision 190), so the width sets the scale and the
+    // reader scrolls down from the first frame.
     const { frames, bounds } = placeFrames(mapColumns(plan(fixture)), new Map());
     expect(bounds.width).toBe(FRAME_WIDTH);
     const pane = { width: 1200, height: 800 };
-    const { x, y, scale } = fitAll(bounds, pane);
+    const { x, y, scale } = fitFrame({ x: 0, y: 0, width: bounds.width }, bounds, pane);
     expect(frames).toHaveLength(40);
     for (const f of frames) {
       const left = x + f.x * scale;
-      const top = y + f.y * scale;
-      expect(left + (f.width * scale) / 2).toBeCloseTo(pane.width / 2, 6);
-      expect(left).toBeGreaterThanOrEqual(0);
-      expect(left + f.width * scale).toBeLessThanOrEqual(pane.width);
-      expect(top).toBeGreaterThanOrEqual(0);
-      expect(top + f.height * scale).toBeLessThanOrEqual(pane.height);
+      expect(left).toBeCloseTo(FIT_MARGIN, 6);
+      expect(left + f.width * scale).toBeCloseTo(pane.width - FIT_MARGIN, 6);
     }
+    expect(y + frames[0]!.y * scale).toBeCloseTo(FIT_MARGIN, 6);
+    const last = frames.at(-1)!;
+    expect(y + last.y * scale, "the last frame lies further down").toBeGreaterThan(pane.height);
   });
 });
 

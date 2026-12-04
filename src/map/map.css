@@ -37,12 +37,17 @@
 /*
  * A frame grows with its content (decision 136): its height stays auto so
  * frames.ts measures it, never below the slide-sized minimum `placeFrames`
- * gives it, so its box on screen is its rectangle.
+ * gives it, so its box on screen is its rectangle. A frame that holds only
+ * its heading has no minimum (decision 191).
  */
 .docwalk-map-layer > .docwalk-map-frame {
   position: absolute;
   height: auto;
   min-height: var(--map-min-frame-height);
+}
+
+.docwalk-map-layer > .docwalk-map-frame[data-heading-only] {
+  min-height: 0;
 }
 
 /*
@@ -142,4 +147,27 @@
 .docwalk-map-present {
   min-height: var(--dw-space-target);
   margin-inline-start: auto;
+}
+
+/*
+ * On a phone, where the bar also holds the outline's button and the section's
+ * title, "Present the map" is its icon in a 44 px square; the words stay its
+ * accessible name (decision 191), as the header's buttons do (styles.css).
+ * Exit has no such label and keeps its word.
+ */
+@media (max-width: 640px) {
+  .docwalk-map-bar .docwalk-map-present:has(.docwalk-button-label) {
+    justify-content: center;
+    width: var(--dw-space-target);
+    padding: 0;
+  }
+
+  .docwalk-map-bar .docwalk-button-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }

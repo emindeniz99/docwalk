@@ -2,7 +2,7 @@ import { fc, test as fcTest } from "@fast-check/vitest";
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
-import { type Camera, fitAll, MAX_SCALE, type Size } from "./camera";
+import { type Camera, clamp, MAX_SCALE, type Size } from "./camera";
 import { mapColumns, mapPlan } from "./layout";
 import {
   ease,
@@ -407,7 +407,7 @@ describe("zoomStep: Plus and minus (decision 145, Keys)", () => {
   });
 
   test("in and out change the scale by the step around the pane's centre", () => {
-    const start = fitAll(BIG, PANE);
+    const start = clamp({ x: 0, y: 0, scale: 0 }, BIG, PANE);
     const zoomedIn = zoomStep(start, "in", BIG, PANE);
     expect(zoomedIn.scale).toBeCloseTo(start.scale * ZOOM_STEP, 12);
     const a = centrePoint(start, PANE);
@@ -419,9 +419,9 @@ describe("zoomStep: Plus and minus (decision 145, Keys)", () => {
   });
 
   test("the scale stops at the camera's limits", () => {
-    // Out from the whole map stays at the whole map; in at 2 stays at 2.
-    const whole = fitAll(BIG, PANE);
-    expect(zoomStep(whole, "out", BIG, PANE)).toEqual(whole);
+    // Out from the smallest scale stays there; in at 2 stays at 2.
+    const farOut = clamp({ x: 0, y: 0, scale: 0 }, BIG, PANE);
+    expect(zoomStep(farOut, "out", BIG, PANE)).toEqual(farOut);
     const top = { x: 0, y: 0, scale: MAX_SCALE };
     expect(zoomStep(top, "in", BIG, PANE).scale).toBe(MAX_SCALE);
   });
@@ -430,9 +430,11 @@ describe("zoomStep: Plus and minus (decision 145, Keys)", () => {
     for (const bad of BAD) {
       expect(isFiniteCamera(zoomStep({ x: bad, y: bad, scale: bad }, "in", BIG, PANE))).toBe(true);
     }
-    expect(isFiniteCamera(zoomStep(fitAll(BIG, PANE), "in", BIG, { width: 0, height: 0 }))).toBe(
-      true,
-    );
+    expect(
+      isFiniteCamera(
+        zoomStep(clamp({ x: 0, y: 0, scale: 0 }, BIG, PANE), "in", BIG, { width: 0, height: 0 }),
+      ),
+    ).toBe(true);
   });
 });
 
