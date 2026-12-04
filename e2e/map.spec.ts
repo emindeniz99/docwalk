@@ -1139,6 +1139,17 @@ for (const viewport of [{ width: 1280, height: 800 }, PHONE]) {
       const box = await boxOf(button);
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      // On a phone it is an icon named by its words, so the bar it shares with the outline's
+      // button keeps room for the section's title; wider screens show the words (decision 191).
+      const label = button.getByText("Present the map");
+      if (viewport.width <= 640) {
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.width, "an icon, not the words").toBeLessThan(48);
+        expect((await boxOf(label)).width, "the words are out of sight").toBeLessThanOrEqual(1);
+      } else {
+        expect((await boxOf(label)).width, "the words show").toBeGreaterThan(60);
+      }
+      await expect(button).toHaveAccessibleName("Present the map");
       // One bar above the map: on a phone the outline's button shares it.
       await expect(page.locator(".docwalk-document-bar")).toHaveCount(1);
       if (viewport.width <= 640) {
