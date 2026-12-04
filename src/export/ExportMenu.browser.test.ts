@@ -175,7 +175,20 @@ async function download() {
   return vi.mocked(buildHtml).mock.lastCall?.[0].footer;
 }
 
+const FOOTER_KEY = "docwalk.exportTitleFooter";
+
+/** What every storage call does in a private window or with blocked site data. */
+const refuse = () => {
+  throw new DOMException("refused", "SecurityError");
+};
+
 describe("Title in footer (decision 181)", () => {
+  beforeEach(() => localStorage.removeItem(FOOTER_KEY));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.removeItem(FOOTER_KEY);
+  });
+
   test("starts unchecked; once checked, the exports carry the footer until the viewer unchecks it", async () => {
     // Viewer state in the menu, never in the Markdown (rule 1): the exporter gets it as an option.
     const el = mountWith(options);
@@ -189,6 +202,42 @@ describe("Title in footer (decision 181)", () => {
     await expect.element(footer()).toHaveAttribute("aria-checked", "true");
     expect(await download()).toBe(true);
     await userEvent.click(trigger(el));
+    await expect.element(footer()).toHaveAttribute("aria-checked", "true");
+    expect(await download()).toBe(true);
+  });
+
+  test("the choice is this browser's: a new page starts with it, and unchecking forgets it (decision 188)", async () => {
+    // People who print with the title want it every time, without asking each visit.
+    let el = mountWith(options);
+    await userEvent.click(trigger(el));
+    await userEvent.click(footer());
+    await expect.element(footer()).toHaveAttribute("aria-checked", "true");
+    expect(localStorage.getItem(FOOTER_KEY)).toBe("true");
+    await userEvent.keyboard("{Escape}");
+    act(() => root?.unmount());
+    document.body.replaceChildren();
+
+    // A reload mounts the menu again: it reads the stored choice.
+    el = mountWith(options);
+    await userEvent.click(trigger(el));
+    await expect.element(footer()).toHaveAttribute("aria-checked", "true");
+    expect(await download()).toBe(true);
+    await userEvent.click(trigger(el));
+    await userEvent.click(footer());
+    await expect.element(footer()).toHaveAttribute("aria-checked", "false");
+    // Off is the default, so nothing stays behind.
+    expect(localStorage.getItem(FOOTER_KEY)).toBeNull();
+  });
+
+  test("without storage the menu still works: it starts unchecked and keeps the choice for the visit", async () => {
+    // A private window or blocked site data makes every storage call throw.
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(refuse);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(refuse);
+    const el = mountWith(options);
+    await userEvent.click(trigger(el));
+    await expect.element(footer()).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(footer());
     await expect.element(footer()).toHaveAttribute("aria-checked", "true");
     expect(await download()).toBe(true);
   });

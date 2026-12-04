@@ -271,8 +271,18 @@ export function buildNotes(
 }
 
 /**
+ * The deck's cover page: the first page of the document title's section. It
+ * shows the title whole, so it prints no footer; it still counts as slide 1,
+ * as the deck's counter counts it (decisions 181, 188 and 195).
+ */
+function isCoverPage(slide: ExportSlide): boolean {
+  const { kind, page = "1" } = slide.element.dataset;
+  return kind === "cover" && page === "1";
+}
+
+/**
  * Every slide, in order, inside `<main class="docwalk-export">`, each slide
- * page with its footer (decision 181). With `withNotes`, a slide that carries
+ * page but the cover with its footer (decision 181). With `withNotes`, a slide that carries
  * notes is followed by its notes block; without it, notes are ignored (the
  * HTML file passes false, decision 114).
  */
@@ -286,7 +296,8 @@ export function buildPages(
   main.className = "docwalk-export";
   const places = slidePlaces(options.slides);
   options.slides.forEach((slide, i) => {
-    main.append(buildPage(doc, slide, places[i] ?? null, options, policy, { footer: true }));
+    const footer = !isCoverPage(slide);
+    main.append(buildPage(doc, slide, places[i] ?? null, options, policy, { footer }));
     if (withNotes && slide.notes?.length) main.append(buildNotes(doc, slide, options, policy));
   });
   return main;

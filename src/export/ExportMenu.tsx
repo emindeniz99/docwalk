@@ -43,6 +43,29 @@ export interface ExportMenuProps {
 const INCLUDE_MARKS = "include-marks";
 const TITLE_FOOTER = "title-footer";
 
+/**
+ * "Title in footer" is this browser's choice (decision 188), never the
+ * document's (rule 1). Only "on" is stored, since off is the default.
+ */
+const FOOTER_KEY = "docwalk.exportTitleFooter";
+
+function readFooterChoice(): boolean {
+  try {
+    return localStorage.getItem(FOOTER_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function storeFooterChoice(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(FOOTER_KEY, "true");
+    else localStorage.removeItem(FOOTER_KEY);
+  } catch {
+    // Storage can be unavailable (private mode); the choice still applies for this visit.
+  }
+}
+
 const ITEMS = [
   { id: "pdf", label: m.export_pdf, Icon: Printer },
   { id: "pdf-notes", label: m.export_pdf_notes, Icon: NotebookText },
@@ -70,8 +93,9 @@ export function ExportMenu({
   const [busy, setBusy] = useState(false);
   // Saved marks go into exports unless the viewer leaves them out (decision 105); a reload asks again.
   const [withMarks, setWithMarks] = useState(true);
-  // The document title in the printed footer is the viewer's choice, off until asked for (decision 181).
-  const [withFooter, setWithFooter] = useState(false);
+  // The document title in the printed footer is the viewer's choice, off until asked for
+  // (decision 181) and remembered in this browser (decision 188).
+  const [withFooter, setWithFooter] = useState(readFooterChoice);
   // `fades`: the message reports a finished job and clears itself. Progress
   // stays until the job ends; a failure stays until the next export.
   const [status, setStatus] = useState({ text: "", fades: false });
@@ -160,7 +184,9 @@ export function ExportMenu({
               ]}
               onSelectionChange={(keys) => {
                 setWithMarks(keys === "all" || keys.has(INCLUDE_MARKS));
-                setWithFooter(keys === "all" || keys.has(TITLE_FOOTER));
+                const footer = keys === "all" || keys.has(TITLE_FOOTER);
+                if (footer !== withFooter) storeFooterChoice(footer);
+                setWithFooter(footer);
               }}
             >
               {hasMarks && (

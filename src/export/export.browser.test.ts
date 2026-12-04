@@ -847,6 +847,27 @@ describe("page numbers and the footer (decision 181)", () => {
     expect(markup).toBe(0);
   });
 
+  test("the cover page has no footer and still counts as slide 1; its continuation page and the rest keep theirs (decision 188)", async () => {
+    // The cover shows the title whole already, so a footer there repeats it; the next
+    // page still reads "2 / n" because the room's counter calls the cover slide 1.
+    const cover = slide("talk", "Talk");
+    cover.element.dataset["kind"] = "cover";
+    const coverMore = pageOf("talk", 2, "Talk", "<p>More of the intro.</p>");
+    coverMore.element.dataset["kind"] = "cover";
+    const options = { ...deck(cover, coverMore, slide("a", "One")), footer: true };
+    const title = "Ledger <b>redesign</b> & plan";
+    const expected = [null, { number: "2 / 3", title }, { number: "3 / 3", title }];
+    expect(await printed(options)).toEqual(expected);
+    const { doc } = await parseExport(options);
+    expect(footers(doc.querySelector("main")!)).toEqual(expected);
+    // Off, the cover still prints no number: the footer is gone, not only its title.
+    expect((await printed({ ...options, footer: false })).map((f) => f?.number ?? null)).toEqual([
+      null,
+      "2 / 3",
+      "3 / 3",
+    ]);
+  });
+
   test("the footer sits in the slide's bottom padding, inside its side margins, in caption type and the slide's muted colour", async () => {
     let seen: Record<string, boolean | string> = {};
     await printDeck({ ...deck(slide("a", "One")), footer: true }, (win) => {

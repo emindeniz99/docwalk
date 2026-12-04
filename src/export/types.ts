@@ -37,7 +37,8 @@ export interface ExportOptions {
   size: { width: number; height: number };
   /**
    * Print `title` in the footer of each slide page (decision 181). Only the
-   * print view and the HTML file have a footer; it always holds the number.
+   * print view and the HTML file have a footer, on every slide page but the
+   * cover (decision 188); it always holds the number.
    */
   footer?: boolean;
 }
