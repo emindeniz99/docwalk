@@ -300,20 +300,36 @@ export function mergeSets(local: CommentSet, incoming: CommentSet): MergeResult 
 }
 
 /**
- * A merge of a share link or a sidecar file that removes no comment already
- * here (decision 119). The tombstones that would remove one are held back and
- * returned, so the user can apply them on purpose (`deleteHeld`). Everything
- * else merges as `mergeSets` does.
+ * A merge of a share link or a sidecar file that neither removes a comment
+ * already here (decision 119) nor changes its text (decision 196). The
+ * tombstones that would remove one are held back and returned, so the user
+ * can apply them on purpose (`deleteHeld`); so is each incoming copy that
+ * would replace the text of a comment here (`acceptOffers`). Everything else
+ * merges as `mergeSets` does.
  */
 export function mergeKeepingLocal(
   local: CommentSet,
   incoming: CommentSet,
-): { merged: MergeResult | null; held: Tombstone[] } {
+): { merged: MergeResult | null; held: Tombstone[]; offered: DocComment[] } {
   const full = mergeSets(local, incoming);
-  if (!full || full.removed === 0) return { merged: full, held: [] };
-  const kept = new Set(full.comments.map((c) => c.id));
-  const gone = new Set(local.comments.filter((c) => !kept.has(c.id)).map((c) => c.id));
-  const held = incoming.deleted.filter((t) => gone.has(t.id));
-  const deleted = incoming.deleted.filter((t) => !gone.has(t.id));
-  return { merged: mergeSets(local, { comments: incoming.comments, deleted }), held };
+  if (!full) return { merged: null, held: [], offered: [] };
+  const mine = new Map(local.comments.map((c) => [c.id, c] as const));
+  const after = new Set(full.comments.map((c) => c.id));
+  const gone = new Set(local.comments.filter((c) => !after.has(c.id)).map((c) => c.id));
+  const offered = full.comments.filter((c) => {
+    const had = mine.get(c.id);
+    return had !== undefined && c.updated > had.updated && c.text !== had.text;
+  });
+  if (gone.size === 0 && offered.length === 0) return { merged: full, held: [], offered };
+  // Nothing the link says about these comments is merged now: neither a copy a held
+  // deletion beat, nor a tombstone an offered copy beat (alone it would delete the comment).
+  const stay = new Set([...gone, ...offered.map((c) => c.id)]);
+  return {
+    merged: mergeSets(local, {
+      comments: incoming.comments.filter((c) => !stay.has(c.id)),
+      deleted: incoming.deleted.filter((t) => !stay.has(t.id)),
+    }),
+    held: incoming.deleted.filter((t) => gone.has(t.id)),
+    offered,
+  };
 }
