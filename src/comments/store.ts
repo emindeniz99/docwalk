@@ -9,12 +9,20 @@
  * What it reads back is validated like any other input (decision 46).
  */
 import * as v from "valibot";
-import { CommentSchema, dedupe, dedupeTombstones, mergeSets, TombstoneSchema } from "./schema";
+import {
+  CommentSchema,
+  dedupe,
+  dedupeTombstones,
+  mergeSets,
+  RefusalSchema,
+  TombstoneSchema,
+} from "./schema";
 import {
   MAX_COMMENTS,
   MAX_TOMBSTONES,
   type CommentSet,
   type DocComment,
+  type Refusal,
   type Tombstone,
 } from "./types";
 
@@ -52,6 +60,14 @@ export interface CommentStore {
   move(from: string, to: string): Promise<CommentSet>;
   /** Deletes a document's record, tombstones included: the document itself is gone. */
   remove(key: string): Promise<void>;
+  /**
+   * The texts the reader refused for this document's comments (decision 200), one
+   * per comment the record holds. Every write keeps only those, so a refusal goes
+   * with its comment.
+   */
+  refusals(key: string): Promise<Refusal[]>;
+  /** Adds refusals to the record; a later one for the same comment replaces the earlier. */
+  refuse(key: string, refusals: readonly Refusal[]): Promise<void>;
   getAlias(name: string): Promise<string | null>;
   setAlias(name: string, key: string): Promise<void>;
 }
@@ -142,26 +158,66 @@ function validSet(value: unknown): CommentSet {
   return { comments: dedupe(comments), deleted: dedupeTombstones(deleted) };
 }
 
+/** A record's refusals; a bad entry is dropped alone. A record from before decision 200 has none. */
+function validRefusals(value: unknown): Refusal[] {
+  const record =
+    typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+  const refused: Refusal[] = [];
+  if (Array.isArray(record["refused"])) {
+    for (const item of record["refused"].slice(0, MAX_COMMENTS)) {
+      const result = v.safeParse(RefusalSchema, item);
+      if (result.success) refused.push(result.output);
+    }
+  }
+  return refused;
+}
+
+/**
+ * The refusals of the comments in `set`, one per comment, a later entry
+ * replacing an earlier one: at most one per comment, so at most `MAX_COMMENTS`.
+ */
+function keptRefusals(set: CommentSet, ...lists: (readonly Refusal[])[]): Refusal[] {
+  const ids = new Set(set.comments.map((c) => c.id));
+  const byId = new Map<string, string>();
+  for (const r of lists.flat()) if (ids.has(r.id)) byId.set(r.id, r.sig);
+  return [...byId].map(([id, sig]) => ({ id, sig }));
+}
+
+/** The stored shape of a record; `refused` only when there is one, so an older build's record looks the same. */
+function recordOf(key: string, set: CommentSet, refused: readonly Refusal[]) {
+  return {
+    key,
+    comments: set.comments,
+    deleted: set.deleted,
+    ...(refused.length === 0 ? {} : { refused }),
+  };
+}
+
 const OVER_CAP = "The merged comments would pass the per-document cap.";
 
 export function memoryStore(): CommentStore {
   const docs = new Map<string, CommentSet>();
+  const refused = new Map<string, Refusal[]>();
   const aliases = new Map<string, string>();
   const read = async (key: string): Promise<CommentSet> => {
     const set = docs.get(key);
     return { comments: [...(set?.comments ?? [])], deleted: [...(set?.deleted ?? [])] };
+  };
+  const write = (key: string, set: CommentSet, add: readonly Refusal[] = []) => {
+    docs.set(key, { comments: set.comments, deleted: set.deleted });
+    refused.set(key, keptRefusals(set, refused.get(key) ?? [], add));
   };
   return {
     persistent: false,
     load: async (key) => (await read(key)).comments,
     read,
     save: async (key, comments) => {
-      docs.set(key, { comments: [...comments], deleted: (await read(key)).deleted });
+      write(key, { comments: [...comments], deleted: (await read(key)).deleted });
     },
     merge: async (key, incoming) => {
       const merged = mergeSets(await read(key), incoming);
       if (!merged) throw new Error(OVER_CAP);
-      docs.set(key, { comments: merged.comments, deleted: merged.deleted });
+      write(key, merged);
       return read(key);
     },
     move: async (from, to) => {
@@ -169,12 +225,18 @@ export function memoryStore(): CommentStore {
       if (!old) return read(to);
       const merged = mergeSets(await read(to), old);
       if (!merged) throw new Error(OVER_CAP);
-      docs.set(to, { comments: merged.comments, deleted: merged.deleted });
+      write(to, merged);
       docs.delete(from);
+      refused.delete(from);
       return read(to);
     },
     remove: async (key) => {
       docs.delete(key);
+      refused.delete(key);
+    },
+    refusals: async (key) => [...(refused.get(key) ?? [])],
+    refuse: async (key, add) => {
+      write(key, await read(key), add);
     },
     getAlias: async (name) => aliases.get(name) ?? null,
     setAlias: async (name, key) => {
@@ -186,12 +248,14 @@ export function memoryStore(): CommentStore {
 /**
  * Reads a record and writes `change` of it in one readwrite transaction, so
  * two tabs cannot interleave between the read and the write. A record with
- * no comments and no tombstones is removed, so nothing is left behind.
+ * no comments and no tombstones is removed, so nothing is left behind. The
+ * record's refusals stay for the comments it still holds, with `add` over them.
  */
 function transact(
   db: IDBDatabase,
   key: string,
   change: (stored: CommentSet) => CommentSet,
+  add: readonly Refusal[] = [],
 ): Promise<CommentSet> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(DOCS, "readwrite");
@@ -207,7 +271,7 @@ function transact(
         return;
       }
       if (result.comments.length === 0 && result.deleted.length === 0) os.delete(key);
-      else os.put({ key, comments: result.comments, deleted: result.deleted });
+      else os.put(recordOf(key, result, keptRefusals(result, validRefusals(get.result), add)));
     });
     tx.addEventListener("complete", () => resolve(result ?? { comments: [], deleted: [] }));
     tx.addEventListener("abort", () =>
@@ -235,7 +299,7 @@ function moveRecord(db: IDBDatabase, from: string, to: string): Promise<CommentS
         if (!merged) throw new Error(OVER_CAP);
         result = { comments: merged.comments, deleted: merged.deleted };
         if (result.comments.length === 0 && result.deleted.length === 0) os.delete(to);
-        else os.put({ key: to, comments: result.comments, deleted: result.deleted });
+        else os.put(recordOf(to, result, keptRefusals(result, validRefusals(getTo.result))));
         os.delete(from);
       } catch (error) {
         tx.abort();
@@ -271,6 +335,13 @@ function idbStore(db: IDBDatabase): CommentStore {
       const os = tx(DOCS, "readwrite");
       os.delete(key);
       await committed(os.transaction);
+    },
+    refusals: async (key) => {
+      const raw: unknown = await request(tx(DOCS, "readonly").get(key));
+      return keptRefusals(validSet(raw), validRefusals(raw));
+    },
+    refuse: async (key, add) => {
+      await transact(db, key, (stored) => stored, add);
     },
     getAlias: async (name) => {
       const rec: unknown = await request(tx(ALIASES, "readonly").get(name));

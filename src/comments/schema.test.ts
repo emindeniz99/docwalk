@@ -530,3 +530,57 @@ describe("a link or a file changes no comment's text here without asking (decisi
     expect(new Set(offered.map((c) => c.id)).size).toBe(MAX_COMMENTS);
   });
 });
+
+/** The reader refused "Theirs" for comment "a" (decision 200). */
+const refusedTheirs = (c: DocComment) => c.id === "a" && c.text === "Theirs";
+
+describe("a text the reader refused is held and not offered again (decision 200)", () => {
+  // 196 forgot a refusal with the page, so the same link or file asked the same
+  // question each time it was opened. The hook knows which texts were refused.
+  const mine = comment({ id: "a", text: "Mine", updated: 1_700_000_000_100 });
+  const keepRefusing = (comments: DocComment[], deleted: Tombstone[] = []) =>
+    mergeKeepingLocal({ comments: [mine], deleted: [] }, { comments, deleted }, refusedTheirs);
+
+  test("a newer copy with the refused text is held back whole and not offered", () => {
+    // Only the text decides (owner, 2026-12-04): coming back resolved and signed
+    // by someone does not make the refused text an offer, nor slip those fields in.
+    const theirs = comment({
+      id: "a",
+      text: "Theirs",
+      author: "Someone",
+      updated: 1_700_000_000_200,
+      resolved: true,
+    });
+    const { merged, held, offered } = keepRefusing([theirs]);
+    expect(merged?.comments).toEqual([mine]);
+    expect(merged?.changed).toBe(0);
+    expect(merged?.dirty).toBe(false);
+    expect(offered).toEqual([]);
+    expect(held).toEqual([]);
+  });
+
+  test("a copy with any other text is an offer, as under 196", () => {
+    const other = comment({ id: "a", text: "Theirs, revised", updated: 1_700_000_000_200 });
+    expect(keepRefusing([other]).offered).toEqual([other]);
+  });
+
+  test("a tombstone older than the refused copy is dropped with it, so it deletes nothing", () => {
+    const theirs = comment({ id: "a", text: "Theirs", updated: 1_700_000_000_300 });
+    const { merged, held } = keepRefusing([theirs], [{ id: "a", deleted: 1_700_000_000_200 }]);
+    expect(merged?.comments).toEqual([mine]);
+    expect(merged?.deleted).toEqual([]);
+    expect(held).toEqual([]);
+  });
+
+  test("only would-be offers are checked: a new comment and a same-text copy merge at once", () => {
+    const resolved = comment({ ...mine, updated: 1_700_000_000_200, resolved: true });
+    const fresh = comment({ id: "b", text: "New here" });
+    const { merged, offered } = mergeKeepingLocal(
+      { comments: [mine], deleted: [] },
+      { comments: [resolved, fresh], deleted: [] },
+      () => true,
+    );
+    expect(merged?.comments).toEqual([resolved, fresh]);
+    expect(offered).toEqual([]);
+  });
+});

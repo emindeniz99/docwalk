@@ -538,6 +538,25 @@ test("a sidecar that deletes comments here keeps them until the user deletes the
   await expect(panel(page).getByRole("button", { name: "Delete 1 comment" })).toHaveCount(0);
 });
 
+/** How many refused texts (decision 200) this browser's comment records hold. */
+function storedRefusals(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open("docwalk-comments");
+        open.addEventListener("error", () => reject(open.error));
+        open.addEventListener("success", () => {
+          const all = open.result.transaction("documents").objectStore("documents").getAll();
+          all.addEventListener("success", () => {
+            open.result.close();
+            const records = all.result as { refused?: unknown[] }[];
+            resolve(records.reduce((n, r) => n + (r.refused?.length ?? 0), 0));
+          });
+        });
+      }),
+  );
+}
+
 /** The one comment the panel's export holds, as the sidecar writes it. */
 async function exportedComment(page: Page) {
   const [download] = await Promise.all([
@@ -598,6 +617,50 @@ test("a link with a newer text for a comment here changes nothing until the read
   await expect(panel(page).getByText("Mine to keep")).toBeVisible();
   await expect(panel(page).locator(".docwalk-comments-offer")).toHaveCount(0);
   await expect(panel(page).getByText("Rewritten by the link")).toHaveCount(0);
+});
+
+test("a text refused from a link is not offered when the same link opens again; another text is (decision 200)", async ({
+  page,
+}) => {
+  // Under 196 the refusal lasted until the page closed, so the same link asked again.
+  await openWithDoc(page);
+  await addComment(page, "Goals", "Mine to keep");
+  const { file, mine } = await exportedComment(page);
+  const linkWith = (text: string, later: number) =>
+    `${docLink(DOC)}&c=${deflateRawSync(
+      JSON.stringify({ ...file, comments: [{ ...mine, text, updated: mine.updated + later }] }),
+    ).toString("base64url")}`;
+  const offer =
+    "It has a newer text for 1 of your comments here; it stays as it is until you choose.";
+  const notice = page.locator(".docwalk-notice");
+
+  const refused = linkWith("Refused wording", 1000);
+  await page.evaluate((hash) => {
+    location.hash = hash;
+  }, refused.slice(1));
+  await expect(notice).toContainText(offer);
+  await notice.getByRole("button", { name: "Show comments" }).click();
+  await panel(page).getByRole("button", { name: "Keep my text" }).click();
+  await expect(panel(page).getByRole("status")).toHaveText("Your text stays.");
+  // The refusal is written after the status shows. WebKit drops a write the page
+  // left before it committed (1 of 12 runs on four workers), so wait for it.
+  await expect.poll(() => storedRefusals(page)).toBe(1);
+
+  // The same link, opened in a new page load.
+  await page.goto("about:blank");
+  await ready(page, refused);
+  await expect(notice).toContainText("This link carries 1 comment; open Comments to read it.");
+  await expect(notice).not.toContainText(offer);
+  await page.getByRole("button", { name: /^Comments/ }).click();
+  await expect(panel(page).locator(".docwalk-comments-text")).toHaveText("Mine to keep");
+  await expect(panel(page).locator(".docwalk-comments-offer")).toHaveCount(0);
+
+  // A link with another text for the same comment asks again.
+  await page.goto("about:blank");
+  await ready(page, linkWith("Another wording", 2000));
+  await expect(notice).toContainText(offer);
+  await notice.getByRole("button", { name: "Show comments" }).click();
+  await expect(panel(page).locator(".docwalk-comments-offer-text")).toHaveText("Another wording");
 });
 
 test("a sidecar with a newer text is applied when the reader takes it, and stays after a reload (decision 196)", async ({

@@ -58,7 +58,14 @@ export function diagramKey(heading: string, diagram: number): string {
  * when diagrams are reordered.
  */
 export function diagramSig(source: string): string {
-  const text = source.replace(/\s+/g, " ").trim();
+  return cyrb53(source.replace(/\s+/g, " ").trim());
+}
+
+/**
+ * A 53-bit hash (cyrb53) of `text` as it is, in hex: the diagram signature
+ * (decision 96) and the hash of a refused comment text (decision 200).
+ */
+export function cyrb53(text: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {

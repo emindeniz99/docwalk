@@ -3,6 +3,7 @@ import type { LoadedDocument } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
 import { draftHeld, draftWouldBeReplaced } from "../share/draft";
 import { isDocHash, readFragment } from "../share/fragment";
+import { cyrb53 } from "./anchors";
 import { readAuthor, writeAuthor } from "./author";
 import { contentKey, DRAFT_ALIAS, legacySourceKey, sourceKey } from "./identity";
 import { commentsParam, decodeComments, hashWithoutComments } from "./payload";
@@ -21,6 +22,7 @@ import {
   type Anchor,
   type CommentSet,
   type DocComment,
+  type Refusal,
   type Tombstone,
 } from "./types";
 
@@ -70,7 +72,10 @@ export interface CommentsApi {
   offers: DocComment[];
   /** Merges the offered copies of these comments, text and all. */
   acceptOffers: (ids: readonly string[]) => void;
-  /** Drops the offers for these comments; their texts stay. */
+  /**
+   * Drops the offers for these comments; their texts stay, and this browser
+   * remembers the refused texts so they are not offered again (decision 200).
+   */
   declineOffers: (ids: readonly string[]) => void;
 }
 
@@ -103,6 +108,12 @@ interface Offers {
 }
 
 const NO_OFFERS: Offers = { key: null, items: [] };
+
+/** The refused texts of a document's comments, by comment id: the hash of each (decision 200). */
+interface Refused {
+  key: string | null;
+  byId: Map<string, string>;
+}
 
 /**
  * The offers that would still change a text in `state`. An offer goes when its
@@ -149,6 +160,13 @@ export function useComments({
   const [author, setAuthorState] = useState(readAuthor);
   const [offers, setOffers] = useState<Offers>(NO_OFFERS);
   const offersRef = useRef(offers);
+  const refusedRef = useRef<Refused>({ key: null, byId: new Map() });
+  /** Whether `copy` brings a text the reader already refused for that comment (decision 200). */
+  const wasRefused = useCallback(
+    (key: string) => (copy: DocComment) =>
+      refusedRef.current.key === key && refusedRef.current.byId.get(copy.id) === cyrb53(copy.text),
+    [],
+  );
   const stateRef = useRef(state);
   const authorRef = useRef(author);
   const notify = useRef(onNotice);
@@ -324,7 +342,11 @@ export function useComments({
       }
       // A link names any ids it likes: it deletes nothing here without asking (decision 119).
       // Nor does it change the text of a comment here (decision 196).
-      const { merged, held, offered } = mergeKeepingLocal({ comments, deleted }, entry.set);
+      const { merged, held, offered } = mergeKeepingLocal(
+        { comments, deleted },
+        entry.set,
+        wasRefused(key),
+      );
       if (!merged) {
         notify.current({ message: IMPORT_OVER_CAP(), tone: "error" });
         return;
@@ -387,6 +409,7 @@ export function useComments({
     let live = true;
     // No mutation may land on the previous document's key while this one loads.
     stateRef.current = EMPTY;
+    refusedRef.current = { key: null, byId: new Map() };
     void (async () => {
       setState(stateRef.current);
       if (!doc) return;
@@ -427,7 +450,11 @@ export function useComments({
           // The old record stays where it is; the next open tries again.
         }
       }
+      // Refused texts (decision 200). None when they cannot be read: the texts are offered again (196).
+      let refused: Refusal[] = [];
+      if (!loadFailed) refused = await store.refusals(next).catch(() => []);
       if (!live) return;
+      refusedRef.current = { key: next, byId: new Map(refused.map((r) => [r.id, r.sig])) };
       const kind = doc.source.kind;
       linkDoc.current = kind === "fragment" || kind === "url" || kind === "repo";
       stateRef.current = {
@@ -556,7 +583,11 @@ export function useComments({
       if (key === null) return { message: m.comments_doc_loading(), tone: "error" };
       // A file deletes nothing here without asking either (decision 119), and changes
       // no text: it is whatever someone sent, from the reader's own disk or not (196).
-      const { merged, held, offered } = mergeKeepingLocal({ comments, deleted }, result);
+      const { merged, held, offered } = mergeKeepingLocal(
+        { comments, deleted },
+        result,
+        wasRefused(key),
+      );
       if (!merged) return { message: IMPORT_OVER_CAP(), tone: "error" };
       holdOffers(key, offered);
       if (merged.dirty) change(() => ({ comments: merged.comments, deleted: merged.deleted }));
@@ -571,10 +602,10 @@ export function useComments({
         ...askToDelete(key, held),
       };
     },
-    [change, askToDelete, holdOffers],
+    [change, askToDelete, holdOffers, wasRefused],
   );
 
-  const declineOffers = useCallback((ids: readonly string[]) => {
+  const dropOffers = useCallback((ids: readonly string[]) => {
     const drop = new Set(ids);
     offersRef.current = {
       ...offersRef.current,
@@ -583,6 +614,32 @@ export function useComments({
     setOffers(offersRef.current);
   }, []);
   /**
+   * Keeps the reader's texts and remembers the refused ones (decision 200): in
+   * this page at once, and in the document's record, so the same link or file
+   * opened again does not ask again.
+   */
+  const declineOffers = useCallback(
+    (ids: readonly string[]) => {
+      const key = stateRef.current.key;
+      const take = new Set(ids);
+      const refusals = liveOffers(offersRef.current, stateRef.current)
+        .filter((o) => take.has(o.id))
+        .map((o) => ({ id: o.id, sig: cyrb53(o.text) }));
+      dropOffers(ids);
+      if (key === null || refusals.length === 0 || refusedRef.current.key !== key) return;
+      for (const r of refusals) refusedRef.current.byId.set(r.id, r.sig);
+      if (!store) return;
+      saving.current = saving.current
+        .then(async () => {
+          const cur = stateRef.current;
+          if (cur.key === key && cur.loadFailed) await store.read(key);
+          await store.refuse(key, refusals);
+        })
+        .catch(() => notify.current({ message: m.comments_store_failed(), tone: "error" }));
+    },
+    [store, dropOffers],
+  );
+  /**
    * Merges the held copies now, as `deleteHeld` merges held tombstones: the comment
    * takes the copy whole, and one it has overtaken since is no offer any more.
    */
@@ -590,14 +647,14 @@ export function useComments({
     (ids: readonly string[]) => {
       const take = new Set(ids);
       const chosen = liveOffers(offersRef.current, stateRef.current).filter((o) => take.has(o.id));
-      declineOffers(ids);
+      dropOffers(ids);
       if (chosen.length === 0) return;
       change((set) => {
         const merged = mergeSets(set, { comments: chosen, deleted: [] });
         return merged ? { comments: merged.comments, deleted: merged.deleted } : set;
       });
     },
-    [change, declineOffers],
+    [change, dropOffers],
   );
 
   const live = useMemo(() => liveOffers(offers, state), [offers, state]);
