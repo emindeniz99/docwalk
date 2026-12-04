@@ -249,6 +249,31 @@ describe("mapColumns: columns from the map plan (decisions 139 and 140)", () => 
   });
 });
 
+describe("mapColumns marks the frames that hold only their heading (decision 191)", () => {
+  test("a ## whose text all sits in ### parts, and an empty heading above L; nothing else", () => {
+    const columns = mapColumns(
+      plan("## A\n\n### A1\n\nText.\n\n# Part\n\n## B\n\nText.\n\n## C\n\n<!-- notes -->\n"),
+    );
+    const marked = columns.flat().map((f) => [f.id, f.headingOnly]);
+    // C's comment is a body node, so C keeps the minimum though it shows nothing more.
+    expect(marked).toEqual([
+      ["a", true],
+      ["a1", false],
+      ["part", true],
+      ["b", false],
+      ["c", false],
+    ]);
+  });
+
+  test("the acceptance fixture: Goals and non-goals, Failure handling and Appendix", () => {
+    const ids = mapColumns(plan(fixture))
+      .flat()
+      .filter((f) => f.headingOnly)
+      .map((f) => f.id);
+    expect(ids).toEqual(["goals-and-non-goals", "failure-handling", "appendix"]);
+  });
+});
+
 describe("placeFrames: rectangles from measured heights (decisions 139 and 174)", () => {
   test("frames are one slide wide, so text on the map has its slide size", () => {
     // Compared with the literal: src/deck/pages.ts imports DOM measuring code,
@@ -297,6 +322,40 @@ describe("placeFrames: rectangles from measured heights (decisions 139 and 174)"
       ["infinite", Number.POSITIVE_INFINITY],
     ]);
     const { frames } = placeFrames([ids.map((id) => ({ id }))], heights);
+    expect(frames.map((f) => f.height)).toEqual(ids.map(() => MIN_FRAME_HEIGHT));
+  });
+
+  test("a frame that holds only its heading is as tall as it measures; the others keep the minimum (decision 191)", () => {
+    // A `##` whose text all sits in `###` parts was a heading over 600 units of nothing.
+    const columns = [
+      [
+        { id: "a", headingOnly: true },
+        { id: "a-one", headingOnly: false },
+      ],
+      [{ id: "b" }],
+    ];
+    const { frames } = placeFrames(
+      columns,
+      new Map([
+        ["a", 180.4],
+        ["a-one", 10],
+        ["b", 10],
+      ]),
+    );
+    expect(frames.map((f) => f.height)).toEqual([181, MIN_FRAME_HEIGHT, MIN_FRAME_HEIGHT]);
+    expect(frames[1]!.y, "its part right under it").toBe(181 + FRAME_GAP);
+  });
+
+  test("a heading-only frame not measured yet, or measured broken, still gets the minimum", () => {
+    const ids = ["missing", "nan", "negative", "infinite"];
+    const { frames } = placeFrames(
+      [ids.map((id) => ({ id, headingOnly: true }))],
+      new Map([
+        ["nan", Number.NaN],
+        ["negative", -50],
+        ["infinite", Number.POSITIVE_INFINITY],
+      ]),
+    );
     expect(frames.map((f) => f.height)).toEqual(ids.map(() => MIN_FRAME_HEIGHT));
   });
 
