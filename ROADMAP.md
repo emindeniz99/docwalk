@@ -879,10 +879,18 @@ smallest first; each needs a failing test before code:
   - Fixed (186): an IndexedDB open that never answers left comments without a
     key and the annotation layer unbuilt. Each store gives the open 5 seconds,
     then keeps to memory for the page.
-  - Works as row 65 says: a link or file that carries a comment's id with a
-    later `updated` replaces that comment's text here (`mergeSets`, "last edit
-    wins"). Holding such a copy back until the user agrees, as 119 does for
-    deletions, would change the rule; that is the owner's call.
+  - Built 2026-12-04 on `feat/comment-text-approval` (not merged; decisions
+    188 and 196): a link or file that carries a comment's id with a later
+    `updated` and another text no longer replaces the text here.
+    `mergeKeepingLocal` holds the copy back, the notice says so, and the
+    comments panel shows the offered text under the comment with "Use this
+    text" and "Keep my text", and "Use all" and "Keep all mine" above the
+    list. Offers live in the page's memory, one per comment. The same change
+    closed a gap in 119: a copy that a held deletion had beaten replaced the
+    text of the comment the reader was asked about. Left open, for the owner:
+    a newer copy with the same text still moves a comment's anchor, name and
+    resolved state at once, and the same link or file opened again offers a
+    refused text again.
   - Confirmed from the code, not fixed: a stage constructor that throws.
     `mountView` in `src/deck/focus.ts` makes the page inert and mounts the
     overlay before it calls `makeStage`, and nothing catches a throw there, so
