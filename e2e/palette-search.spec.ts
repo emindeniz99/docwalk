@@ -81,6 +81,30 @@ test("matching ignores case and accents like the title filter, and keyboard sele
   await expect.poll(() => hash(page)).toBe("#summary/1");
 });
 
+test("while the slides are presented, O and the pen letters typed in the palette are text", async ({
+  page,
+}) => {
+  // The palette's menu sees a copy of each key typed in the box. O on that copy
+  // opened the overview and the box lost the letter ("Show map" read "Shw map").
+  await ready(page, "/#summary/1");
+  await page.getByRole("button", { name: "Present" }).click();
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "present");
+  await page.locator(".reveal").focus();
+  const box = await openPalette(page);
+  const phrase = "Show map, overview, pen, laser, arrow, circle, eraser, whiteboard. Fn";
+  await box.pressSequentially(phrase);
+  await expect(box).toHaveValue(phrase);
+  await expect(page.getByRole("dialog", { name: "Slide overview" })).toHaveCount(0);
+  await expect(palette(page)).toBeVisible();
+  // No other letter reached the deck or the pen behind the palette either.
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "present");
+  await expect(page.locator(".reveal.overview")).toHaveCount(0);
+  expect(await hash(page)).toBe("#summary/1");
+  for (const tool of ["Pen", "Laser", "Eraser"]) {
+    await expect(page.getByRole("radio", { name: tool, includeHidden: true })).not.toBeChecked();
+  }
+});
+
 test("a query nothing matches says so, and one letter does not search the text", async ({
   page,
 }) => {

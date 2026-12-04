@@ -760,10 +760,13 @@ fork, merged with a merge commit.
      for the room). Not done: one Exit button for the slides and the map
      (`ExitButton` in `src/App.tsx` and `PresentMapButton` in
      `src/map/MapView.tsx` repeat the tooltip's Escape handling).
-   - Found on the way, not fixed: while the slides are presented, an O typed
-     in the command palette opens the slide overview and never reaches the
-     search box ("Show map" reads "Shw map"; seen in the built app on
-     Chromium). Fixed since: in `src/remote/remote.browser.test.ts`, "a step
+   - Found on the way, fixed since on `fix/palette-o-key` (b34affe): while the
+     slides were presented, an O typed in the command palette opened the slide
+     overview and never reached the search box ("Show map" read "Shw map").
+     React Aria's Autocomplete copies each key typed in the box onto its menu;
+     the O shortcut, unlike the pen letters, did not skip keys inside an open
+     dialog or menu, so it claimed the copy and the cancel reached the box.
+     Also fixed since: in `src/remote/remote.browser.test.ts`, "a step
      that takes the deck to another section is answered by that move's state
      alone" counted states 50 ms after the phone's first one, while the answer
      to its second hello (111) comes about 250 ms later; it failed once in

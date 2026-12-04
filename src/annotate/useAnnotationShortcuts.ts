@@ -39,7 +39,7 @@ export function isTextEntry(target: EventTarget | null): boolean {
 }
 
 /** Open layers whose keys are their own (type-to-find, Escape): the overview, a menu, the palette. */
-const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+export const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 /** The shortcut a key press asks for, or null when it is not one of ours. */
 export function annotationShortcut(event: KeyboardEvent): AnnotationShortcut | null {
