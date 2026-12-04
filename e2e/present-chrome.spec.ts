@@ -48,6 +48,21 @@ async function refuseFullscreen(page: Page) {
   });
 }
 
+/**
+ * Full screen answers a second late, as on a busy machine or behind an enter
+ * animation, and then really enters. The view switches at Present either way.
+ */
+async function answerFullscreenLate(page: Page) {
+  await page.addInitScript(() => {
+    const request = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = function (this: Element, options?: FullscreenOptions) {
+      return new Promise<void>((resolve, reject) => {
+        setTimeout(() => request.call(this, options).then(resolve, reject), 1_000);
+      });
+    };
+  });
+}
+
 async function waitHidden(page: Page) {
   await expect(app(page)).toHaveAttribute("data-chrome", "hidden", { timeout: HIDE_TIMEOUT });
 }
@@ -117,6 +132,30 @@ test("ArrowRight while hidden moves the deck and leaves the slide big", async ({
   await page.keyboard.press("PageDown");
   await page.waitForTimeout(300);
   await expect(app(page)).toHaveAttribute("data-chrome", "hidden");
+});
+
+test("an arrow pressed right after Present moves the slide, before full screen has answered", async ({
+  page,
+}) => {
+  // The deck took focus only once full screen answered, and reveal.js reads keys only while
+  // it has focus: a clicker's first press in that gap was lost and the talk stayed on the cover.
+  await answerFullscreenLate(page);
+  await ready(page);
+  const address = page.locator(".docwalk-preview-address");
+  await expect(address).not.toBeEmpty();
+  const cover = await address.textContent();
+  await page.getByRole("button", { name: "Present" }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(address).not.toHaveText(cover ?? "");
+
+  // Entering full screen later takes nothing from the keys.
+  await expect
+    .poll(() => page.evaluate(() => document.fullscreenElement === document.documentElement))
+    .toBe(true);
+  await expect(page.locator(".reveal")).toBeFocused();
+  const second = await address.textContent();
+  await page.keyboard.press("ArrowRight");
+  await expect(address).not.toHaveText(second ?? "");
 });
 
 test("Tab while hidden shows the controls and focuses the first; focus keeps them up", async ({
