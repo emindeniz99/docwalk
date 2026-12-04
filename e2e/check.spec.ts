@@ -19,12 +19,25 @@ test.skip(({ browserName }) => browserName !== "chromium", "the check renders in
 // Each test starts a second browser from the bin: one after another, not side by side.
 test.describe.configure({ mode: "default" });
 
+/**
+ * Twenty nodes in a row: fitted to the slide's width, the diagram falls well
+ * below the readable scale, so its slide carries the "too small to read" note.
+ */
+const WIDE_DIAGRAM = [
+  "```mermaid",
+  "flowchart LR",
+  ...Array.from({ length: 20 }, (_, i) => `  n${i}[Step ${i}]`),
+  ...Array.from({ length: 19 }, (_, i) => `  n${i} --> n${i + 1}`),
+  "```",
+].join("\n");
+
 const TALL_CODE = Array.from({ length: 60 }, (_, i) => `const line${i + 1} = ${i + 1};`).join("\n");
 
 /**
  * A code block stays whole (rule 3), and sixty lines are taller than an
  * empty slide, so its page must carry an overflow note. The second diagram's
- * arrow has no target, so Mermaid cannot draw it.
+ * arrow has no target, so Mermaid cannot draw it. The last diagram is drawn
+ * but too small to read at slide size: a warning, not an error (decision 188).
  */
 const FINDINGS_DOC = [
   "# Check fixture",
@@ -61,10 +74,15 @@ const FINDINGS_DOC = [
   "  A -->",
   "```",
   "",
+  "## Wide diagram",
+  "",
+  WIDE_DIAGRAM,
+  "",
 ].join("\n");
 const TALL_CODE_LINE = 7;
 const TEXT_THEN_CODE_LINE = FINDINGS_DOC.split("\n").indexOf("## Text then code") + 1;
 const BROKEN_DIAGRAM_LINE = FINDINGS_DOC.split("\n").indexOf("## Broken diagram") + 1;
+const WIDE_DIAGRAM_LINE = FINDINGS_DOC.split("\n").indexOf("## Wide diagram") + 1;
 
 const CLEAN_DOC =
   "# Clean fixture\n\n## One\n\nA short paragraph.\n\n## Two\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
@@ -97,7 +115,7 @@ function fixture(name: string, markdown: string): string {
   return dir;
 }
 
-test("a slide with an overflow note and a diagram that cannot be drawn fail the check, each at its address", async () => {
+test("a slide that does not fit and a diagram that cannot be drawn fail the check, each at its address", async () => {
   // Why: the team needs to know which slide to fix, in the form a docwalk
   // link takes (rule 7), and where its section starts in the file.
   const dir = fixture("design.md", FINDINGS_DOC);
@@ -105,29 +123,55 @@ test("a slide with an overflow note and a diagram that cannot be drawn fail the 
 
   expect(run.stderr).toBe("");
   const lines = run.stdout.trimEnd().split("\n");
-  expect(lines).toHaveLength(4);
+  expect(lines).toHaveLength(5);
   // The block cannot be cut, so it stays on its section's only page and overhangs it.
   expect(lines[0]).toMatch(
     new RegExp(
-      `^design\\.md:${TALL_CODE_LINE}  overflow note  tall-code/1  Does not fit: \\d+ px too tall`,
+      `^design\\.md:${TALL_CODE_LINE}  error  overflow note  tall-code/1  Does not fit: \\d+ px too tall`,
     ),
   );
   // Here the paragraph keeps page 1 and the block is the page after it: the
   // address names the page that overflows, not only the section.
   expect(lines[1]).toMatch(
     new RegExp(
-      `^design\\.md:${TEXT_THEN_CODE_LINE}  overflow note  text-then-code/2  Does not fit: \\d+ px too tall`,
+      `^design\\.md:${TEXT_THEN_CODE_LINE}  error  overflow note  text-then-code/2  Does not fit: \\d+ px too tall`,
     ),
   );
   expect(lines[2]).toMatch(
     new RegExp(
-      `^design\\.md:${BROKEN_DIAGRAM_LINE}  diagram error  broken-diagram/1  This diagram could not be rendered: `,
+      `^design\\.md:${BROKEN_DIAGRAM_LINE}  error  diagram error  broken-diagram/1  This diagram could not be rendered: `,
     ),
   );
-  expect(lines[3]).toBe("design.md: 3 findings in 7 slides (2 overflow notes, 1 diagram error)");
+  // Listed, so the author sees it, but it does not fail the run (decision 188).
+  expect(lines[3]).toBe(
+    `design.md:${WIDE_DIAGRAM_LINE}  warning  overflow note  wide-diagram/1  1 diagram is too small to read here. Click to open full screen.`,
+  );
+  expect(lines[4]).toBe("design.md: 3 errors, 1 warning in 8 slides");
   // Why: a CI step fails on a non-zero exit, and 1 is kept apart from 2 so a
   // broken run is never read as "the document has findings".
   expect(run.code).toBe(1);
+});
+
+test("a diagram too small to read is a warning: exit 0, and exit 1 with --strict", async () => {
+  // Why: the owner's rule (decision 188). A small diagram can still be read
+  // by opening it full screen, so it must not block a pull request unless
+  // the team asks for that with --strict.
+  const dir = fixture("small.md", `# Small fixture\n\n## Pipeline\n\n${WIDE_DIAGRAM}\n`);
+  const run = await check(["small.md"], dir);
+
+  expect(run.stdout).toBe(
+    [
+      "small.md:3  warning  overflow note  pipeline/1  1 diagram is too small to read here. Click to open full screen.",
+      "small.md: 1 warning in 2 slides",
+      "",
+    ].join("\n"),
+  );
+  expect(run.stderr).toBe("");
+  expect(run.code).toBe(0);
+
+  const strict = await check(["--strict", "small.md"], dir);
+  expect(strict.stdout).toBe(run.stdout);
+  expect(strict.code).toBe(1);
 });
 
 test("a document whose slides all fit passes with exit 0", async () => {
@@ -147,26 +191,54 @@ test("the JSON form carries the same findings for a script to read", async () =>
 
   const report = JSON.parse(run.stdout) as {
     findings: number;
+    errors: number;
+    warnings: number;
     files: {
       file: string;
       slides: number;
-      findings: { kind: string; address: string; title: string; line: number; message: string }[];
+      findings: {
+        kind: string;
+        severity: string;
+        address: string;
+        title: string;
+        line: number;
+        message: string;
+      }[];
     }[];
   };
-  expect(report.findings).toBe(3);
+  expect(report.findings).toBe(4);
+  expect(report.errors).toBe(3);
+  expect(report.warnings).toBe(1);
   expect(report.files).toHaveLength(1);
   expect(report.files[0]?.file).toBe("design.md");
-  expect(report.files[0]?.findings.map(({ kind, title, line }) => ({ kind, title, line }))).toEqual(
-    [
-      { kind: "overflow-note", title: "Tall code", line: TALL_CODE_LINE },
-      { kind: "overflow-note", title: "Text then code", line: TEXT_THEN_CODE_LINE },
-      { kind: "diagram-error", title: "Broken diagram", line: BROKEN_DIAGRAM_LINE },
-    ],
-  );
+  expect(
+    report.files[0]?.findings.map(({ kind, severity, title, line }) => ({
+      kind,
+      severity,
+      title,
+      line,
+    })),
+  ).toEqual([
+    { kind: "overflow-note", severity: "error", title: "Tall code", line: TALL_CODE_LINE },
+    {
+      kind: "overflow-note",
+      severity: "error",
+      title: "Text then code",
+      line: TEXT_THEN_CODE_LINE,
+    },
+    {
+      kind: "diagram-error",
+      severity: "error",
+      title: "Broken diagram",
+      line: BROKEN_DIAGRAM_LINE,
+    },
+    { kind: "overflow-note", severity: "warning", title: "Wide diagram", line: WIDE_DIAGRAM_LINE },
+  ]);
   expect(report.files[0]?.findings.map((f) => f.address)).toEqual([
     "tall-code/1",
     "text-then-code/2",
     "broken-diagram/1",
+    "wide-diagram/1",
   ]);
   expect(run.code).toBe(1);
 });
@@ -188,6 +260,10 @@ test("the GitHub form prints one annotation per finding, on the section's line",
       `^::error file=design\\.md,line=${BROKEN_DIAGRAM_LINE},title=docwalk diagram error \\(broken-diagram/1\\)::This diagram could not be rendered`,
     ),
   );
+  expect(lines[3]).toBe(
+    `::warning file=design.md,line=${WIDE_DIAGRAM_LINE},title=docwalk overflow note (wide-diagram/1)::1 diagram is too small to read here. Click to open full screen.`,
+  );
+  expect(lines).toHaveLength(4);
   expect(run.code).toBe(1);
 });
 

@@ -2,6 +2,12 @@
 
 export interface Finding {
   kind: "overflow-note" | "diagram-error";
+  /**
+   * An error fails the run. A warning is listed and fails it only under
+   * `--strict`: a note that reports nothing but a diagram too small to read
+   * (decision 188).
+   */
+  severity: "error" | "warning";
   /** The slide's address, `<section-id>/<n>` (rule 7). */
   address: string;
   /** The section's title. */
@@ -33,24 +39,28 @@ function imagesNotice(n: number): string {
     : `${n} images were not loaded, so their height was not measured`;
 }
 
+const tally = (findings: readonly Finding[]) => ({
+  errors: findings.filter((f) => f.severity === "error").length,
+  warnings: findings.filter((f) => f.severity === "warning").length,
+});
+
 export function formatText(results: readonly FileResult[]): string {
   const lines: string[] = [];
   for (const { file, slides, findings, imagesNotLoaded } of results) {
     for (const f of findings) {
       const where = f.line === null ? file : `${file}:${f.line}`;
       const message = f.message.replaceAll(/\s+/g, " ").trim();
-      lines.push(`${where}  ${KIND_NAMES[f.kind]}  ${f.address}  ${message}`);
+      lines.push(`${where}  ${f.severity}  ${KIND_NAMES[f.kind]}  ${f.address}  ${message}`);
     }
     if (findings.length === 0) {
       lines.push(`${file}: no findings in ${count(slides, "slide")}`);
     } else {
-      const kinds = (["overflow-note", "diagram-error"] as const)
-        .map((kind) => [kind, findings.filter((f) => f.kind === kind).length] as const)
-        .filter(([, n]) => n > 0)
-        .map(([kind, n]) => count(n, KIND_NAMES[kind]));
-      lines.push(
-        `${file}: ${count(findings.length, "finding")} in ${count(slides, "slide")} (${kinds.join(", ")})`,
-      );
+      const { errors, warnings } = tally(findings);
+      const counts = [
+        ...(errors > 0 ? [count(errors, "error")] : []),
+        ...(warnings > 0 ? [count(warnings, "warning")] : []),
+      ];
+      lines.push(`${file}: ${counts.join(", ")} in ${count(slides, "slide")}`);
     }
     if (imagesNotLoaded > 0) lines.push(`${file}: ${imagesNotice(imagesNotLoaded)}`);
   }
@@ -74,7 +84,7 @@ export function formatGithub(results: readonly FileResult[]): string {
         ...(f.line === null ? [] : [`line=${f.line}`]),
         `title=${escapeProperty(`docwalk ${KIND_NAMES[f.kind]} (${f.address})`)}`,
       ];
-      lines.push(`::error ${properties.join(",")}::${escapeData(f.message)}`);
+      lines.push(`::${f.severity} ${properties.join(",")}::${escapeData(f.message)}`);
     }
     if (imagesNotLoaded > 0) {
       lines.push(
@@ -86,11 +96,16 @@ export function formatGithub(results: readonly FileResult[]): string {
 }
 
 export function formatJson(results: readonly FileResult[]): string {
-  const findings = results.reduce((sum, r) => sum + r.findings.length, 0);
-  return `${JSON.stringify({ findings, files: results }, null, 2)}\n`;
+  const all = results.flatMap((r) => r.findings);
+  const report = { findings: all.length, ...tally(all), files: results };
+  return `${JSON.stringify(report, null, 2)}\n`;
 }
 
-/** 0 when no file has a finding, 1 otherwise; 2 is the caller's, for a run that broke. */
-export function exitCode(results: readonly FileResult[]): 0 | 1 {
-  return results.some((r) => r.findings.length > 0) ? 1 : 0;
+/**
+ * 1 when any file has an error, or a warning under `--strict`; 0 otherwise.
+ * 2 is the caller's, for a run that broke.
+ */
+export function exitCode(results: readonly FileResult[], options: { strict: boolean }): 0 | 1 {
+  const { errors, warnings } = tally(results.flatMap((r) => r.findings));
+  return errors > 0 || (options.strict && warnings > 0) ? 1 : 0;
 }

@@ -4,7 +4,9 @@ import { exitCode, formatGithub, formatJson, formatText, type FileResult } from 
 /**
  * What docwalk-check prints (decision 180). People read the text form in a
  * terminal, GitHub reads the workflow commands, scripts read the JSON; all
- * three must name the slide by its address (rule 7) and carry the note.
+ * three must name the slide by its address (rule 7), carry the note and say
+ * whether it fails the run (an error) or is only listed (a warning,
+ * decision 188).
  */
 const clean: FileResult = {
   file: "docs/clean.md",
@@ -19,6 +21,7 @@ const flagged: FileResult = {
   findings: [
     {
       kind: "overflow-note",
+      severity: "error",
       address: "tall-code/2",
       title: "Tall code",
       line: 7,
@@ -26,6 +29,7 @@ const flagged: FileResult = {
     },
     {
       kind: "diagram-error",
+      severity: "error",
       address: "flow/1",
       title: "Flow",
       line: 40,
@@ -35,18 +39,53 @@ const flagged: FileResult = {
   imagesNotLoaded: 2,
   blockedRequests: [],
 };
+const small: FileResult = {
+  file: "docs/map.md",
+  slides: 4,
+  findings: [
+    {
+      kind: "overflow-note",
+      severity: "warning",
+      address: "pipeline/1",
+      title: "Pipeline",
+      line: 12,
+      message: "1 diagram is too small to read here. Click to open full screen.",
+    },
+  ],
+  imagesNotLoaded: 0,
+  blockedRequests: [],
+};
 
 describe("formatText", () => {
-  it("prints one line per finding as file:line, kind, address and note, then a summary", () => {
+  it("prints one line per finding as file:line, severity, kind, address and note, then a summary", () => {
     expect(formatText([flagged])).toBe(
       [
-        "docs/design.md:7  overflow note  tall-code/2  Does not fit: 480 px too tall. Scroll inside the slide.",
+        "docs/design.md:7  error  overflow note  tall-code/2  Does not fit: 480 px too tall. Scroll inside the slide.",
         // A parse error has several lines; one finding stays one line.
-        "docs/design.md:40  diagram error  flow/1  This diagram could not be rendered: Parse error on line 2: A --> -------^",
-        "docs/design.md: 2 findings in 12 slides (1 overflow note, 1 diagram error)",
+        "docs/design.md:40  error  diagram error  flow/1  This diagram could not be rendered: Parse error on line 2: A --> -------^",
+        "docs/design.md: 2 errors in 12 slides",
         "docs/design.md: 2 images were not loaded, so their height was not measured",
         "",
       ].join("\n"),
+    );
+  });
+
+  it("lists a warning and counts errors and warnings apart in the summary", () => {
+    // Why: a reader must see from the summary whether the file fails the run.
+    expect(formatText([small])).toBe(
+      [
+        "docs/map.md:12  warning  overflow note  pipeline/1  1 diagram is too small to read here. Click to open full screen.",
+        "docs/map.md: 1 warning in 4 slides",
+        "",
+      ].join("\n"),
+    );
+    const both = {
+      ...flagged,
+      findings: [...flagged.findings, ...small.findings],
+      imagesNotLoaded: 0,
+    };
+    expect(formatText([both]).trimEnd().split("\n").at(-1)).toBe(
+      "docs/design.md: 2 errors, 1 warning in 12 slides",
     );
   });
 
@@ -60,8 +99,8 @@ describe("formatText", () => {
     const result = { ...flagged, findings: [{ ...finding!, line: null }], imagesNotLoaded: 1 };
     expect(formatText([result])).toBe(
       [
-        "docs/design.md  overflow note  tall-code/2  Does not fit: 480 px too tall. Scroll inside the slide.",
-        "docs/design.md: 1 finding in 12 slides (1 overflow note)",
+        "docs/design.md  error  overflow note  tall-code/2  Does not fit: 480 px too tall. Scroll inside the slide.",
+        "docs/design.md: 1 error in 12 slides",
         "docs/design.md: 1 image was not loaded, so its height was not measured",
         "",
       ].join("\n"),
@@ -70,12 +109,14 @@ describe("formatText", () => {
 });
 
 describe("formatGithub", () => {
-  it("prints an error command per finding and a notice for unmeasured images", () => {
-    expect(formatGithub([clean, flagged])).toBe(
+  it("prints an error or warning command per finding and a notice for unmeasured images", () => {
+    expect(formatGithub([clean, flagged, small])).toBe(
       [
         "::error file=docs/design.md,line=7,title=docwalk overflow note (tall-code/2)::Does not fit: 480 px too tall. Scroll inside the slide.",
         "::error file=docs/design.md,line=40,title=docwalk diagram error (flow/1)::This diagram could not be rendered: Parse error on line 2:%0A  A -->%0A-------^",
         "::notice file=docs/design.md,title=docwalk-check::2 images were not loaded, so their height was not measured",
+        // GitHub shows a warning annotation in yellow, apart from the errors that fail the job.
+        "::warning file=docs/map.md,line=12,title=docwalk overflow note (pipeline/1)::1 diagram is too small to read here. Click to open full screen.",
         "",
       ].join("\n"),
     );
@@ -90,6 +131,7 @@ describe("formatGithub", () => {
       findings: [
         {
           kind: "diagram-error",
+          severity: "error",
           address: "x,y:z/1",
           title: "x",
           line: 3,
@@ -108,19 +150,30 @@ describe("formatGithub", () => {
 });
 
 describe("formatJson", () => {
-  it("is one object with the total and each file's result unchanged", () => {
-    expect(JSON.parse(formatJson([clean, flagged]))).toEqual({
-      findings: 2,
-      files: [clean, flagged],
+  it("is one object with the totals and each file's result unchanged", () => {
+    expect(JSON.parse(formatJson([clean, flagged, small]))).toEqual({
+      findings: 3,
+      errors: 2,
+      warnings: 1,
+      files: [clean, flagged, small],
     });
   });
 });
 
 describe("exitCode", () => {
-  it("is 0 only when no file has a finding", () => {
-    expect(exitCode([clean])).toBe(0);
-    expect(exitCode([clean, flagged])).toBe(1);
+  it("is 1 when any file has an error, and 0 when there are only warnings", () => {
+    expect(exitCode([clean], { strict: false })).toBe(0);
+    expect(exitCode([clean, flagged], { strict: false })).toBe(1);
+    // Decision 188: a diagram too small to read is listed, never a failure.
+    expect(exitCode([clean, small], { strict: false })).toBe(0);
     // Unmeasured images are a notice: they do not fail the run.
-    expect(exitCode([{ ...clean, imagesNotLoaded: 4 }])).toBe(0);
+    expect(exitCode([{ ...clean, imagesNotLoaded: 4 }], { strict: false })).toBe(0);
+  });
+
+  it("fails on warnings too with --strict", () => {
+    // Why: a team that wants every diagram readable at slide size asks for it.
+    expect(exitCode([clean, small], { strict: true })).toBe(1);
+    expect(exitCode([clean], { strict: true })).toBe(0);
+    expect(exitCode([{ ...clean, imagesNotLoaded: 4 }], { strict: true })).toBe(0);
   });
 });

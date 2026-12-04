@@ -169,11 +169,23 @@ export async function startChecker(options: {
             };
             const note = slide.querySelector<HTMLElement>(".docwalk-overflow");
             if (note && !note.hidden) {
-              findings.push({ kind: "overflow-note", ...at, message: note.textContent ?? "" });
+              // The note's data-kinds lists what it reports (src/deck/pages.ts).
+              // Only a note about a small diagram and nothing else is a
+              // warning; one that also reports content that does not fit, or
+              // names no kind, fails the run.
+              const kinds = (note.dataset["kinds"] ?? "").split(" ");
+              const severity =
+                kinds.includes("too-small") && !kinds.includes("overflow") ? "warning" : "error";
+              findings.push({
+                kind: "overflow-note",
+                severity,
+                ...at,
+                message: note.textContent ?? "",
+              });
             }
             for (const host of slide.querySelectorAll(".docwalk-diagram-error")) {
               const message = host.querySelector(".docwalk-diagnostic")?.textContent ?? "";
-              findings.push({ kind: "diagram-error", ...at, message });
+              findings.push({ kind: "diagram-error", severity: "error", ...at, message });
             }
           }
           const images = pages.flatMap((slide) => [

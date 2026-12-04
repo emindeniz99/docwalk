@@ -55,7 +55,7 @@ async function run(options: Options): Promise<number> {
     await checker?.close();
   }
   process.stdout.write(FORMATTERS[options.format](results));
-  return exitCode(results);
+  return exitCode(results, options);
 }
 
 const parsed = parseArgs(process.argv.slice(2));
