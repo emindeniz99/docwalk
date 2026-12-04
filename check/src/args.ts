@@ -9,6 +9,8 @@ export interface Options {
   /** What the app's `?level=` takes: `auto`, one heading depth, or a list. */
   level: string;
   timeoutMs: number;
+  /** Warnings fail the run too (decision 188). */
+  strict: boolean;
 }
 
 export type Parsed =
@@ -26,9 +28,14 @@ Options:
   --format <text|json|github>  output form (default: text)
   --level <auto|1-6|1,3>       slide level, as the app's ?level= (default: auto)
   --timeout <seconds>          longest wait for one document (default: 60)
+  --strict                     fail on warnings too
   -h, --help                   show this text
 
-Exit codes: 0 no findings, 1 findings, 2 usage or render error.
+A diagram too small to read at slide size is a warning; a slide whose
+content does not fit and a diagram that cannot be drawn are errors.
+
+Exit codes: 0 no errors (warnings allowed unless --strict), 1 errors, or
+warnings with --strict, 2 usage or render error.
 `;
 
 const LEVEL = /^(auto|[1-6](,[1-6])*)$/;
@@ -37,7 +44,13 @@ const isFormat = (value: string): value is Format => (FORMATS as readonly string
 const error = (message: string): Parsed => ({ kind: "error", message });
 
 export function parseArgs(argv: readonly string[]): Parsed {
-  const options: Options = { files: [], format: "text", level: "auto", timeoutMs: 60_000 };
+  const options: Options = {
+    files: [],
+    format: "text",
+    level: "auto",
+    timeoutMs: 60_000,
+    strict: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] ?? "";
     if (arg === "--") {
@@ -45,12 +58,17 @@ export function parseArgs(argv: readonly string[]): Parsed {
       break;
     }
     if (arg === "--help" || arg === "-h") return { kind: "help" };
+    if (arg === "--strict") {
+      options.strict = true;
+      continue;
+    }
     if (!arg.startsWith("-")) {
       options.files.push(arg);
       continue;
     }
     const equals = arg.indexOf("=");
     const name = equals < 0 ? arg : arg.slice(0, equals);
+    if (name === "--strict") return error("--strict takes no value");
     if (name !== "--format" && name !== "--level" && name !== "--timeout") {
       return error(`unknown option ${name}`);
     }

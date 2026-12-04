@@ -932,13 +932,19 @@ then code.
    to another origin is aborted, and the deck writes each section's source
    line on its slides (`data-line`). Tests: `e2e/check.spec.ts` (7, the built
    bin, Chromium) and `check/src/*.test.ts` (15).
+   - Done 2026-12-04 (decisions 188 and 192, on `feat/check-warnings`): a
+     note that reports only a diagram too small to read is a warning, listed
+     in every form (`severity` in JSON, `::warning` for GitHub) and failing
+     the run only with `--strict`; the deck's note names its kinds in
+     `data-kinds`. Relative images load from the document's folder, served
+     at the page's own path on 127.0.0.1, images only, nothing outside the
+     folder. Tests: `e2e/check.spec.ts` (10), `check/src/*.test.ts` (24),
+     one in `src/deck/overflowNote.browser.test.ts`.
    - Left open, each the owner's call: publishing `docwalk-check` to npm
-     (the tarball is 5.9 MB, since it carries the app's build); a reusable
-     workflow for other repositories; a list of accepted findings, since a
-     "too small to read" diagram note fails the check like any other;
-     loading relative images from the document's folder, which the check
-     counts and does not measure today; the block's own line in place of the
-     section's.
+     (the tarball is 5.9 MB, since it carries the app's build; decision 188
+     says later, with `docwalk-mcp`); a reusable workflow for other
+     repositories; a list of accepted findings; the block's own line in
+     place of the section's.
    - Not verified: Firefox and WebKit (the check is Chromium only); a
      Playwright older or newer than 1.64.1; Windows and macOS.
 2. Done 2026-12-03 (decision 181, the lead's reading; waits for the owner):

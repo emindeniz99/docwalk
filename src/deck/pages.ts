@@ -73,10 +73,17 @@ export function flagPages(
   return measurements;
 }
 
-/** Show, update or hide a page's note for `m`; true when it changed. */
+/**
+ * Show, update or hide a page's note for `m`; true when it changed. The note's
+ * `data-kinds` lists what it reports, `overflow` and `too-small`, so a tool
+ * reading the page (docwalk-check, decision 188) need not parse its text.
+ */
 function showNote(page: HTMLElement | undefined, m: SlideMeasurement | undefined): boolean {
   const diagnostic = page?.querySelector<HTMLElement>(".docwalk-overflow");
   if (!diagnostic || !m) return false;
+  const kinds = [m.overflows && "overflow", m.tooSmall > 0 && "too-small"].filter(Boolean);
+  if (kinds.length > 0) diagnostic.dataset["kinds"] = kinds.join(" ");
+  else delete diagnostic.dataset["kinds"];
   const flagged = m.overflows || m.tooSmall > 0;
   const text = flagged ? describeOverflow(m) : "";
   if (diagnostic.hidden === !flagged && (!flagged || diagnostic.textContent === text)) return false;

@@ -1,15 +1,16 @@
 import { randomBytes } from "node:crypto";
-import { createReadStream, existsSync, statSync } from "node:fs";
-import { createServer, type Server } from "node:http";
-import { extname, join, resolve, sep } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { Browser } from "playwright";
 import type { FileResult, Finding } from "./report.ts";
+import { startServer } from "./serve.ts";
 
 /**
  * Renders a document with the app itself and reads the findings off the page
- * (decision 180). The app's build is served from this machine only, the
- * document enters as the draft, and every request to another origin is
- * aborted, so the check works with no network and sends nothing.
+ * (decision 180). The app's build and the document's folder are served from
+ * this machine only (serve.ts), the document enters as the draft, and every
+ * request to another origin is aborted, so the check works with no network
+ * and sends nothing.
  */
 
 /** A run that broke: exit 2, never a finding. */
@@ -21,49 +22,6 @@ export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
 const DRAFT_STORAGE_KEY = "docwalk.draft";
 /** The window e2e uses. Pages are measured on the 1280 by 720 slide, so its size does not change them. */
 const VIEWPORT = { width: 1440, height: 900 };
-
-const TYPES: Record<string, string> = {
-  ".css": "text/css",
-  ".html": "text/html",
-  ".ico": "image/x-icon",
-  ".js": "text/javascript",
-  ".json": "application/json",
-  ".png": "image/png",
-  ".svg": "image/svg+xml",
-  ".ttf": "font/ttf",
-  ".txt": "text/plain",
-  ".wasm": "application/wasm",
-  ".webmanifest": "application/manifest+json",
-  ".woff": "font/woff",
-  ".woff2": "font/woff2",
-};
-
-/** Serves the files of `appDir`, and nothing outside it, on a free local port. */
-async function serveApp(appDir: string): Promise<{ origin: string; server: Server }> {
-  const root = resolve(appDir);
-  const server = createServer((request, response) => {
-    let file: string;
-    try {
-      const { pathname } = new URL(request.url ?? "/", "http://localhost");
-      file = resolve(root, `.${decodeURIComponent(pathname)}`);
-    } catch {
-      response.writeHead(400).end();
-      return;
-    }
-    if (file === root) file = join(root, "index.html");
-    if (!file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) {
-      response.writeHead(404).end();
-      return;
-    }
-    response.writeHead(200, {
-      "content-type": TYPES[extname(file)] ?? "application/octet-stream",
-    });
-    createReadStream(file).pipe(response);
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const { port } = server.address() as { port: number };
-  return { origin: `http://127.0.0.1:${port}`, server };
-}
 
 async function launch(): Promise<Browser> {
   let playwright: typeof import("playwright");
@@ -91,7 +49,8 @@ async function launch(): Promise<Browser> {
 export type PageResult = Omit<FileResult, "file">;
 
 export interface Checker {
-  check(markdown: string): Promise<PageResult>;
+  /** Renders `markdown`; its relative images load from `folder` (decision 188). */
+  check(markdown: string, folder: string): Promise<PageResult>;
   close(): Promise<void>;
 }
 
@@ -105,16 +64,18 @@ export async function startChecker(options: {
     throw new CheckError(`The app's build is missing from ${appDir}.`);
   }
   const browser = await launch();
-  const { origin, server } = await serveApp(appDir);
+  const server = await startServer(appDir);
+  const { origin } = server;
 
   return {
-    async check(markdown) {
+    async check(markdown, folder) {
       const context = await browser.newContext({
         viewport: VIEWPORT,
         // Notes are read as text, so the interface language is fixed.
         locale: "en-US",
         serviceWorkers: "block",
       });
+      const mount = server.mount(folder);
       try {
         const blockedRequests: string[] = [];
         await context.route(
@@ -140,7 +101,7 @@ export async function startChecker(options: {
           JSON.stringify({ markdown, source: { kind: "file", name } }),
         ] as const);
         const page = await context.newPage();
-        await page.goto(`${origin}/?level=${level}`);
+        await page.goto(`${origin}${mount.path}?level=${level}`);
         // The status bar counts slides once the deck has paginated and
         // flagged every page (rule 4's order is the app's own).
         try {
@@ -169,11 +130,23 @@ export async function startChecker(options: {
             };
             const note = slide.querySelector<HTMLElement>(".docwalk-overflow");
             if (note && !note.hidden) {
-              findings.push({ kind: "overflow-note", ...at, message: note.textContent ?? "" });
+              // The note's data-kinds lists what it reports (src/deck/pages.ts).
+              // Only a note about a small diagram and nothing else is a
+              // warning; one that also reports content that does not fit, or
+              // names no kind, fails the run.
+              const kinds = (note.dataset["kinds"] ?? "").split(" ");
+              const severity =
+                kinds.includes("too-small") && !kinds.includes("overflow") ? "warning" : "error";
+              findings.push({
+                kind: "overflow-note",
+                severity,
+                ...at,
+                message: note.textContent ?? "",
+              });
             }
             for (const host of slide.querySelectorAll(".docwalk-diagram-error")) {
               const message = host.querySelector(".docwalk-diagnostic")?.textContent ?? "";
-              findings.push({ kind: "diagram-error", ...at, message });
+              findings.push({ kind: "diagram-error", severity: "error", ...at, message });
             }
           }
           const images = pages.flatMap((slide) => [
@@ -197,12 +170,12 @@ export async function startChecker(options: {
         return { ...result, blockedRequests: [...new Set(blockedRequests)] };
       } finally {
         await context.close();
+        mount.unmount();
       }
     },
     async close() {
       await browser.close();
-      server.closeAllConnections();
-      await new Promise((done) => server.close(done));
+      await server.close();
     },
   };
 }

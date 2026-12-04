@@ -1,7 +1,8 @@
 # docwalk-check
 
 Fails a pull request when a Markdown document has a slide that does not fit
-or a diagram that cannot be drawn.
+or a diagram that cannot be drawn, and warns about a diagram too small to
+read at slide size.
 
 It renders each file with docwalk's own app in headless Chromium and reads
 the result off the page, so it reports what an audience would see: slides
@@ -10,15 +11,16 @@ are paginated and measured after fonts, code colours, Mermaid and images
 
 ```text
 $ docwalk-check docs/design.md
-docs/design.md:7  overflow note  tall-code/1  Does not fit: 1147 px too tall. Scroll inside the slide.
-docs/design.md:72  overflow note  text-then-code/2  Does not fit: 1147 px too tall. Scroll inside the slide.
-docs/design.md:146  diagram error  broken-diagram/1  This diagram could not be rendered: Parse error on line 4:
-docs/design.md: 3 findings in 7 slides (2 overflow notes, 1 diagram error)
+docs/design.md:7  error  overflow note  tall-code/1  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:72  error  overflow note  text-then-code/2  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:146  error  diagram error  broken-diagram/1  This diagram could not be rendered: Parse error on line 4:
+docs/design.md:153  warning  overflow note  wide-diagram/1  1 diagram is too small to read here. Click to open full screen.
+docs/design.md: 3 errors, 1 warning in 8 slides
 ```
 
 Each finding names the file and the line where the slide's section starts,
-then the slide's address (`<section-id>/<page>`), the form a docwalk link
-takes.
+its severity, then the slide's address (`<section-id>/<page>`), the form a
+docwalk link takes.
 
 ## Run it
 
@@ -93,17 +95,30 @@ second repository yet.
 | `--format github`          | Workflow commands; GitHub shows them as annotations on the diff.    |
 | `--level <auto\|1-6\|1,3>` | The slide level, as the app's `?level=`. Default `auto`.            |
 | `--timeout <seconds>`      | The longest wait for one document. Default 60.                      |
+| `--strict`                 | Warnings fail the run too.                                          |
 
-Exit codes: `0` no findings, `1` findings, `2` a usage error or a run that
-broke (an unreadable file, no browser, a timeout). A CI step can tell "the
+Exit codes: `0` no errors (warnings are allowed unless `--strict`), `1` an
+error, or a warning under `--strict`, `2` a usage error or a run that broke
+(an unreadable file, no browser, a timeout). A CI step can tell "the
 document has findings" from "the check did not run".
 
 ## What counts
 
-- **Overflow note:** a slide that shows docwalk's note, the same slides the
-  app's status bar counts. That includes a block too tall or too wide for a
-  slide and a diagram too small to read at slide size.
-- **Diagram error:** a Mermaid diagram that could not be drawn.
+- **Overflow note, error:** a slide whose content does not fit: a block too
+  tall or too wide for the slide, a code block or equation wider than it, or
+  a diagram clipped in its frame.
+- **Overflow note, warning:** a slide whose only note is a diagram too small
+  to read at slide size. The audience can still open it full screen, so it
+  fails the run only with `--strict`. A slide whose note also says its
+  content does not fit is one error.
+- **Diagram error:** a Mermaid diagram that could not be drawn. Always an
+  error.
+
+Together these are the slides the app's status bar counts. In `json` every
+finding has a `severity` (`error` or `warning`) and the object has `errors`
+and `warnings` totals; `github` prints errors as `::error` and warnings as
+`::warning`, which GitHub shows in yellow. `--strict` changes the exit code
+only, not the severity printed.
 
 There is no list of accepted findings: a finding goes away when the slide
 fits.
@@ -112,14 +127,22 @@ fits.
 
 - The result is Chromium's. Page cuts can differ a little in Firefox and
   Safari.
-- Images are not loaded. Remote images stay blocked, as in the app, and a
-  relative path has no file behind it here. The report counts them, because
-  a slide measured without its image may be taller in a talk.
+- Remote images stay blocked, as in the app. The report counts them, and
+  any local image it could not load, because a slide measured without its
+  image may be taller in a talk.
 - A file over docwalk's 2 MB document limit is refused.
+
+## Local images
+
+An image with a relative path (`![chart](img/chart.png)`) loads from the
+folder the Markdown file sits in, so the slide is measured with it. The
+check serves that folder for the one document and hands out images only.
+A path that leaves the folder, with `..` or through a symlink, gets nothing,
+and the image counts as not loaded.
 
 ## Network
 
-The check serves the app from `127.0.0.1`, hands it the document inside the
-browser and aborts every request to another origin. A document cannot make
-the machine call out; a request the page tried anyway is printed as a
-warning.
+The check serves the app and the document's folder from `127.0.0.1`, hands
+it the document inside the browser and aborts every request to another
+origin. A document cannot make the machine call out; a request the page
+tried anyway is printed as a warning.

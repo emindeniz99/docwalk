@@ -15,15 +15,30 @@ describe("parseArgs", () => {
         format: "text",
         level: "auto",
         timeoutMs: 60_000,
+        strict: false,
       },
     });
+  });
+
+  it("makes warnings fail the run with --strict", () => {
+    // Decision 188: a diagram too small to read is a warning unless the team asks otherwise.
+    expect(parseArgs(["--strict", "a.md"])).toMatchObject({ options: { strict: true } });
+    expect(parseArgs(["a.md", "--strict"])).toMatchObject({ options: { strict: true } });
+    // A flag takes no value: `--strict=no` must not pass as strict or as a file.
+    expect(parseArgs(["--strict=no", "a.md"])).toMatchObject({ kind: "error" });
   });
 
   it("takes the format, the slide level and the timeout", () => {
     expect(parseArgs(["--format", "github", "--level", "1,3", "--timeout", "120", "a.md"])).toEqual(
       {
         kind: "run",
-        options: { files: ["a.md"], format: "github", level: "1,3", timeoutMs: 120_000 },
+        options: {
+          files: ["a.md"],
+          format: "github",
+          level: "1,3",
+          timeoutMs: 120_000,
+          strict: false,
+        },
       },
     );
     expect(parseArgs(["--format=json", "a.md"])).toMatchObject({ options: { format: "json" } });
