@@ -12,6 +12,7 @@ import { LASER_SIZE } from "../annotate/laserTrail";
 import { parseMarkdown } from "../sectioning/sectionize";
 import MapView from "./MapView";
 import {
+  COLUMN_PANE,
   currentIds,
   frame,
   frameEl,
@@ -76,8 +77,8 @@ interface Mounted {
 }
 
 /** MapView with the laser held outside it, as App holds it, once its first placement is shown. */
-async function mount(markdown = DOC): Promise<Mounted> {
-  const container = await mapContainer(PANE);
+async function mount(markdown = DOC, size = PANE): Promise<Mounted> {
+  const container = await mapContainer(size);
   const root = parseMarkdown(markdown);
   const asked: boolean[] = [];
   function Harness() {
@@ -330,7 +331,8 @@ describe("pointing with a mouse or pen (decision 149, Pointing)", () => {
   });
 
   test("a click on a code block opens no focus view, and a click on the whole map chooses no frame", async () => {
-    const m = await mount();
+    // A narrow pane, so Beta is on screen at the whole map (decision 190).
+    const m = await mount(DOC, COLUMN_PANE);
     const pre = frameEl(m.container, "alpha").querySelector<HTMLElement>("pre")!;
     await expect.poll(() => pre.dataset["docwalkFocus"], { timeout: 20_000 }).toBe("code");
     m.pane.focus();
@@ -555,7 +557,8 @@ describe("after the review of row 149", () => {
   });
 
   test("a pointing press on a heading chooses no frame when the laser goes off before the release", async () => {
-    const m = await mount();
+    // A narrow pane, so Beta is on screen at the whole map (decision 190).
+    const m = await mount(DOC, COLUMN_PANE);
     m.pane.focus();
     // The whole map: a click on a frame's heading would choose it (decision 145).
     await press("0");

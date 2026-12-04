@@ -12,7 +12,7 @@ import {
   MIN_FRAME_HEIGHT,
   placeFrames,
 } from "./layout";
-import { fitAll } from "./camera";
+import { FIT_MARGIN, fitFrame } from "./camera";
 
 const fixture = readFileSync(new URL("../../fixtures/ledger-redesign.md", import.meta.url), "utf8");
 
@@ -325,24 +325,24 @@ describe("placeFrames: rectangles from measured heights (decisions 139 and 174)"
   });
 });
 
-describe("the whole map is the one column fitted to the pane (decision 174)", () => {
-  test("every frame of the fixture is on screen, centred on one vertical line", () => {
-    // The `0` key: one column of 40 frames, a tall narrow map, so the pane's
-    // height sets the scale and the column sits in the middle of its width.
+describe("the whole map is the column at the pane's width, from its top (decisions 174 and 190)", () => {
+  test("every frame of the fixture spans the pane's width inside the margin, on one vertical line, the first at the top", () => {
+    // The `0` key: one column of 40 frames, a tall narrow map. Fitted to the pane's height it
+    // was a strip nobody could read (decision 190), so the width sets the scale and the
+    // reader scrolls down from the first frame.
     const { frames, bounds } = placeFrames(mapColumns(plan(fixture)), new Map());
     expect(bounds.width).toBe(FRAME_WIDTH);
     const pane = { width: 1200, height: 800 };
-    const { x, y, scale } = fitAll(bounds, pane);
+    const { x, y, scale } = fitFrame({ x: 0, y: 0, width: bounds.width }, bounds, pane);
     expect(frames).toHaveLength(40);
     for (const f of frames) {
       const left = x + f.x * scale;
-      const top = y + f.y * scale;
-      expect(left + (f.width * scale) / 2).toBeCloseTo(pane.width / 2, 6);
-      expect(left).toBeGreaterThanOrEqual(0);
-      expect(left + f.width * scale).toBeLessThanOrEqual(pane.width);
-      expect(top).toBeGreaterThanOrEqual(0);
-      expect(top + f.height * scale).toBeLessThanOrEqual(pane.height);
+      expect(left).toBeCloseTo(FIT_MARGIN, 6);
+      expect(left + f.width * scale).toBeCloseTo(pane.width - FIT_MARGIN, 6);
     }
+    expect(y + frames[0]!.y * scale).toBeCloseTo(FIT_MARGIN, 6);
+    const last = frames.at(-1)!;
+    expect(y + last.y * scale, "the last frame lies further down").toBeGreaterThan(pane.height);
   });
 });
 

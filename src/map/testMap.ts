@@ -13,6 +13,12 @@ import { FRAME_WIDTH } from "./layout";
 /** The pane most tests open the map in. */
 export const PANE = { width: 1200, height: 700 };
 
+/**
+ * A narrow, tall pane: with the column at the pane's width (`0`, decision 190)
+ * its first four frames are on screen, so a test can click one of them.
+ */
+export const COLUMN_PANE = { width: 400, height: 1400 };
+
 export const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 export async function frames(n: number) {
