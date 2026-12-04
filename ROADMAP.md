@@ -891,6 +891,35 @@ smallest first; each needs a failing test before code:
   `localStorage`, so no `storage` event crosses between them. A -1 at line
   190 needs the layer off the deck pane after `penLayerOn` saw it, which only
   a second rebuild of the same deck explains; nothing found starts one.
+  Still not reproduced on 2026-12-04, with three browser files at once as
+  `pnpm check` runs them (the pinned runs above started one file at a time,
+  see `docs/research/2026-12-04-load-flakes.md`): 0 of 65 runs on two busy
+  cores at load 7 to 23, and a probe copy that logs every rebuild and layer
+  move passed 25 of 25. Typing makes one rebuild; the layer leaves the deck
+  for about 200 ms and is back before `penLayerOn` returns. Also ruled out: a
+  dependency of the deck's rebuild effect changing, a null document, a
+  section or level change, a comments reload (that fails at line 193 with 0),
+  and throttled frames.
+- Flaky tests under load, fixed 2026-12-04 on `test/load-flakes`
+  (`docs/research/2026-12-04-load-flakes.md`), each counted in runs of the
+  four files on two busy cores, three files at once, before and after:
+  - `pacing.browser.test.ts`, "pause holds…" (1 of 5 before, 0 of 60 after):
+    `advanceTimersByTimeAsync` waits a real timer turn per fake timer, 720
+    turns for eight minutes, past 15 s under load. `tick` fires them with
+    `advanceTimersByTime`.
+  - `presenter.browser.test.ts`, "a long document" (5 of 5, 0 of 60): the
+    fake audience never answered the window's hellos, so a build longer than
+    5 s read as "Disconnected". It now answers them as `startPresenterBridge`
+    does.
+  - `highlight.browser.test.ts`, "cpp blocks are coloured" (2 of 5, 0 of
+    50): a cold cpp grammar took up to 5.5 s to load against the 5 s
+    highlight wait, and the worker watchdog stopped the worker mid-load. The
+    test loads the grammar first; decision 201 keeps the watchdog off loads.
+  - `presenter.browser.test.ts`, "previews go through the same sanitizer…",
+    found on the way and only with eight spinners (14 of 47 before, 0 of 15
+    after; 0 of 25 with four): the preview waits for its image `x`, a
+    request to the Vitest server that took up to 1.03 s against a 1 s poll.
+    The test waits for that request's answer, then for the preview.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
