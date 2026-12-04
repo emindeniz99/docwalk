@@ -268,6 +268,17 @@ describe("presenter view", () => {
       "[link](javascript:globalThis.docwalkPwned=1)",
     ].join("\n");
     const addresses = sectionize(parseMarkdown(markdown), "auto").sections.map((s) => `${s.id}/1`);
+    // A preview is built once its images have loaded or failed (`settled`), and `x` is a
+    // request to the test server: 0.8 to 1.0 s beside two other test files on two busy
+    // cores, the whole of the poll below. Wait for that answer, then for the preview.
+    let imageAnswered = false;
+    const requests = new PerformanceObserver((list) => {
+      if (list.getEntries().some((e) => new URL(e.name).pathname.endsWith("/x"))) {
+        imageAnswered = true;
+      }
+    });
+    requests.observe({ type: "resource" });
+    cleanups.push(() => requests.disconnect());
     const channel = fakeChannel();
     const el = renderView(channel.factory);
     await channel.deliver({
@@ -278,6 +289,7 @@ describe("presenter view", () => {
       addresses,
       startedAt: Date.now(),
     });
+    await expect.poll(() => imageAnswered, { timeout: 10_000 }).toBe(true);
     await expect.poll(() => previewHeading(el, "docwalk-presenter-current")).toBe("Alpha section");
     const canvas = el.querySelector(".docwalk-presenter-current .docwalk-presenter-canvas");
     expect(canvas?.querySelector("[onerror], script, a[href^='javascript']")).toBeNull();
