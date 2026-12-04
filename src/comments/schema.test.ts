@@ -512,10 +512,10 @@ describe("a link or a file changes no comment's text here without asking (decisi
     // 119 held the tombstone and then merged the rest, so the copy it had
     // beaten replaced the text of the comment the reader was asked to delete.
     const theirs = comment({ id: "a", text: "Theirs", updated: 1_700_000_000_200 });
-    const gone = { id: "a", deleted: 1_700_000_000_200 };
-    const { merged, held, offered } = keep([mine], [theirs], [gone]);
+    const deletion = { id: "a", deleted: 1_700_000_000_200 };
+    const { merged, held, offered } = keep([mine], [theirs], [deletion]);
     expect(merged?.comments).toEqual([mine]);
-    expect(held).toEqual([gone]);
+    expect(held).toEqual([deletion]);
     expect(offered).toEqual([]);
   });
 
