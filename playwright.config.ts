@@ -99,10 +99,13 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
+    // Vite 8.4 refuses a second `vite preview` of the same root, config and
+    // mode while one runs. The sub-path build is that second server on
+    // purpose, so it alone skips the check.
     ...(runsProject("static-subpath")
       ? [
           {
-            command: `pnpm exec vite build --base /docwalk/ --outDir dist-subpath && pnpm exec vite preview --base /docwalk/ --outDir dist-subpath --port ${subpathPort} --strictPort`,
+            command: `pnpm exec vite build --base /docwalk/ --outDir dist-subpath && pnpm exec vite preview --bypass-lock --base /docwalk/ --outDir dist-subpath --port ${subpathPort} --strictPort`,
             url: `http://localhost:${subpathPort}/docwalk/`,
             reuseExistingServer: !process.env.CI,
             timeout: 120_000,
