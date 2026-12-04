@@ -497,7 +497,9 @@ Later rounds:
   will offer 1.65.x again: take it once `e2e/a11y.spec.ts` passes on its
   Firefox build, or narrow the page down and report the crash upstream.
   The steps and a script that reproduces it:
-  `docs/research/2026-12-03-firefox-159-aria-crash.md`.
+  `docs/research/2026-12-03-firefox-159-aria-crash.md`. Since 2026-12-04
+  `.github/dependabot.yml` ignores playwright and @playwright/test from 1.65;
+  delete those two rules when 1.65 or later is taken.
 - Paraglide JS 3.0.0 (2026-12-04, `deps/2026-12-04`): the Vite plugin now
   serves messages as virtual modules, which costs the app shell 2.6 kB gzip
   (432.4 kB). 3.3.0, installable from 2026-12-10, moves Vite dev and Vitest
