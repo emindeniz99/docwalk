@@ -107,6 +107,12 @@ export const TombstoneSchema = v.pipe(
   })),
 );
 
+/** A refused text's comment id and hash (decision 200); it only ever comes from this browser's record. */
+export const RefusalSchema = v.object({
+  id: Id,
+  sig: v.pipe(v.string(), v.regex(/^[0-9a-f]{1,16}$/)),
+});
+
 const TombstoneListSchema = v.pipe(v.array(TombstoneSchema), v.maxLength(MAX_TOMBSTONES));
 
 const CommentsFileSchema = v.object({
@@ -304,26 +310,29 @@ export function mergeSets(local: CommentSet, incoming: CommentSet): MergeResult 
  * already here (decision 119) nor changes its text (decision 196). The
  * tombstones that would remove one are held back and returned, so the user
  * can apply them on purpose (`deleteHeld`); so is each incoming copy that
- * would replace the text of a comment here (`acceptOffers`). Everything else
- * merges as `mergeSets` does.
+ * would replace the text of a comment here (`acceptOffers`). A copy whose
+ * text the reader already refused (`refused`, decision 200) is held the same
+ * way and not offered. Everything else merges as `mergeSets` does.
  */
 export function mergeKeepingLocal(
   local: CommentSet,
   incoming: CommentSet,
+  refused: (copy: DocComment) => boolean = () => false,
 ): { merged: MergeResult | null; held: Tombstone[]; offered: DocComment[] } {
   const full = mergeSets(local, incoming);
   if (!full) return { merged: null, held: [], offered: [] };
   const mine = new Map(local.comments.map((c) => [c.id, c] as const));
   const after = new Set(full.comments.map((c) => c.id));
   const gone = new Set(local.comments.filter((c) => !after.has(c.id)).map((c) => c.id));
-  const offered = full.comments.filter((c) => {
+  const changing = full.comments.filter((c) => {
     const had = mine.get(c.id);
     return had !== undefined && c.updated > had.updated && c.text !== had.text;
   });
-  if (gone.size === 0 && offered.length === 0) return { merged: full, held: [], offered };
+  const offered = changing.filter((c) => !refused(c));
+  if (gone.size === 0 && changing.length === 0) return { merged: full, held: [], offered };
   // Nothing the link says about these comments is merged now: neither a copy a held
   // deletion beat, nor a tombstone an offered copy beat (alone it would delete the comment).
-  const stay = new Set([...gone, ...offered.map((c) => c.id)]);
+  const stay = new Set([...gone, ...changing.map((c) => c.id)]);
   return {
     merged: mergeSets(local, {
       comments: incoming.comments.filter((c) => !stay.has(c.id)),

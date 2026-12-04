@@ -276,3 +276,88 @@ test("without IndexedDB the memory store still works and says it is not persiste
   expect(await store.load("k")).toEqual([comment]);
   expect(store.persistent).toBe(false);
 });
+
+describe("refused texts (decision 200)", () => {
+  // A refusal must outlive the page, or the same link asks again; it must not
+  // outlive its comment, or the record keeps growing with ids nobody has.
+  const second = { ...comment, id: "c2", text: "Another" };
+
+  for (const [kind, open] of [
+    ["IndexedDB", () => openCommentStore(dbName())],
+    ["memory", async () => memoryStore()],
+  ] as const) {
+    test(`${kind}: a refusal is kept for a comment the record holds, and a later one replaces it`, async () => {
+      const store = await open();
+      await store.save("k", [comment, second]);
+      await store.refuse("k", [
+        { id: "c1", sig: "abc" },
+        { id: "nobody-has-it", sig: "123" },
+      ]);
+      await store.refuse("k", [{ id: "c2", sig: "def" }]);
+      await store.refuse("k", [{ id: "c1", sig: "f00" }]);
+      expect((await store.refusals("k")).toSorted((a, b) => a.id.localeCompare(b.id))).toEqual([
+        { id: "c1", sig: "f00" },
+        { id: "c2", sig: "def" },
+      ]);
+      // The refusals are no comments and no tombstones: what `read` gives (and a link or a file is built from) is unchanged.
+      expect(await store.read("k")).toEqual({ comments: [comment, second], deleted: [] });
+    });
+
+    test(`${kind}: a write keeps only the refusals of comments it still holds`, async () => {
+      const store = await open();
+      await store.save("k", [comment, second]);
+      await store.refuse("k", [
+        { id: "c1", sig: "abc" },
+        { id: "c2", sig: "def" },
+      ]);
+      // An edit saved by this tab or another keeps them.
+      await store.merge("k", {
+        comments: [{ ...comment, text: "Edited", updated: 2 }],
+        deleted: [],
+      });
+      expect(await store.refusals("k")).toHaveLength(2);
+      // A deletion takes its comment's refusal with it.
+      await store.merge("k", { comments: [], deleted: [{ id: "c2", deleted: 9 }] });
+      expect(await store.refusals("k")).toEqual([{ id: "c1", sig: "abc" }]);
+      await store.remove("k");
+      expect(await store.refusals("k")).toEqual([]);
+    });
+  }
+
+  test("refusals survive reopening; a bad entry is dropped alone, and a record without the field has none", async () => {
+    const name = dbName();
+    const first = await openCommentStore(name);
+    await first.save("k", [comment, second]);
+    await first.refuse("k", [{ id: "c1", sig: "abc" }]);
+    expect(await (await openCommentStore(name)).refusals("k")).toEqual([{ id: "c1", sig: "abc" }]);
+
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const req = indexedDB.open(name);
+      req.addEventListener("success", () => resolve(req.result));
+    });
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction("documents", "readwrite");
+      tx.objectStore("documents").put({
+        key: "hand-made",
+        comments: [comment, second],
+        refused: [{ id: "c1", sig: "<b>" }, { id: "c2", sig: "def" }, "junk"],
+      });
+      // What a build before 200 writes on its next save of a record that had refusals.
+      tx.objectStore("documents").put({ key: "k", comments: [comment, second], deleted: [] });
+      tx.addEventListener("complete", () => resolve());
+    });
+    db.close();
+    const again = await openCommentStore(name);
+    expect(await again.refusals("hand-made")).toEqual([{ id: "c2", sig: "def" }]);
+    expect(await again.refusals("k")).toEqual([]);
+  });
+
+  test("a move from a legacy key keeps the refusals stored under the new key", async () => {
+    const store = await openCommentStore(dbName());
+    await store.save("new", [comment]);
+    await store.refuse("new", [{ id: "c1", sig: "abc" }]);
+    await store.save("old", [second]);
+    await store.move("old", "new");
+    expect(await store.refusals("new")).toEqual([{ id: "c1", sig: "abc" }]);
+  });
+});

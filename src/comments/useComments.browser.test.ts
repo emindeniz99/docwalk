@@ -405,6 +405,127 @@ describe("a newer text from a link or a file waits for the reader (decision 196)
   });
 });
 
+describe("a text the reader refused is not offered again in this browser (decision 200)", () => {
+  // Under 196 "Keep my text" lasted until the page closed: the same link or file
+  // opened again asked the same question again.
+  const OFFERS_ONE =
+    "It has a newer text for 1 of your comments here; it stays as it is until you choose.";
+
+  const withMine = async () => {
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    act(() => void api.current!.add(heading, "Mine"));
+    const mine = api.current!.comments[0]!;
+    const theirs: DocComment = { ...mine, text: "Theirs", updated: mine.updated + 10 };
+    return { doc, api, mine, theirs };
+  };
+
+  test("the same file opened again, here or after a reload, offers nothing and changes nothing", async () => {
+    const { doc, api, mine, theirs } = await withMine();
+    await act(() => api.current!.importFile(sidecar([theirs])));
+    act(() => api.current!.declineOffers([mine.id]));
+
+    // The refused copy is not counted as an offer, and it comes back resolved too: only the text decides.
+    const again = await act(() =>
+      api.current!.importFile(sidecar([{ ...theirs, resolved: true }])),
+    );
+    expect(again.message).toBe("Nothing new: every comment in the file is already here.");
+    expect(api.current!.offers).toEqual([]);
+
+    await settle();
+    act(() => root?.unmount());
+    const reloaded = mount(doc);
+    await ready(reloaded);
+    const later = await act(() => reloaded.current!.importFile(sidecar([theirs])));
+    expect(later.message).toBe("Nothing new: every comment in the file is already here.");
+    expect(reloaded.current!.offers).toEqual([]);
+    expect(reloaded.current!.comments).toEqual([mine]);
+  });
+
+  test("a different text for the same comment is offered again", async () => {
+    const { api, mine, theirs } = await withMine();
+    await act(() => api.current!.importFile(sidecar([theirs])));
+    act(() => api.current!.declineOffers([mine.id]));
+    const revised = { ...theirs, text: "Theirs, revised", updated: theirs.updated + 10 };
+    const notice = await act(() => api.current!.importFile(sidecar([revised])));
+    expect(notice.message).toBe(OFFERS_ONE);
+    expect(api.current!.offers).toEqual([revised]);
+  });
+
+  test("taking a text records no refusal, and a declined offer records only its own comment", async () => {
+    const doc = freshDoc();
+    const api = mount(doc);
+    await ready(api);
+    act(() => void api.current!.add(heading, "One"));
+    act(() => void api.current!.add(heading, "Two"));
+    const [a, b] = api.current!.comments as [DocComment, DocComment];
+    const copies = [a, b].map((c) => ({
+      ...c,
+      text: `${c.text}, theirs`,
+      updated: c.updated + 10,
+    }));
+    await act(() => api.current!.importFile(sidecar(copies)));
+    act(() => api.current!.acceptOffers([a.id]));
+    act(() => api.current!.declineOffers([b.id]));
+    await settle();
+    const refusals = await (await openCommentStore()).refusals(keyOf(doc));
+    expect(refusals.map((r) => r.id)).toEqual([b.id]);
+    // What is kept is a hash, not the text the reader turned down.
+    expect(JSON.stringify(refusals)).not.toContain("theirs");
+  });
+
+  test("the same share link opened again does not ask again", async () => {
+    const doc: LoadedDocument = {
+      markdown: "# T\n\n## Goals\n\nText.\n",
+      source: { kind: "url", url: `https://docs.example/${crypto.randomUUID()}.md`, trusted: true },
+    };
+    const key = `url:${(doc.source as { url: string }).url}`;
+    const store = await openCommentStore();
+    const mine = comment({ id: "mine-before-the-link", text: "Mine" });
+    await store.save(key, [mine]);
+    const link = `#c=${await encodeComments([{ ...mine, text: "Theirs", updated: mine.updated + 10 }])}`;
+
+    history.replaceState(null, "", link);
+    const api = mount(doc);
+    await ready(api);
+    await expect.poll(() => notices.length).toBe(1);
+    act(() => api.current!.declineOffers([mine.id]));
+    await settle();
+    act(() => root?.unmount());
+
+    history.replaceState(null, "", link);
+    const again = mount(doc);
+    await ready(again);
+    await expect.poll(() => notices.length).toBe(2);
+    expect(notices[1]!.message).toBe("This link carries 1 comment; open Comments to read it.");
+    expect(again.current!.offers).toEqual([]);
+    expect(again.current!.comments).toEqual([mine]);
+  });
+
+  test("without IndexedDB a refusal lasts until the page closes, then the text is offered again (196)", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    try {
+      const { doc, api, mine, theirs } = await withMine();
+      expect(api.current!.persistent).toBe(false);
+      await act(() => api.current!.importFile(sidecar([theirs])));
+      act(() => api.current!.declineOffers([mine.id]));
+      await act(() => api.current!.importFile(sidecar([theirs])));
+      expect(api.current!.offers).toEqual([]);
+
+      // A new page has a new memory store: the comment comes from the file, then its newer text is offered.
+      act(() => root?.unmount());
+      const reloaded = mount(doc);
+      await ready(reloaded);
+      await act(() => reloaded.current!.importFile(sidecar([mine])));
+      await act(() => reloaded.current!.importFile(sidecar([theirs])));
+      expect(reloaded.current!.offers).toEqual([theirs]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("when a comment's text last changed (decisions 171 and 185)", () => {
   // A comment stores one `updated` for any change, and a reopen must move it
   // for merges to work, so "edited" needs a time of its own.

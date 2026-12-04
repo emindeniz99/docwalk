@@ -51,6 +51,16 @@ export interface Tombstone {
   deleted: number;
 }
 
+/**
+ * A text the reader refused for one of their comments (decision 200): the
+ * comment's id and a hash of the offered text, never the text. Kept in this
+ * browser's record only, never in a link or a sidecar.
+ */
+export interface Refusal {
+  id: string;
+  sig: string;
+}
+
 /** The comments of one document with the deletions that go with them. */
 export interface CommentSet {
   comments: DocComment[];
