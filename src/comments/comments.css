@@ -316,12 +316,28 @@
 }
 
 /* Comment text is plain text: keep its line breaks, wrap long words. */
-.docwalk-comments-text {
+.docwalk-comments-text,
+.docwalk-comments-offer-text {
   margin: 0;
   font-family: var(--dw-type-body-family);
   line-height: var(--dw-type-body-line-height);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* A text a link or a file offers for a comment here, and the line that counts them (decision 196). */
+.docwalk-comments-offer,
+.docwalk-comments-offers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+  padding: var(--dw-space-sm);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--dw-radius-md);
+}
+
+.docwalk-comments-offer > p {
+  margin: 0;
 }
 
 .docwalk-comments-meta {

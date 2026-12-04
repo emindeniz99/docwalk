@@ -61,6 +61,9 @@ function Harness({ sheet, unreadable = false }: { sheet: boolean; unreadable?: b
     remove: () => {},
     setResolved: () => {},
     importFile: async () => ({ message: "", tone: "info" }),
+    offers: [],
+    acceptOffers: () => {},
+    declineOffers: () => {},
   };
   return h(CommentsPanel, {
     isOpen: true,
@@ -156,26 +159,32 @@ test("a document whose saved comments cannot be read says so instead of claiming
   );
 });
 
+/** An api that holds `comments` and does nothing. */
+const fakeApi = (comments: DocComment[]): CommentsApi => ({
+  comments,
+  deleted: [],
+  ready: true,
+  key: "sha256:test",
+  legacyKey: null,
+  unidentified: false,
+  persistent: true,
+  unreadable: false,
+  author: "",
+  setAuthor: () => {},
+  markEdit: () => {},
+  add: () => true,
+  update: () => {},
+  remove: () => {},
+  setResolved: () => {},
+  importFile: async () => ({ message: "", tone: "info" }),
+  offers: [],
+  acceptOffers: () => {},
+  declineOffers: () => {},
+});
+
 /** Shows a fixed list of comments in the side panel. */
-function showList(comments: DocComment[]) {
-  const api: CommentsApi = {
-    comments,
-    deleted: [],
-    ready: true,
-    key: "sha256:test",
-    legacyKey: null,
-    unidentified: false,
-    persistent: true,
-    unreadable: false,
-    author: "",
-    setAuthor: () => {},
-    markEdit: () => {},
-    add: () => true,
-    update: () => {},
-    remove: () => {},
-    setResolved: () => {},
-    importFile: async () => ({ message: "", tone: "info" }),
-  };
+function showList(comments: DocComment[], over: Partial<CommentsApi> = {}) {
+  const api: CommentsApi = { ...fakeApi(comments), ...over };
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -254,6 +263,112 @@ describe('"edited" means the text changed (decisions 171 and 185)', () => {
   });
 });
 
+describe("a newer text a link or a file brought (decision 196)", () => {
+  // The reader agrees to a text only after reading it, so the panel shows the
+  // offered text beside the comment it would replace, with both answers.
+  const at = 1_700_000_000_000;
+  const goals: Anchor = { kind: "heading", slug: "goals" };
+  const mine = (id: string, text: string, resolved = false): DocComment => ({
+    id,
+    anchor: goals,
+    text,
+    created: at,
+    updated: at,
+    resolved,
+  });
+  const offerFor = (c: DocComment, text: string): DocComment => ({ ...c, text, updated: at + 10 });
+  const itemOf = (text: string) =>
+    [...document.querySelectorAll(".docwalk-comments-item")].find(
+      (item) => item.querySelector(".docwalk-comments-text")?.textContent === text,
+    )!;
+  const button = (within: Element, name: string) =>
+    [...within.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === name)!;
+
+  test("shows the offered text under the comment as plain text, and the comment keeps its own", () => {
+    const a = mine("a", "Mine");
+    const markup = '<img src=x onerror="alert(1)"><b>bold</b>';
+    showList([a, mine("b", "Untouched")], { offers: [offerFor(a, markup)] });
+    const offer = itemOf("Mine").querySelector(".docwalk-comments-offer")!;
+    expect(offer.querySelector(".docwalk-comments-offer-text")?.textContent).toBe(markup);
+    // Markup in a link's text is text, never an element.
+    expect(offer.querySelector("img, b, script")).toBeNull();
+    expect(itemOf("Untouched").querySelector(".docwalk-comments-offer")).toBeNull();
+  });
+
+  test("each answer goes to that comment only", async () => {
+    const a = mine("a", "First");
+    const b = mine("b", "Second");
+    const acceptOffers = vi.fn<CommentsApi["acceptOffers"]>();
+    const declineOffers = vi.fn<CommentsApi["declineOffers"]>();
+    showList([a, b], {
+      offers: [offerFor(a, "First, theirs"), offerFor(b, "Second, theirs")],
+      acceptOffers,
+      declineOffers,
+    });
+    await userEvent.click(button(itemOf("First"), "Use this text"));
+    expect(acceptOffers).toHaveBeenCalledExactlyOnceWith(["a"]);
+    await userEvent.click(button(itemOf("Second"), "Keep my text"));
+    expect(declineOffers).toHaveBeenCalledExactlyOnceWith(["b"]);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("Your text stays.");
+  });
+
+  test("a line above the list counts every offer and answers them all, the ones under the other filter too", async () => {
+    // A resolved comment is not in view under "Open": without the line its offer would wait unseen.
+    const a = mine("a", "Open one");
+    const b = mine("b", "Resolved one", true);
+    const acceptOffers = vi.fn<CommentsApi["acceptOffers"]>();
+    const declineOffers = vi.fn<CommentsApi["declineOffers"]>();
+    showList([a, b], {
+      offers: [offerFor(a, "A"), offerFor(b, "B")],
+      acceptOffers,
+      declineOffers,
+    });
+    const line = document.querySelector(".docwalk-comments-offers")!;
+    expect(line.textContent).toContain("2 comments have a newer text from a link or a file.");
+    await userEvent.click(button(line, "Keep all mine"));
+    expect(declineOffers).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
+    await userEvent.click(button(line, "Use all"));
+    expect(acceptOffers).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
+  });
+
+  test("without offers the panel shows neither the line nor the buttons", () => {
+    showList([mine("a", "Mine")]);
+    expect(document.querySelector(".docwalk-comments-offers")).toBeNull();
+    expect(document.querySelector(".docwalk-comments-offer")).toBeNull();
+  });
+
+  test("answering keeps keyboard focus in the panel", async () => {
+    // The pressed button goes away with the offer; focus on <body> would leave
+    // Escape unable to close the panel (decision 135).
+    const a = mine("a", "Mine");
+    function Live() {
+      const [offers, setOffers] = useState([offerFor(a, "Theirs")]);
+      return h(CommentsPanel, {
+        isOpen: true,
+        onClose: () => {},
+        sheet: false,
+        api: { ...fakeApi([a]), offers, declineOffers: () => setOffers([]) },
+        index,
+        nodes: new Map(),
+        defaultAnchor: null,
+        focusAnchor: null,
+        onGoTo: () => {},
+        sidecarName: "doc.comments.json",
+      });
+    }
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    act(() => root!.render(h(Live)));
+    await userEvent.click(button(itemOf("Mine"), "Keep my text"));
+    await expect.poll(() => document.querySelector(".docwalk-comments-offer")).toBeNull();
+    expect(document.querySelector(".docwalk-comments-side")?.contains(document.activeElement)).toBe(
+      true,
+    );
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
+
 /** A comment on node `node` of the one diagram under Goals. */
 const on = (node: string, id: string, created: number): DocComment => ({
   id,
@@ -290,6 +405,9 @@ describe("comments on the nodes of one diagram (decision 132)", () => {
       remove: () => {},
       setResolved: () => {},
       importFile: async () => ({ message: "", tone: "info" }),
+      offers: [],
+      acceptOffers: () => {},
+      declineOffers: () => {},
     };
     const errors = vi.spyOn(console, "error");
     const container = document.createElement("div");

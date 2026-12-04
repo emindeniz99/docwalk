@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LoadedDocument } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
 import { draftHeld, draftWouldBeReplaced } from "../share/draft";
@@ -63,6 +63,15 @@ export interface CommentsApi {
   setResolved: (id: string, resolved: boolean) => void;
   /** Merges a sidecar file; resolves to the message to show. */
   importFile: (file: File) => Promise<CommentNotice>;
+  /**
+   * Newer copies a link or a file brought of comments already here, whose text
+   * differs (decision 196): one per comment, held in this page until answered.
+   */
+  offers: DocComment[];
+  /** Merges the offered copies of these comments, text and all. */
+  acceptOffers: (ids: readonly string[]) => void;
+  /** Drops the offers for these comments; their texts stay. */
+  declineOffers: (ids: readonly string[]) => void;
 }
 
 const IMPORT_TOO_LARGE = m.comments_import_too_large;
@@ -86,6 +95,27 @@ const EMPTY: State = {
   loadFailed: false,
   unidentified: false,
 };
+
+/** Offered copies and the document they are for (decision 196). */
+interface Offers {
+  key: string | null;
+  items: DocComment[];
+}
+
+const NO_OFFERS: Offers = { key: null, items: [] };
+
+/**
+ * The offers that would still change a text in `state`. An offer goes when its
+ * comment is gone, has caught up with it, or already says the same.
+ */
+function liveOffers(offers: Offers, state: State): DocComment[] {
+  if (offers.key === null || offers.key !== state.key) return [];
+  const here = new Map(state.comments.map((c) => [c.id, c] as const));
+  return offers.items.filter((o) => {
+    const have = here.get(o.id);
+    return have !== undefined && o.updated > have.updated && o.text !== have.text;
+  });
+}
 
 function newId(): string {
   return crypto.randomUUID();
@@ -117,6 +147,8 @@ export function useComments({
   const [store, setStore] = useState<CommentStore | null>(null);
   const [state, setState] = useState<State>(EMPTY);
   const [author, setAuthorState] = useState(readAuthor);
+  const [offers, setOffers] = useState<Offers>(NO_OFFERS);
+  const offersRef = useRef(offers);
   const stateRef = useRef(state);
   const authorRef = useRef(author);
   const notify = useRef(onNotice);
@@ -255,6 +287,23 @@ export function useComments({
     [deleteHeld],
   );
 
+  /**
+   * Keeps the copies a link or a file offered for comments here (decision 196):
+   * in this page only, one per comment, the later copy of two.
+   */
+  const holdOffers = useCallback((key: string, offered: readonly DocComment[]) => {
+    if (offered.length === 0) return;
+    const byId = new Map(
+      liveOffers(offersRef.current, stateRef.current).map((o) => [o.id, o] as const),
+    );
+    for (const o of offered) {
+      const seen = byId.get(o.id);
+      if (!seen || o.updated > seen.updated) byId.set(o.id, o);
+    }
+    offersRef.current = { key, items: [...byId.values()] };
+    setOffers(offersRef.current);
+  }, []);
+
   useEffect(() => {
     applyPending.current = () => {
       const entry = pending.current;
@@ -274,11 +323,13 @@ export function useComments({
         return;
       }
       // A link names any ids it likes: it deletes nothing here without asking (decision 119).
-      const { merged, held } = mergeKeepingLocal({ comments, deleted }, entry.set);
+      // Nor does it change the text of a comment here (decision 196).
+      const { merged, held, offered } = mergeKeepingLocal({ comments, deleted }, entry.set);
       if (!merged) {
         notify.current({ message: IMPORT_OVER_CAP(), tone: "error" });
         return;
       }
+      holdOffers(key, offered);
       if (merged.dirty) {
         stateRef.current = {
           ...stateRef.current,
@@ -289,12 +340,14 @@ export function useComments({
         persist(key, merged);
       }
       const n = entry.set.comments.length;
-      const carries = m.comments_link_carries({ count: n });
       notify.current({
-        message:
-          held.length === 0
-            ? carries
-            : `${carries} ${m.comments_would_delete({ count: held.length })}`,
+        message: [
+          m.comments_link_carries({ count: n }),
+          held.length > 0 ? m.comments_would_delete({ count: held.length }) : "",
+          offered.length > 0 ? m.comments_offers_text({ count: offered.length }) : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
         tone: "info",
         ...askToDelete(key, held, (done) => notify.current(done)),
       });
@@ -501,13 +554,16 @@ export function useComments({
       if (!result.ok) return { message: result.message, tone: "error" };
       const { key, comments, deleted } = stateRef.current;
       if (key === null) return { message: m.comments_doc_loading(), tone: "error" };
-      // A file deletes nothing here without asking either (decision 119).
-      const { merged, held } = mergeKeepingLocal({ comments, deleted }, result);
+      // A file deletes nothing here without asking either (decision 119), and changes
+      // no text: it is whatever someone sent, from the reader's own disk or not (196).
+      const { merged, held, offered } = mergeKeepingLocal({ comments, deleted }, result);
       if (!merged) return { message: IMPORT_OVER_CAP(), tone: "error" };
+      holdOffers(key, offered);
       if (merged.dirty) change(() => ({ comments: merged.comments, deleted: merged.deleted }));
       const parts = [
         merged.changed > 0 ? m.comments_imported({ count: merged.changed }) : "",
         held.length > 0 ? m.comments_would_delete({ count: held.length }) : "",
+        offered.length > 0 ? m.comments_offers_text({ count: offered.length }) : "",
       ].filter(Boolean);
       return {
         message: parts.length === 0 ? m.comments_nothing_new() : parts.join(" "),
@@ -515,8 +571,36 @@ export function useComments({
         ...askToDelete(key, held),
       };
     },
-    [change, askToDelete],
+    [change, askToDelete, holdOffers],
   );
+
+  const declineOffers = useCallback((ids: readonly string[]) => {
+    const drop = new Set(ids);
+    offersRef.current = {
+      ...offersRef.current,
+      items: offersRef.current.items.filter((o) => !drop.has(o.id)),
+    };
+    setOffers(offersRef.current);
+  }, []);
+  /**
+   * Merges the held copies now, as `deleteHeld` merges held tombstones: the comment
+   * takes the copy whole, and one it has overtaken since is no offer any more.
+   */
+  const acceptOffers = useCallback(
+    (ids: readonly string[]) => {
+      const take = new Set(ids);
+      const chosen = liveOffers(offersRef.current, stateRef.current).filter((o) => take.has(o.id));
+      declineOffers(ids);
+      if (chosen.length === 0) return;
+      change((set) => {
+        const merged = mergeSets(set, { comments: chosen, deleted: [] });
+        return merged ? { comments: merged.comments, deleted: merged.deleted } : set;
+      });
+    },
+    [change, declineOffers],
+  );
+
+  const live = useMemo(() => liveOffers(offers, state), [offers, state]);
 
   const setAuthor = useCallback((name: string) => {
     setAuthorState(name);
@@ -540,5 +624,8 @@ export function useComments({
     remove,
     setResolved,
     importFile,
+    offers: live,
+    acceptOffers,
+    declineOffers,
   };
 }

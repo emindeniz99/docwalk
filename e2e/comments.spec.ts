@@ -538,6 +538,107 @@ test("a sidecar that deletes comments here keeps them until the user deletes the
   await expect(panel(page).getByRole("button", { name: "Delete 1 comment" })).toHaveCount(0);
 });
 
+/** The one comment the panel's export holds, as the sidecar writes it. */
+async function exportedComment(page: Page) {
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    panel(page)
+      .getByRole("button", { name: /^Export comments as/ })
+      .click(),
+  ]);
+  const file = JSON.parse(await readFile((await download.path())!, "utf8")) as {
+    comments: { id: string; text: string; updated: number }[];
+  };
+  return { file, mine: file.comments[0]! };
+}
+
+test("a link with a newer text for a comment here changes nothing until the reader answers (decision 196)", async ({
+  page,
+}) => {
+  // A link is written by anyone and names any ids it likes: by "last edit wins"
+  // alone it rewrote a reviewer's comment while the deck loaded.
+  await openWithDoc(page);
+  await addComment(page, "Goals", "Mine to keep");
+  const { file, mine } = await exportedComment(page);
+  const hostile = '<img src=x onerror="document.title=1">Rewritten by the link';
+  const carried = deflateRawSync(
+    JSON.stringify({
+      ...file,
+      comments: [{ ...mine, text: hostile, updated: mine.updated + 1000 }],
+    }),
+  ).toString("base64url");
+
+  // The same document's link with the changed copy, pasted into the address bar.
+  await page.evaluate(
+    (hash) => {
+      location.hash = hash;
+    },
+    `${docLink(DOC).slice(1)}&c=${carried}`,
+  );
+  await expect(page.locator(".docwalk-notice")).toContainText(
+    "It has a newer text for 1 of your comments here; it stays as it is until you choose.",
+  );
+  await page.locator(".docwalk-notice").getByRole("button", { name: "Show comments" }).click();
+  const item = panel(page).locator(".docwalk-comments-item", { hasText: "Mine to keep" });
+  await expect(item.locator(".docwalk-comments-text")).toHaveText("Mine to keep");
+  // The offered text is shown as text: its markup made no element and ran nothing.
+  await expect(item.locator(".docwalk-comments-offer-text")).toHaveText(hostile);
+  await expect(panel(page).locator("img")).toHaveCount(0);
+  expect(await page.title()).not.toBe("1");
+
+  await item.getByRole("button", { name: "Keep my text" }).click();
+  await expect(panel(page).getByRole("status")).toHaveText("Your text stays.");
+  await expect(panel(page).locator(".docwalk-comments-offer")).toHaveCount(0);
+
+  // The link's comments left the address at import, so a reload asks nothing and changes nothing.
+  await expect.poll(() => page.evaluate(() => location.hash)).not.toContain("&c=");
+  await page.reload();
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(4);
+  await page.getByRole("button", { name: /^Comments/ }).click();
+  await expect(panel(page).getByText("Mine to keep")).toBeVisible();
+  await expect(panel(page).locator(".docwalk-comments-offer")).toHaveCount(0);
+  await expect(panel(page).getByText("Rewritten by the link")).toHaveCount(0);
+});
+
+test("a sidecar with a newer text is applied when the reader takes it, and stays after a reload (decision 196)", async ({
+  page,
+}) => {
+  await openWithDoc(page);
+  await addComment(page, "Goals", "First wording");
+  const { file, mine } = await exportedComment(page);
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    panel(page).getByRole("button", { name: "Import comments file" }).click(),
+  ]);
+  await chooser.setFiles({
+    name: "from-a-colleague.comments.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        ...file,
+        comments: [{ ...mine, text: "Second wording", updated: mine.updated + 1000 }],
+      }),
+    ),
+  });
+  await expect(panel(page).getByRole("status")).toHaveText(
+    "It has a newer text for 1 of your comments here; it stays as it is until you choose.",
+  );
+  const item = panel(page).locator(".docwalk-comments-item", { hasText: "First wording" });
+  await expect(item.locator(".docwalk-comments-text")).toHaveText("First wording");
+  await expect(item.locator(".docwalk-comments-offer-text")).toHaveText("Second wording");
+  await expectNoSeriousViolations(page);
+
+  await item.getByRole("button", { name: "Use this text" }).click();
+  await expect(panel(page).getByRole("status")).toHaveText("Text replaced.");
+  await expect(panel(page).locator(".docwalk-comments-text")).toHaveText("Second wording");
+  await expect(panel(page).locator(".docwalk-comments-offer")).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(4);
+  await page.getByRole("button", { name: /^Comments/ }).click();
+  await expect(panel(page).locator(".docwalk-comments-text")).toHaveText("Second wording");
+});
+
 // Two diagrams for one heading that both have a node `a`.
 const CLIENT = ["```mermaid", "flowchart LR", "  a[Client] --> b[Gateway]", "```"].join("\n");
 const QUEUE = ["```mermaid", "flowchart LR", "  a[Queue] --> c[Worker]", "```"].join("\n");

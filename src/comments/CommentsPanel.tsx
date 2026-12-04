@@ -282,6 +282,8 @@ function PanelBody({
     else groups.push({ key, label: where.label, sectionId: where.sectionId, items: [comment] });
   }
 
+  const offerOf = new Map(api.offers.map((o) => [o.id, o] as const));
+
   const announce = (notice: CommentNotice) => setStatus(notice);
   // A deleted, resolved or reopened comment leaves the list it was in; its
   // buttons go with it, so focus moves to the panel title instead of the page.
@@ -380,6 +382,38 @@ function PanelBody({
         </ToggleButton>
       </ToggleButtonGroup>
 
+      {api.offers.length > 0 && (
+        // Texts a link or a file would put in place of this browser's (decision 196). Counted
+        // here because a comment under the other filter is not in the list below.
+        <div className="docwalk-comments-offers">
+          <p className="docwalk-comments-note">
+            {m.comments_offers_count({ count: api.offers.length })}
+          </p>
+          <div className="docwalk-comments-actions">
+            <Button
+              className="docwalk-button"
+              onPress={() => {
+                const ids = api.offers.map((o) => o.id);
+                api.acceptOffers(ids);
+                removed({ message: m.comments_offer_used({ count: ids.length }), tone: "info" });
+              }}
+            >
+              {m.comments_offers_use_all()}
+            </Button>
+            <Button
+              className="docwalk-button"
+              onPress={() => {
+                const ids = api.offers.map((o) => o.id);
+                api.declineOffers(ids);
+                removed({ message: m.comments_offer_kept({ count: ids.length }), tone: "info" });
+              }}
+            >
+              {m.comments_offers_keep_all()}
+            </Button>
+          </div>
+        </div>
+      )}
+
       <div className="docwalk-comments-list">
         {!api.ready ? (
           <p className="docwalk-comments-empty">{m.comments_loading()}</p>
@@ -408,6 +442,7 @@ function PanelBody({
                   <CommentItem
                     key={c.id}
                     comment={c}
+                    offer={offerOf.get(c.id)}
                     api={api}
                     drafts={drafts}
                     announce={announce}
@@ -433,6 +468,7 @@ function PanelBody({
                 <CommentItem
                   key={comment.id}
                   comment={comment}
+                  offer={offerOf.get(comment.id)}
                   api={api}
                   drafts={drafts}
                   announce={announce}
@@ -642,6 +678,7 @@ function AddComment({
 
 function CommentItem({
   comment,
+  offer,
   api,
   drafts,
   announce,
@@ -649,6 +686,8 @@ function CommentItem({
   anchorLabel,
 }: {
   comment: DocComment;
+  /** A newer copy with another text that a link or a file brought (decision 196). */
+  offer: DocComment | undefined;
   api: CommentsApi;
   drafts: Drafts;
   announce: (n: CommentNotice) => void;
@@ -691,6 +730,15 @@ function CommentItem({
   const view = (focus: "edit" | "delete" | "item") => {
     focusNext.current = focus;
     setMode("view");
+  };
+  // An answered offer takes its buttons away: focus goes to the comment, or to the
+  // panel title when the comment leaves this list (decision 135).
+  const answered = (notice: CommentNotice, leaves: boolean) => {
+    if (leaves) removed(notice);
+    else {
+      announce(notice);
+      itemRef.current?.focus();
+    }
   };
   const endEdit = (focus: "edit" | "item" = "edit") => {
     drafts.delete(comment.id);
@@ -763,6 +811,42 @@ function CommentItem({
           {edited && <span> · {m.comments_edited()}</span>}
           {comment.resolved && <span> · {m.comments_resolved_mark()}</span>}
         </p>
+        {offer && (
+          // Shown as text beside the comment's own: the reader agrees to what they have read.
+          <div
+            className="docwalk-comments-offer"
+            role="group"
+            aria-label={m.comments_offer_label()}
+          >
+            <p className="docwalk-overline">{m.comments_offer_label()}</p>
+            <p className="docwalk-comments-offer-text">{offer.text}</p>
+            <div className="docwalk-comments-actions">
+              <Button
+                className="docwalk-button"
+                onPress={() => {
+                  api.acceptOffers([comment.id]);
+                  answered(
+                    { message: m.comments_offer_used({ count: 1 }), tone: "info" },
+                    // The copy's resolved state comes with its text and can move the comment
+                    // to the other filter.
+                    offer.resolved !== comment.resolved && !anchorLabel,
+                  );
+                }}
+              >
+                {m.comments_offer_use()}
+              </Button>
+              <Button
+                className="docwalk-button"
+                onPress={() => {
+                  api.declineOffers([comment.id]);
+                  answered({ message: m.comments_offer_kept({ count: 1 }), tone: "info" }, false);
+                }}
+              >
+                {m.comments_offer_keep()}
+              </Button>
+            </div>
+          </div>
+        )}
         {mode === "delete" ? (
           <div
             className="docwalk-comments-actions"
