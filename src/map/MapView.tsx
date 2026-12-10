@@ -30,7 +30,7 @@ import {
   fitFrame,
   fitScale,
   framesNear,
-  holdTop,
+  holdCorner,
   pan,
   pinch,
   type Size,
@@ -760,7 +760,7 @@ function mountMap(
       const anchor = move ? null : anchorFrame(before, camera, paneSize, currentFrame);
       const from = anchor === null ? undefined : was.get(anchor);
       const to = anchor === null ? undefined : rects.get(anchor);
-      if (from && to) camera = holdTop(camera, from.y, to.y);
+      if (from && to) camera = holdCorner(camera, from, to);
       camera = clamp(camera, placement.bounds, paneSize);
     } else open();
     schedule();
