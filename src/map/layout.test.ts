@@ -449,6 +449,7 @@ const block = fc.oneof(
   fc.constantFrom("## 🚀", "### ???", "Text with a note.[^a]", "[^a]: The note.", "[r]: /x"),
   fc.constantFrom("<!-- A speaker note. -->", "<!-- markdownlint-disable MD041 -->"),
   fc.constantFrom("> ### Heading 3", "- ## Heading 2", "[^b]: Note.\n\n    ## Heading 2"),
+  fc.constantFrom("&nbsp;", "　"),
 );
 const doc = fc.array(block, { minLength: 0, maxLength: 25 }).map((blocks) => blocks.join("\n\n"));
 

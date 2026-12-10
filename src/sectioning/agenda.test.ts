@@ -113,6 +113,14 @@ describe("what the progress mark counts", () => {
     expect(sectionProgress(plan(DOC)).numbers.has("ledger-talk")).toBe(false);
   });
 
+  test("after an empty heading above the level, the comment makes a title slide that stops the count (201)", () => {
+    // Before 201 the blank part and the part after it carried A's number.
+    const md = "## A\n\na\n\n# Part\n\n---\n\n<!-- c -->\n\n---\n\nx\n\n## B\n\nb\n";
+    const p = plan(md, 2);
+    expect(p.sections.map((s) => s.id)).toEqual(["a", "part", "part-part-3", "b"]);
+    expect(Object.fromEntries(sectionProgress(p).numbers)).toEqual({ a: 1, b: 2 });
+  });
+
   test("a comment-only part is no slide, so nothing carries a number for it (decision 201)", () => {
     const md = "## One\n\nA.\n\n---\n\n<!-- Note. -->\n\n---\n\nB.\n\n## Two\n\nC.\n";
     const p = plan(md);
