@@ -2,6 +2,7 @@ import type { Root } from "mdast";
 import {
   type ReactNode,
   type Ref,
+  useCallback,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
@@ -9,8 +10,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Presentation, X } from "lucide-react";
-import { Button, Tooltip } from "react-aria-components";
+import { Move, Presentation, X } from "lucide-react";
+import { Button, ToggleButton, Tooltip } from "react-aria-components";
 import { isTextEntry } from "../annotate/useAnnotationShortcuts";
 import { FOCUS_ATTR } from "../deck/focusTargets";
 import { wireFocusTargets } from "../deck/focusWiring";
@@ -19,6 +20,7 @@ import { useLocale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
 import { useLoadRemoteImages } from "../render/remoteImages";
 import { QuietTooltipTrigger } from "../shell/QuietTooltipTrigger";
+import type { Notice } from "../shell/useDocument";
 import { useExitEscape } from "../shell/useExitEscape";
 import type { Section, SectionPlan } from "../sectioning/sectionize";
 import {
@@ -39,6 +41,7 @@ import {
 } from "./camera";
 import { renderFrames, type MapFrames } from "./frames";
 import {
+  clampPlace,
   type FrameRect,
   FRAME_WIDTH,
   mapColumns,
@@ -66,7 +69,7 @@ import {
   tween,
   zoomStep,
 } from "./route";
-import { type LayoutStore, memoryLayoutStore } from "./savedLayout";
+import { type LayoutProblem, type LayoutStore, memoryLayoutStore } from "./savedLayout";
 
 /** A deck section as the map reads it: its id and where it starts in the source. */
 type DeckSection = Pick<Section, "id" | "line">;
@@ -199,6 +202,16 @@ export interface MapViewProps {
   layoutKey?: string | null;
   /** The document has no lasting identity: places last for the page (decision 158, as 105). */
   layoutUnidentified?: boolean;
+  /**
+   * Whether frames are being arranged by hand (decision 158). The app holds
+   * it, as it holds the laser, so the palette can switch it and the laser,
+   * presenting and leaving the map can end it. A follow screen has no mode.
+   */
+  arrange?: boolean;
+  /** The bar's toggle, or Escape on the pane, asks for the mode on or off; no toggle without it. */
+  onArrangeChange?: (on: boolean) => void;
+  /** A layout the store does not save, as a notice the app shows (decision 158, as 105). */
+  onNotice?: (notice: Notice) => void;
 }
 
 interface Point {
@@ -359,6 +372,8 @@ interface MapController {
    * placed again, and the frame being read keeps its corner on screen (155).
    */
   setLayout: (places: ReadonlyMap<string, Place>) => void;
+  /** Arranging frames on or off (decision 158): the pane marks it and the status says it when it changes. */
+  setArrange: (on: boolean) => void;
   /** Stops everything and empties the layer. */
   dispose: () => void;
 }
@@ -444,6 +459,14 @@ interface MapController {
  *   the follower opened the block, but the presenter has moved since. It is
  *   told apart from Tab by its missing `relatedTarget` after focus was in
  *   the view.
+ *
+ * Rules this view chose for arranging frames (decision 158):
+ * - A drag goes through the window's pointer listeners, as a pan does, and
+ *   takes no pointer capture.
+ * - Like the laser, only a click from a pointer is swallowed; Enter on a
+ *   link or a block keeps its meaning.
+ * - A press on a frame takes keyboard focus to the pane when it is
+ *   elsewhere, so the arrow keys and Escape reach it.
  */
 function mountMap(
   pane: HTMLElement,
@@ -453,6 +476,11 @@ function mountMap(
   onFrame: (report: { frame: string; head: boolean; title: string }) => void,
   onLaser: (on: boolean) => void,
   follow: { onRoam: (roaming: boolean) => void } | null,
+  onArrange: (on: boolean) => void,
+  layout: {
+    /** Stores the places for the map's frames `ids`: at once, or after the arrow keys' pause with `soon`. */
+    save: (places: ReadonlyMap<string, Place>, ids: ReadonlySet<string>, soon: boolean) => void;
+  },
 ): MapController {
   layer.style.setProperty("--map-min-frame-height", `${MIN_FRAME_HEIGHT}px`);
   /** Null until the opening view. */
@@ -511,6 +539,22 @@ function mountMap(
    * so a zoom by hand survives a notice opening above the map (decision 154).
    */
   let fitted = false;
+  /** Frames are being arranged by hand (decision 158): a press on a frame drags it. */
+  let arranging = false;
+  /** The last press began a frame drag: its click is swallowed even if the mode ended since. */
+  let arrangePress = false;
+  /**
+   * The frame being dragged (decision 158): its pointer, where it is drawn and
+   * where the press began; `moved` once the pointer has gone `TAP_SLOP`.
+   */
+  let frameDrag: {
+    id: string;
+    pointerId: number;
+    el: HTMLElement;
+    start: Place;
+    from: Point;
+    moved: boolean;
+  } | null = null;
 
   /** A follower's own move starts a roam, said politely once (decision 150). */
   const roam = () => {
@@ -767,7 +811,12 @@ function mountMap(
     setCamera(next ?? clamp(camera, placement.bounds, paneSize));
   };
 
-  const place = () => {
+  /**
+   * Places the frames again. With `hold` the frame being read keeps its place
+   * on screen (decision 155); a frame the reader moved by hand does not, and
+   * the camera stays (decision 158).
+   */
+  const place = (hold = true) => {
     const before = placement.frames;
     placement = placeFrames(columns, heights, places);
     const was = new Map(before.map((rect) => [rect.id, rect]));
@@ -775,13 +824,28 @@ function mountMap(
     if (camera) {
       // The frame being read keeps its place (decision 155); a move under way
       // reads its target's new place on its next step.
-      const anchor = move ? null : anchorFrame(before, camera, paneSize, currentFrame);
+      const anchor = move || !hold ? null : anchorFrame(before, camera, paneSize, currentFrame);
       const from = anchor === null ? undefined : was.get(anchor);
       const to = anchor === null ? undefined : rects.get(anchor);
       if (from && to) camera = holdCorner(camera, from, to);
       camera = clamp(camera, placement.bounds, paneSize);
     } else open();
     schedule();
+  };
+
+  /**
+   * Puts frame `id` at `to`, clamped (decision 158): the frames are placed
+   * again with it there, and the place kept and stored is where it is drawn,
+   * below an earlier frame it would cover. The camera stays.
+   */
+  const moveFrame = (id: string, to: Place, soon: boolean) => {
+    const next = new Map(places);
+    next.set(id, clampPlace(to));
+    places = next;
+    place(false);
+    const rect = rects.get(id);
+    if (rect) next.set(id, { x: rect.x, y: rect.y });
+    layout.save(places, new Set(rects.keys()), soon);
   };
 
   /**
@@ -867,14 +931,89 @@ function mountMap(
   /** Two fingers: the camera and their places when the second came down. */
   let pinching: { ids: [number, number]; camera: Camera; points: [Point, Point] } | null = null;
 
+  /**
+   * A press while arranging (decision 158): a mouse's or a pen's main button,
+   * or a finger with no other down, on a frame starts that frame's drag and
+   * does nothing else. Returns whether it did.
+   */
+  const startFrameDrag = (event: PointerEvent, at: Point): boolean => {
+    if (event.pointerType === "touch" ? touches.size > 0 : event.button !== 0) return false;
+    const el = (event.target as Element).closest<HTMLElement>("[data-map-frame]");
+    const id = el?.dataset["mapFrame"];
+    const rect = id === undefined ? undefined : rects.get(id);
+    if (!el || id === undefined || !rect || el.parentElement !== layer) return false;
+    // No text selection, link drag or focus change from the press.
+    event.preventDefault();
+    stopMove();
+    if (!pane.contains(document.activeElement)) pane.focus({ preventScroll: true });
+    if (event.pointerType === "touch") touches.set(event.pointerId, at);
+    panned = false;
+    arrangePress = true;
+    frameDrag = {
+      id,
+      pointerId: event.pointerId,
+      el,
+      start: { x: rect.x, y: rect.y },
+      from: at,
+      moved: false,
+    };
+    return true;
+  };
+  /** Where the dragged frame goes for the pointer at `at`: its start plus the pointer's delta over the scale. */
+  const dropPlace = (held: NonNullable<typeof frameDrag>, at: Point, scale: number): Place =>
+    clampPlace({
+      x: held.start.x + (at.x - held.from.x) / scale,
+      y: held.start.y + (at.y - held.from.y) / scale,
+    });
+  /** Past `TAP_SLOP` the dragged frame follows the pointer, by a translation of that frame alone. */
+  const dragFrame = (at: Point) => {
+    const current = frameDrag;
+    if (!current || !camera) return;
+    if (!current.moved && Math.hypot(at.x - current.from.x, at.y - current.from.y) < TAP_SLOP)
+      return;
+    current.moved = true;
+    current.el.dataset["dragging"] = "";
+    const to = dropPlace(current, at, camera.scale);
+    current.el.style.transform = `translate(${to.x - current.start.x}px, ${to.y - current.start.y}px)`;
+  };
+  /** The dragged frame goes back where it is drawn; nothing is stored. */
+  const cancelFrameDrag = () => {
+    if (!frameDrag) return;
+    frameDrag.el.style.transform = "";
+    delete frameDrag.el.dataset["dragging"];
+    frameDrag = null;
+  };
+  /**
+   * The release of a frame drag: a tap makes the frame current and moves no
+   * camera; a drag puts the frame where it was dropped and stores it at once.
+   */
+  const dropFrame = (event: PointerEvent) => {
+    const current = frameDrag;
+    if (!current) return;
+    if (event.type === "pointercancel" || !current.moved || !camera) {
+      cancelFrameDrag();
+      if (event.type !== "pointercancel" && !current.moved)
+        mark(current.id, { say: true, report: true });
+      return;
+    }
+    frameDrag = null;
+    moveFrame(current.id, dropPlace(current, local(event), camera.scale), false);
+    // In the same task as the new place, so the frame is never seen back in its old one.
+    writeNow();
+    current.el.style.transform = "";
+    delete current.el.dataset["dragging"];
+  };
+
   const onPointerDown = (event: PointerEvent) => {
     selectedAtPress = selectionKey();
     // The map's own button is its own: a finger or a mouse on it pans nothing and points at
     // nothing.
     const onButton = (event.target as Element).closest(BUTTONS) !== null;
     laserPress = laser !== null && !onButton;
+    arrangePress = false;
     if (!camera || onButton) return;
     const at = local(event);
+    if (arranging && startFrameDrag(event, at)) return;
     if (laser && event.pointerType !== "touch") {
       // A mouse or pen press points and does nothing else (decision 149); onMouseDown
       // keeps it from selecting text, dragging a link or focusing what it is on.
@@ -900,6 +1039,8 @@ function mountMap(
         } else drag = { id: event.pointerId, last: at, moved: 0 };
       } else if (down.length === 2) {
         const [[a, pa], [b, pb]] = down as [[number, Point], [number, Point]];
+        // A second finger ends a frame's drag (decision 158): two fingers pinch.
+        cancelFrameDrag();
         drag = null;
         panned = true;
         pinching = { ids: [a, b], camera, points: [pa, pb] };
@@ -919,6 +1060,13 @@ function mountMap(
     drag = { id: event.pointerId, last: at, moved: 0 };
   };
   const onPointerMove = (event: PointerEvent) => {
+    if (frameDrag?.pointerId === event.pointerId) {
+      const at = local(event);
+      // A second finger's pinch starts from where this one is.
+      if (touches.has(event.pointerId)) touches.set(event.pointerId, at);
+      dragFrame(at);
+      return;
+    }
     if (!camera) return;
     // Every move anywhere in the app reaches this listener, and `local` reads the pane's box:
     // read it only for a finger being tracked or the pointer that drags.
@@ -953,6 +1101,11 @@ function mountMap(
   let pannedTimer = 0;
   // On the window: a finger or the mouse can be released outside the pane.
   const onPointerUp = (event: PointerEvent) => {
+    if (frameDrag?.pointerId === event.pointerId) {
+      touches.delete(event.pointerId);
+      dropFrame(event);
+      return;
+    }
     // The dot goes when its finger lifts and when the browser takes the pointer (decision 149).
     if (event.pointerId === laserTouch || event.type === "pointercancel") {
       laserTouch = null;
@@ -982,6 +1135,13 @@ function mountMap(
    */
   const onClick = (event: MouseEvent) => {
     if ((event.target as Element).closest(BUTTONS)) return;
+    // A pointer's click while arranging, or after a frame's drag, does nothing else (decision 158).
+    if ((arranging || arrangePress) && event.detail !== 0) {
+      arrangePress = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     // A pointer's click with the laser on opens nothing, follows nothing and chooses nothing (decision 149).
     if ((laser || laserPress) && event.detail !== 0) {
       laserPress = false;
@@ -1117,10 +1277,27 @@ function mountMap(
     return true;
   };
 
+  /**
+   * Escape while arranging (decision 158), with the route keys' exclusions:
+   * during a drag it puts the frame back and the mode stays, otherwise it
+   * ends the mode. Returns whether the key was the mode's.
+   */
+  const arrangeKey = (event: KeyboardEvent): boolean => {
+    if (!arranging || event.key !== "Escape" || event.isComposing) return false;
+    const target = event.target instanceof Element ? event.target : pane;
+    if (usesKey(target, event, pane)) return false;
+    event.preventDefault();
+    // An Escape the mode took does nothing else in the app.
+    event.stopPropagation();
+    if (frameDrag) cancelFrameDrag();
+    else if (!event.repeat) onArrange(false);
+    return true;
+  };
+
   // The keys of the route (decision 145): on the pane, so only while focus is on the map.
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (laserKey(event)) return;
+    if (arrangeKey(event) || laserKey(event)) return;
     if (event.isComposing || !camera || order.length === 0) return;
     const { key } = event;
     if (key === "Escape" && roaming) {
@@ -1377,6 +1554,20 @@ function mountMap(
       // Before the first render the render's own placement reads them.
       if (handle) place();
     },
+    setArrange(on) {
+      // A follow screen has no mode (decision 158).
+      if (follow || on === arranging) return;
+      arranging = on;
+      if (on) {
+        pane.dataset["arrange"] = "";
+        // Switched on from the bar or the palette: the pane takes focus, so Escape reaches it.
+        if (!pane.contains(document.activeElement)) pane.focus({ preventScroll: true });
+      } else {
+        cancelFrameDrag();
+        delete pane.dataset["arrange"];
+      }
+      status.textContent = on ? m.map_arranging() : m.map_arranged();
+    },
     dispose() {
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
@@ -1412,12 +1603,14 @@ function mountMap(
   };
 }
 
-/**
- * What the layout store reports when it does not save a layout. The map does
- * not write a layout yet (decision 158's arranging comes later), so nothing
- * is reported.
- */
-const unsaved = () => {};
+/** A layout the store did not save, in the words saved marks use for theirs (decisions 105 and 158). */
+const LAYOUT_PROBLEM: Record<LayoutProblem, () => string> = {
+  full: m.map_layout_save_full,
+  failed: m.map_layout_save_failed,
+};
+
+/** The pause after the last arrow key before its move is stored (decision 158). */
+export const LAYOUT_WRITE_DELAY_MS = 500;
 
 /** No deck sections yet: one array, so the effect that hands them over runs only on a change. */
 const NO_SECTIONS: readonly DeckSection[] = [];
@@ -1486,6 +1679,9 @@ export default function MapView({
   barStart,
   layoutKey = null,
   layoutUnidentified = false,
+  arrange = false,
+  onArrangeChange,
+  onNotice,
 }: MapViewProps) {
   const plan = useMemo(() => mapPlan(root), [root]);
   const loadRemoteImages = useLoadRemoteImages();
@@ -1500,6 +1696,7 @@ export default function MapView({
     onFrame?.(at),
   );
   const askLaser = useEffectEvent((on: boolean) => onLaserChange?.(on));
+  const askArrange = useEffectEvent((on: boolean) => onArrangeChange?.(on));
   useImperativeHandle(
     ref,
     () => ({
@@ -1508,6 +1705,52 @@ export default function MapView({
       focus: () => controller.current?.focus(),
     }),
     [],
+  );
+  // The stored layout (decision 158): read when the document key is known, never on a follow
+  // screen. The map's chunk opens the store itself, so nothing of it reaches the first load.
+  const layoutStore = useRef<Promise<LayoutStore> | null>(null);
+  const pageLayouts = useRef<LayoutStore | null>(null);
+  /** The layout drawn now: its key, its store, and whether this page changed it since. */
+  const layoutAt = useRef<{ key: string; store: Promise<LayoutStore>; changed: boolean } | null>(
+    null,
+  );
+  /** An arrow key's move waiting for the pause before it is stored. */
+  const pendingLayout = useRef<{ timer: number; write: () => void } | null>(null);
+  const notify = useRef(onNotice);
+  useEffect(() => {
+    notify.current = onNotice;
+  });
+  const onLayoutProblem = useCallback((problem: LayoutProblem) => {
+    notify.current?.({ message: LAYOUT_PROBLEM[problem](), tone: "error" });
+  }, []);
+  /** Writes a waiting move now: before another document's layout, on unmount, on `pagehide`. */
+  const flushLayout = useCallback(() => {
+    const pending = pendingLayout.current;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pending.write();
+  }, []);
+  const saveLayout = useCallback(
+    (places: ReadonlyMap<string, Place>, ids: ReadonlySet<string>, soon: boolean) => {
+      const at = layoutAt.current;
+      if (!at) return;
+      // A read that lands after this must not put the old places back.
+      at.changed = true;
+      const write = () => {
+        pendingLayout.current = null;
+        void at.store
+          .then((store) => store.write(at.key, places, ids))
+          .catch(() => onLayoutProblem("failed"));
+      };
+      if (pendingLayout.current) clearTimeout(pendingLayout.current.timer);
+      if (soon)
+        pendingLayout.current = {
+          timer: window.setTimeout(write, LAYOUT_WRITE_DELAY_MS),
+          write,
+        };
+      else write();
+    },
+    [onLayoutProblem],
   );
   // A follower's roam (decision 150): the controller decides it, this shows the button.
   const [roaming, setRoaming] = useState(false);
@@ -1520,6 +1763,8 @@ export default function MapView({
       (at) => reportFrame(at),
       (on) => askLaser(on),
       follow ? { onRoam: setRoaming } : null,
+      (on) => askArrange(on),
+      { save: saveLayout },
     );
     controller.current = map;
     return () => {
@@ -1527,7 +1772,7 @@ export default function MapView({
       controller.current = null;
       setRoaming(false);
     };
-  }, [follow]);
+  }, [follow, saveLayout]);
   // Before the render below, so the opening view knows the deck's current slide.
   useEffect(() => {
     controller.current?.setDeck(deckSections, deckLevels);
@@ -1541,6 +1786,9 @@ export default function MapView({
   useEffect(() => {
     controller.current?.setLaser(laser);
   }, [laser]);
+  useEffect(() => {
+    controller.current?.setArrange(arrange);
+  }, [arrange]);
   const presented = presenting?.on ?? false;
   useEffect(() => {
     controller.current?.setPresented(presented);
@@ -1552,30 +1800,36 @@ export default function MapView({
     handledSeq.current = request.seq;
     controller.current?.request(request.sectionId);
   }, [request]);
-  // The stored layout (decision 158): read when the document key is known, never on a follow
-  // screen. The map's chunk opens the store itself, so nothing of it reaches the first load.
-  const layoutStore = useRef<Promise<LayoutStore> | null>(null);
-  const pageLayouts = useRef<LayoutStore | null>(null);
-  const layoutRead = useRef<string | null>(null);
+  useEffect(() => {
+    // A page that closes right after an arrow key still stores its move.
+    window.addEventListener("pagehide", flushLayout);
+    return () => {
+      window.removeEventListener("pagehide", flushLayout);
+      flushLayout();
+    };
+  }, [flushLayout]);
   useEffect(() => {
     if (follow || layoutKey === null) return;
+    // A move waiting for its pause belongs to the layout it was made on.
+    flushLayout();
+    const last = layoutAt.current;
     // Another document's places must not land on this one's frames while its own are read.
-    if (layoutRead.current !== null && layoutRead.current !== layoutKey)
-      controller.current?.setLayout(new Map());
-    layoutRead.current = layoutKey;
+    if (last !== null && last.key !== layoutKey) controller.current?.setLayout(new Map());
     const store = layoutUnidentified
-      ? Promise.resolve((pageLayouts.current ??= memoryLayoutStore(unsaved)))
-      : (layoutStore.current ??= openLayoutStore(unsaved));
+      ? Promise.resolve((pageLayouts.current ??= memoryLayoutStore(onLayoutProblem)))
+      : (layoutStore.current ??= openLayoutStore(onLayoutProblem));
+    const at = { key: layoutKey, store, changed: last?.key === layoutKey && last.changed };
+    layoutAt.current = at;
     let live = true;
     void store
       .then((s) => s.read(layoutKey))
       .then((places) => {
-        if (live) controller.current?.setLayout(places);
+        if (live && !at.changed) controller.current?.setLayout(places);
       });
     return () => {
       live = false;
     };
-  }, [follow, layoutKey, layoutUnidentified]);
+  }, [follow, layoutKey, layoutUnidentified, flushLayout, onLayoutProblem]);
   useEffect(() => {
     controller.current?.render(plan, loadRemoteImages);
     // `locale` is read through Paraglide while rendering; it is here to re-render on a switch.
@@ -1587,6 +1841,17 @@ export default function MapView({
       {(presenting || barStart) && (
         <div className="docwalk-document-bar docwalk-map-bar">
           {barStart}
+          {/* Before "Present the map"; gone while the map is presented, which ends the mode. */}
+          {presenting && !presenting.on && !follow && onArrangeChange && (
+            <ToggleButton
+              className="docwalk-button docwalk-map-arrange"
+              isSelected={arrange}
+              onChange={onArrangeChange}
+            >
+              <Move size={16} aria-hidden="true" />
+              <span className="docwalk-button-label">{m.map_arrange()}</span>
+            </ToggleButton>
+          )}
           {presenting && (
             <PresentMapButton {...presenting} laser={laser} laserOff={() => askLaser(false)} />
           )}

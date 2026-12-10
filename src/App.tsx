@@ -426,6 +426,17 @@ export function App() {
   // The map's laser (decision 149): here, so the palette can switch it and presenting the map
   // can hear its Escape (decision 154); leaving the map switches it off.
   const [mapLaser, setMapLaser] = useState(false);
+  // Arranging the map's frames (decision 158), held here as the laser is. The two end each other:
+  // the one switched on last stays.
+  const [mapArrange, setMapArrange] = useState(false);
+  const switchMapLaser = useCallback((on: boolean) => {
+    setMapLaser(on);
+    if (on) setMapArrange(false);
+  }, []);
+  const switchMapArrange = useCallback((on: boolean) => {
+    setMapArrange(on);
+    if (on) setMapLaser(false);
+  }, []);
   // The map's handle: the phone remote's steps (decision 152) and focus for presenting (154).
   const mapRef = useRef<MapHandle>(null);
   const { frame, staged, fill, chrome, present, mapPresented, presentMap, exitMap, leaveMap } =
@@ -468,6 +479,7 @@ export function App() {
   // its frame even when the deck is already on it (decision 148).
   const [mapRequest, setMapRequest] = useState<MapRequest | null>(null);
   if (mapLaser && (view !== "map" || follow)) setMapLaser(false);
+  if (mapArrange && (view !== "map" || follow || mapPresented)) setMapArrange(false);
   const goToAddress = useCallback(
     (address: string, fromMap: boolean) => {
       controller?.goTo(address);
@@ -567,7 +579,9 @@ export function App() {
     boardPage,
     toggleBoard,
     mapLaser,
-    toggleMapLaser: () => setMapLaser((on) => !on),
+    toggleMapLaser: () => switchMapLaser(!mapLaser),
+    mapArrange,
+    switchMapArrange,
     show,
     coarse,
     storedEditor,
@@ -918,7 +932,10 @@ export function App() {
               onFrame={onMapFrame}
               openFrame={linkFrame}
               laser={mapLaser}
-              onLaserChange={setMapLaser}
+              onLaserChange={switchMapLaser}
+              arrange={mapArrange}
+              onArrangeChange={switchMapArrange}
+              onNotice={setNotice}
               presenting={{ on: mapPresented, start: () => void presentMap(), stop: exitMap }}
               barStart={outlineBar}
               layoutKey={comments.documentKey}
