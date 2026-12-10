@@ -494,6 +494,9 @@ interface MapController {
  *   link or a block keeps its meaning.
  * - A press on a frame takes keyboard focus to the pane when it is
  *   elsewhere, so the arrow keys and Escape reach it.
+ * - The mode going off with focus fallen to <body> (the bar's Reset layout
+ *   went with the mode) gives focus to the pane. The check waits two frames,
+ *   until a closing dialog such as the palette has given its focus back.
  */
 function mountMap(
   pane: HTMLElement,
@@ -578,6 +581,8 @@ function mountMap(
   let fitted = false;
   /** Frames are being arranged by hand (decision 158): a press on a frame drags it. */
   let arranging = false;
+  /** The frame that checks where focus fell after arranging ended. */
+  let arrangeEnd = 0;
   /** The count of moved frames last reported. */
   let movedCount = 0;
   /** The last press began a frame drag: its click is swallowed even if the mode ended since. */
@@ -1647,6 +1652,15 @@ function mountMap(
       } else {
         cancelFrameDrag();
         delete pane.dataset["arrange"];
+        // React Aria's dialogs give focus back a frame after they close, and the palette that
+        // ended the mode closes just after this: focus still on <body> two frames on is lost.
+        cancelAnimationFrame(arrangeEnd);
+        arrangeEnd = requestAnimationFrame(() => {
+          arrangeEnd = requestAnimationFrame(() => {
+            arrangeEnd = 0;
+            if (document.activeElement === document.body) pane.focus({ preventScroll: true });
+          });
+        });
       }
       status.textContent = on ? m.map_arranging() : m.map_arranged();
     },
@@ -1665,6 +1679,7 @@ function mountMap(
     dispose() {
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
+      cancelAnimationFrame(arrangeEnd);
       if (move) cancelAnimationFrame(move.frame);
       move = null;
       focusWiring.close();
