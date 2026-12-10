@@ -393,15 +393,21 @@ describe("arranging frames (decision 158)", () => {
 
 const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
 
+/** Deletes the app's own layout database, shared by every test file of this run. */
+const forgetLayouts = () =>
+  new Promise((resolve) => {
+    const req = indexedDB.deleteDatabase("docwalk-map");
+    req.addEventListener("success", resolve);
+    req.addEventListener("error", resolve);
+    req.addEventListener("blocked", resolve);
+  });
+
 describe("resetting the map layout (decision 158)", () => {
+  // Each test starts from no stored layout and leaves none for the files after it.
+  beforeEach(forgetLayouts);
+  afterEach(forgetLayouts);
+
   test("the palette offers 'Reset map layout…' on the map only while a frame is moved, also with arrange off", async () => {
-    // The app's own layout database, shared by every test file of this run: start from none.
-    await new Promise((resolve) => {
-      const req = indexedDB.deleteDatabase("docwalk-map");
-      req.addEventListener("success", resolve);
-      req.addEventListener("error", resolve);
-      req.addEventListener("blocked", resolve);
-    });
     stubFullscreen();
     const el = await mountApp();
     await openMap(el);
@@ -437,6 +443,25 @@ describe("resetting the map layout (decision 158)", () => {
     expect(new Set(lefts), "every frame back in the column").toEqual(new Set(["0px"]));
     pane()!.focus();
     expect(await paletteItems("reset map"), "nothing left to reset").toEqual([]);
+  });
+
+  test("the palette offers no 'Reset map layout…' while the map is presented, where the bar is hidden", async () => {
+    stubFullscreen();
+    const el = await mountApp();
+    await openMap(el);
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(() => document.activeElement).toBe(pane());
+    await userEvent.keyboard("{ArrowRight}");
+    // While arranging, Reset stands in place of Present: the mode ends first.
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(false);
+    await expect.poll(() => paletteItems("reset map")).toEqual(["Reset map layout…"]);
+    await userEvent.keyboard("{Escape}{Escape}");
+    await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
+    await userEvent.click(presentMapButton()!);
+    await expect.poll(() => exitButton()).toBeDefined();
+    await expect.poll(() => document.activeElement).toBe(pane());
+    expect(await paletteItems("reset map"), "not while presented").toEqual([]);
   });
 });
 
