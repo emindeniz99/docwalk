@@ -505,8 +505,16 @@ function mountMap(
   follow: { onRoam: (roaming: boolean) => void } | null,
   onArrange: (on: boolean) => void,
   layout: {
-    /** Stores the places for the map's frames `ids`: at once, or after the arrow keys' pause with `soon`. */
-    save: (places: ReadonlyMap<string, Place>, ids: ReadonlySet<string>, soon: boolean) => void;
+    /**
+     * Stores the places for the map's frames `ids` after frame `id` moved: at
+     * once, or after the arrow keys' pause with `soon`.
+     */
+    save: (
+      id: string,
+      places: ReadonlyMap<string, Place>,
+      ids: ReadonlySet<string>,
+      soon: boolean,
+    ) => void;
     /** How many of the map's frames sit at a stored place, when that changes. */
     moved: (count: number) => void;
   },
@@ -883,7 +891,7 @@ function mountMap(
     place(false);
     const rect = rects.get(id);
     if (rect) next.set(id, { x: rect.x, y: rect.y });
-    layout.save(places, new Set(rects.keys()), soon);
+    layout.save(id, places, new Set(rects.keys()), soon);
   };
 
   /**
@@ -1694,6 +1702,64 @@ const LAYOUT_PROBLEM: Record<LayoutProblem, () => string> = {
 /** The pause after the last arrow key before its move is stored (decision 158). */
 export const LAYOUT_WRITE_DELAY_MS = 500;
 
+/** The layout a map draws (decision 158), and what this page did to it before its read landed. */
+interface LayoutAt {
+  /** The document key; null while App works it out. */
+  key: string | null;
+  /** The document whose stored places are drawn, if any. */
+  drawn: string | null;
+  /** The key's store once its read has landed; each write and delete waits its turn here. */
+  queue: Promise<LayoutStore | null>;
+  /** Ids this page moved before the read landed: the read's places give way to theirs. */
+  moved: Set<string>;
+  /** This page reset the layout before the read landed: the read's places go too. */
+  cleared: boolean;
+  /** The places and the map's ids at this page's last change: what a write stores. */
+  latest: { places: ReadonlyMap<string, Place>; ids: ReadonlySet<string> } | null;
+}
+
+const noLayoutKey = (drawn: string | null): LayoutAt => ({
+  key: null,
+  drawn,
+  queue: Promise.resolve(null),
+  moved: new Set(),
+  cleared: false,
+  latest: null,
+});
+
+/** Runs `act` once everything queued for `at` has run; with no key, nothing runs. */
+function enqueueLayout(at: LayoutAt, act: (store: LayoutStore, key: string) => Promise<void>) {
+  const { key } = at;
+  if (key === null) return;
+  at.queue = at.queue.then(async (store) => {
+    if (store) await act(store, key);
+    return store;
+  });
+}
+
+/** This page's reset: the record goes, after the read, and the read brings back none of it. */
+function clearLayoutAt(at: LayoutAt) {
+  at.moved.clear();
+  at.latest = null;
+  at.cleared = true;
+  enqueueLayout(at, (store, key) => store.clear(key));
+}
+
+/**
+ * The places to draw once the read of `stored` lands: the stored places (none
+ * after this page's reset), overridden by the places of the ids this page
+ * moved before then. The next write stores the same.
+ */
+function landLayoutRead(at: LayoutAt, stored: Map<string, Place>): ReadonlyMap<string, Place> {
+  if (at.moved.size === 0 && !at.cleared) return stored;
+  const mine = [...(at.latest?.places ?? [])].filter(([id]) => at.moved.has(id));
+  const drawn = new Map([...(at.cleared ? [] : stored), ...mine]);
+  if (at.latest) at.latest = { places: drawn, ids: at.latest.ids };
+  at.moved.clear();
+  at.cleared = false;
+  return drawn;
+}
+
 /** No deck sections yet: one array, so the effect that hands them over runs only on a change. */
 const NO_SECTIONS: readonly DeckSection[] = [];
 const NO_LEVELS: readonly number[] = [];
@@ -1801,10 +1867,8 @@ export default function MapView({
   // screen. The map's chunk opens the store itself, so nothing of it reaches the first load.
   const layoutStore = useRef<Promise<LayoutStore> | null>(null);
   const pageLayouts = useRef<LayoutStore | null>(null);
-  /** The layout drawn now: its key, its store, and whether this page changed it since. */
-  const layoutAt = useRef<{ key: string; store: Promise<LayoutStore>; changed: boolean } | null>(
-    null,
-  );
+  /** The layout drawn now; none before this page's first key or move. */
+  const layoutAt = useRef<LayoutAt | null>(null);
   /** An arrow key's move waiting for the pause before it is stored. */
   const pendingLayout = useRef<{ timer: number; write: () => void } | null>(null);
   const notify = useRef(onNotice);
@@ -1822,15 +1886,19 @@ export default function MapView({
     pending.write();
   }, []);
   const saveLayout = useCallback(
-    (places: ReadonlyMap<string, Place>, ids: ReadonlySet<string>, soon: boolean) => {
-      const at = layoutAt.current;
-      if (!at) return;
-      // A read that lands after this must not put the old places back.
-      at.changed = true;
+    (id: string, places: ReadonlyMap<string, Place>, ids: ReadonlySet<string>, soon: boolean) => {
+      const at = (layoutAt.current ??= noLayoutKey(null));
+      at.moved.add(id);
+      at.latest = { places, ids };
+      // With no key yet the move waits for one: the effect that reads the layout writes it.
+      if (at.key === null) return;
       const write = () => {
         pendingLayout.current = null;
+        // What the queue holds then: a read that landed meanwhile has merged into it.
         // The store tells of a refused write itself, once per document.
-        void at.store.then((store) => store.write(at.key, places, ids));
+        enqueueLayout(at, (store, key) =>
+          at.latest ? store.write(key, at.latest.places, at.latest.ids) : Promise.resolve(),
+        );
       };
       if (pendingLayout.current) clearTimeout(pendingLayout.current.timer);
       if (soon)
@@ -1851,10 +1919,7 @@ export default function MapView({
     pendingLayout.current = null;
     controller.current?.resetLayout();
     focusAfterReset.current = true;
-    const at = layoutAt.current;
-    if (!at) return;
-    at.changed = true;
-    void at.store.then((store) => store.clear(at.key));
+    clearLayoutAt((layoutAt.current ??= noLayoutKey(null)));
   };
   // After a confirmed reset the bar's Reset that opened the dialog has gone, so the dialog cannot
   // give focus back to it: the pane takes it, so the keys still reach the map. In a passive effect
@@ -1923,26 +1988,44 @@ export default function MapView({
     };
   }, [flushLayout]);
   useEffect(() => {
-    if (follow || layoutKey === null) return;
+    if (follow) return;
     // A move waiting for its pause belongs to the layout it was made on.
     flushLayout();
     const last = layoutAt.current;
-    // Another document's places must not land on this one's frames while its own are read.
-    if (last !== null && last.key !== layoutKey) controller.current?.setLayout(new Map());
+    if (layoutKey === null) {
+      // App is working the key out: moves wait for it, beside the places drawn now.
+      if (last !== null && last.key !== null) layoutAt.current = noLayoutKey(last.key);
+      return;
+    }
+    let at: LayoutAt = { ...noLayoutKey(layoutKey), key: layoutKey };
+    if (last !== null && (last.key === null || last.key === layoutKey)) {
+      // This page's moves and reset carry over to the key, to merge with its read.
+      at = { ...last, key: layoutKey, drawn: layoutKey, moved: new Set(last.moved) };
+      // Another document's places drawn while there was no key go; this page's moves stay.
+      if (last.drawn !== null && last.drawn !== layoutKey) {
+        const mine = new Map([...(last.latest?.places ?? [])].filter(([id]) => last.moved.has(id)));
+        controller.current?.setLayout(mine);
+        if (last.latest) at.latest = { places: mine, ids: last.latest.ids };
+      }
+    } else if (last !== null) {
+      // Another document's places must not land on this one's frames while its own are read.
+      controller.current?.setLayout(new Map());
+    }
+    layoutAt.current = at;
     const store = layoutUnidentified
       ? Promise.resolve((pageLayouts.current ??= memoryLayoutStore(onLayoutProblem)))
       : (layoutStore.current ??= openLayoutStore(onLayoutProblem));
-    const at = { key: layoutKey, store, changed: last?.key === layoutKey && last.changed };
-    layoutAt.current = at;
-    let live = true;
-    void store
-      .then((s) => s.read(layoutKey))
-      .then((places) => {
-        if (live && !at.changed) controller.current?.setLayout(places);
-      });
-    return () => {
-      live = false;
-    };
+    // The read first: no write or delete of this key lands before it.
+    at.queue = store.then(async (s) => {
+      const drawn = landLayoutRead(at, await s.read(layoutKey));
+      if (layoutAt.current === at) controller.current?.setLayout(drawn);
+      return s;
+    });
+    if (at.cleared) enqueueLayout(at, (s, key) => s.clear(key));
+    if (at.latest)
+      enqueueLayout(at, (s, key) =>
+        at.latest ? s.write(key, at.latest.places, at.latest.ids) : Promise.resolve(),
+      );
   }, [follow, layoutKey, layoutUnidentified, flushLayout, onLayoutProblem]);
   useEffect(() => {
     controller.current?.render(plan, loadRemoteImages);
