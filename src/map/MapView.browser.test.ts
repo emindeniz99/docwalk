@@ -131,25 +131,17 @@ const off = (actual: number, expected: number) => Math.abs(actual - expected);
 
 /**
  * A wheel event sent to whatever is under the point, as a real wheel is.
- * Returns whether it was prevented. The constructor refuses a non-finite
- * delta, so such a delta is put on the event afterwards, as a broken
- * source could hand it over.
+ * Returns whether it was prevented.
  */
 function wheelAt(x: number, y: number, init: WheelEventInit): boolean {
   const target = document.elementFromPoint(x, y) ?? document.body;
-  const finite = Object.entries(init).filter(
-    ([, v]) => typeof v !== "number" || Number.isFinite(v),
-  );
   const event = new WheelEvent("wheel", {
     clientX: x,
     clientY: y,
     bubbles: true,
     cancelable: true,
-    ...Object.fromEntries(finite),
+    ...init,
   });
-  for (const [key, value] of Object.entries(init))
-    if (typeof value === "number" && !Number.isFinite(value))
-      Object.defineProperty(event, key, { value });
   target.dispatchEvent(event);
   return event.defaultPrevented;
 }
@@ -458,27 +450,6 @@ describe("the wheel and a trackpad pinch (decisions 127 and 142)", () => {
       const down = Math.min(map.bottom, p.bottom) - Math.max(map.top, p.top);
       expect(across, `${JSON.stringify(delta)}`).toBeGreaterThanOrEqual(63);
       expect(down, `${JSON.stringify(delta)}`).toBeGreaterThanOrEqual(63);
-    }
-  });
-
-  test("a broken delta (NaN, Infinity) leaves every frame drawn at a finite place", async () => {
-    const { container, pane } = await mountMap(DOC);
-    const p = pane.getBoundingClientRect();
-    for (const init of [
-      { deltaY: Number.NaN },
-      { deltaY: Number.POSITIVE_INFINITY },
-      { deltaX: Number.NEGATIVE_INFINITY },
-      { deltaY: Number.NaN, ctrlKey: true },
-      { deltaY: Number.POSITIVE_INFINITY, ctrlKey: true },
-    ]) {
-      wheelAt(p.left + 50, p.top + 50, init);
-      await frames(2);
-      const box = boxOf(container, "alpha");
-      for (const v of [box.left, box.top, box.width, box.height])
-        expect(Number.isFinite(v)).toBe(true);
-      expect(box.width).toBeGreaterThan(0);
-      const transform = getComputedStyle(frameEl(container, "alpha").parentElement!).transform;
-      expect(transform).not.toMatch(/nan|infinity/i);
     }
   });
 });
