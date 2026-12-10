@@ -137,7 +137,8 @@ export function appCommands({
             : { id: "map-arrange-on", label: m.map_arrange(), run: () => switchMapArrange(true) },
         ]
       : []),
-    ...(view === "map" && mapMoved > 0
+    // Not while the map is presented, where the bar and Arrange are hidden too.
+    ...(view === "map" && !mapPresented && mapMoved > 0
       ? [{ id: "map-layout-reset", label: m.cmd_map_layout_reset(), run: resetMapLayout }]
       : []),
     { id: "presenter", label: m.cmd_presenter(), run: openPresenter },
