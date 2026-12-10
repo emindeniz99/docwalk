@@ -1708,7 +1708,10 @@ interface LayoutAt {
   key: string | null;
   /** The document whose stored places are drawn, if any. */
   drawn: string | null;
-  /** The key's store once its read has landed; each write and delete waits its turn here. */
+  /**
+   * The key's store once its read has landed; each write and delete waits its
+   * turn here. With no key, the queue of the key before the gap.
+   */
   queue: Promise<LayoutStore | null>;
   /** Ids this page moved before the read landed: the read's places give way to theirs. */
   moved: Set<string>;
@@ -1732,7 +1735,9 @@ function enqueueLayout(at: LayoutAt, act: (store: LayoutStore, key: string) => P
   const { key } = at;
   if (key === null) return;
   at.queue = at.queue.then(async (store) => {
-    if (store) await act(store, key);
+    // The store reports its own failures and never rejects; anything else is a bug, shown, and
+    // the queue goes on.
+    if (store) await act(store, key).catch(reportError);
     return store;
   });
 }
@@ -1993,16 +1998,20 @@ export default function MapView({
     flushLayout();
     const last = layoutAt.current;
     if (layoutKey === null) {
-      // App is working the key out: moves wait for it, beside the places drawn now.
-      if (last !== null && last.key !== null) layoutAt.current = noLayoutKey(last.key);
+      // App is working the key out: moves wait for it, beside the places drawn now. The queue
+      // stays, so the key's read, if it comes back, lands after what was queued before.
+      if (last !== null && last.key !== null)
+        layoutAt.current = { ...noLayoutKey(last.key), queue: last.queue };
       return;
     }
     let at: LayoutAt = { ...noLayoutKey(layoutKey), key: layoutKey };
     if (last !== null && (last.key === null || last.key === layoutKey)) {
       // This page's moves and reset carry over to the key, to merge with its read.
       at = { ...last, key: layoutKey, drawn: layoutKey, moved: new Set(last.moved) };
-      // Another document's places drawn while there was no key go; this page's moves stay.
+      // Another document's places drawn while there was no key go; this page's moves stay. A
+      // reset of those places is not this document's: its record, unseen, stays.
       if (last.drawn !== null && last.drawn !== layoutKey) {
+        at.cleared = false;
         const mine = new Map([...(last.latest?.places ?? [])].filter(([id]) => last.moved.has(id)));
         controller.current?.setLayout(mine);
         if (last.latest) at.latest = { places: mine, ids: last.latest.ids };
@@ -2015,12 +2024,21 @@ export default function MapView({
     const store = layoutUnidentified
       ? Promise.resolve((pageLayouts.current ??= memoryLayoutStore(onLayoutProblem)))
       : (layoutStore.current ??= openLayoutStore(onLayoutProblem));
-    // The read first: no write or delete of this key lands before it.
-    at.queue = store.then(async (s) => {
-      const drawn = landLayoutRead(at, await s.read(layoutKey));
-      if (layoutAt.current === at) controller.current?.setLayout(drawn);
-      return s;
-    });
+    // The read first, after what was queued before a gap in the key: no write or delete of this
+    // key lands before it.
+    at.queue = at.queue
+      .then(() => store)
+      .then(async (s) => {
+        const stored = await s.read(layoutKey);
+        try {
+          const drawn = landLayoutRead(at, stored);
+          if (layoutAt.current === at) controller.current?.setLayout(drawn);
+        } catch (error) {
+          // A bug, not a storage problem (the store reports those): shown, and the queue goes on.
+          reportError(error);
+        }
+        return s;
+      });
     if (at.cleared) enqueueLayout(at, (s, key) => s.clear(key));
     if (at.latest)
       enqueueLayout(at, (s, key) =>
