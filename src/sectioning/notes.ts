@@ -85,21 +85,16 @@ export function onlyComments(nodes: readonly RootContent[]): boolean {
  * The notes of each section that has any, by section id. A note belongs to
  * the section whose nodes hold it. The comments that open the document open
  * no slide (decision 107), so their notes go to the first slide, and a
- * note above the cover reaches the cover. A later slide with no heading and
- * nothing but comments passes its notes to the next slide.
+ * note above the cover reaches the cover. A later part with nothing but
+ * comments is already in the section before it (decision 201).
  */
 export function speakerNotes(plan: SectionPlan): Map<string, string[]> {
   const result = new Map<string, string[]>();
   let carried = scan(plan.leadingComments).notes;
   for (const section of plan.sections) {
-    const found = scan(section.nodes);
-    const notes = [...carried, ...found.notes];
+    const notes = [...carried, ...scan(section.nodes).notes];
     carried = [];
-    if (section.heading === null && found.onlyComments) carried = notes;
-    else if (notes.length > 0) result.set(section.id, notes);
+    if (notes.length > 0) result.set(section.id, notes);
   }
-  // Nothing follows the last slide, so what it could not pass on stays with it.
-  const last = plan.sections.at(-1);
-  if (last && carried.length > 0) result.set(last.id, carried);
   return result;
 }
