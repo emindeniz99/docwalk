@@ -141,10 +141,11 @@ describe("a part that holds only comments opens no slide (decision 201)", () => 
   });
 
   test("after a heading above the slide level with no text, the comment becomes that heading's body", () => {
-    // The same title slide that "# Part" followed straight by the comment makes.
+    // The same title slide that "# Part" followed straight by the comment makes at level 2.
+    // (Under auto that comment would make # the slide level: Pandoc's rule counts it as content.)
     const p = plan("## A\n\na\n\n# Part\n\n---\n\n<!-- c -->\n\n---\n\nx\n\n## B\n\nb\n");
     expect(kinds(p)).toEqual(["content:a", "title:part", "content:part-part-3", "content:b"]);
-    expect(kinds(plan("## A\n\na\n\n# Part\n\n<!-- c -->\n\n---\n\nx\n\n## B\n\nb\n"))).toEqual([
+    expect(kinds(plan("## A\n\na\n\n# Part\n\n<!-- c -->\n\n---\n\nx\n\n## B\n\nb\n", 2))).toEqual([
       "content:a",
       "title:part",
       "content:part-part-2",
