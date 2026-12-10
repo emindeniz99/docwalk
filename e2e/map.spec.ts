@@ -1046,6 +1046,100 @@ test.describe("a follow screen while the presenter is on the map (decision 150)"
     await expect(frames(follower)).toHaveCount(3);
     await expect(current(follower)).toHaveAttribute("data-map-frame", "first-point");
   });
+
+  test("a presenter reloaded on a ### frame keeps the follower there while its map loads (decision 153)", async ({
+    context,
+  }) => {
+    // The room's first state after a reload can go out before the map has drawn and
+    // reported its frame. Without a frame in it, the follower left the ### frame for
+    // its column's head and came back only when the presenter's map reported.
+    const doc =
+      "# Round trip\n\n## First point\n\nAlpha.\n\n### Detail\n\nDeep.\n\n## Second point\n\nBeta.\n";
+    await fakeRelay(context);
+    const presenter = await context.newPage();
+    // A paste, not a #doc= link: the reload must find the document and a slide address.
+    await ready(presenter);
+    await replaceSource(presenter, doc);
+    await presenter.getByRole("radio", { name: "Map" }).click();
+    await expect(frames(presenter)).toHaveCount(4);
+    await mapRegion(presenter).focus();
+    await presenter.keyboard.press("Home");
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "round-trip");
+    for (const id of ["first-point", "detail"]) {
+      await presenter.keyboard.press("ArrowRight");
+      await expect(current(presenter)).toHaveAttribute("data-map-frame", id);
+    }
+    await expect.poll(() => new URL(presenter.url()).searchParams.get("frame")).toBe("detail");
+    await expect.poll(() => hash(presenter)).toBe("#first-point/1");
+
+    const openRoomDialog = async () => {
+      await presenter.getByRole("button", { name: "More actions" }).click();
+      await presenter.getByRole("menuitem", { name: "Remote and followers…" }).click();
+      const dialog = presenter.getByRole("dialog", { name: "Remote control" });
+      await expect(dialog.getByText("Room open")).toBeVisible();
+      const link = await dialog.getByRole("textbox", { name: "Follow along link" }).inputValue();
+      await dialog.getByRole("button", { name: "Close" }).click();
+      return link;
+    };
+    const followUrl = await openRoomDialog();
+    const follower = await context.newPage();
+    // Every message the follower sends: it says hello again at the first state of the
+    // reloaded presenter, a new sender (decision 111), so the test knows that state arrived.
+    await follower.addInitScript(() => {
+      const send = WebSocket.prototype.send;
+      Reflect.set(window, "__docwalkSent", 0);
+      WebSocket.prototype.send = function (this: WebSocket, data) {
+        Reflect.set(window, "__docwalkSent", Number(Reflect.get(window, "__docwalkSent")) + 1);
+        send.call(this, data);
+      };
+    });
+    await ready(follower, followUrl);
+    await expect(frames(follower)).toHaveCount(4);
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "detail");
+    // Every frame the follower's map makes current from here on, however briefly.
+    await follower.evaluate(() => {
+      const shown: string[] = [];
+      Reflect.set(window, "__docwalkShown", shown);
+      new MutationObserver((records) => {
+        for (const { target, oldValue } of records)
+          if (oldValue === null && target instanceof Element)
+            shown.push(target.getAttribute("data-map-frame") ?? "");
+      }).observe(document.body, {
+        subtree: true,
+        attributeFilter: ["aria-current"],
+        attributeOldValue: true,
+      });
+    });
+    const sentBefore = await sent(follower);
+
+    // The presenter reloads with its map's code held back and opens the room again,
+    // so the room's first state goes out before the map can report a frame.
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    await presenter.route(MAP_CHUNK, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await presenter.reload();
+    await expect(presenter.locator(".docwalk-statusbar")).toContainText(/\d+ slides?/, {
+      timeout: 30_000,
+    });
+    await expect(app(presenter)).toHaveAttribute("data-view", "map");
+    expect(new URL(presenter.url()).searchParams.get("frame")).toBe("detail");
+    await openRoomDialog();
+    await expect.poll(() => sent(follower), { timeout: 15_000 }).toBeGreaterThan(sentBefore);
+    await expect(frames(presenter), "the map has not drawn yet").toHaveCount(0);
+    release();
+
+    await expect(frames(presenter)).toHaveCount(4, { timeout: 30_000 });
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "detail");
+    await follower.bringToFront();
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "detail");
+    const shown = await follower.evaluate(() => Reflect.get(window, "__docwalkShown") as string[]);
+    expect(
+      shown.filter((id) => id !== "detail"),
+      "frames the follower showed",
+    ).toEqual([]);
+  });
 });
 
 test.describe("the presenter's marks while a follower shows the map (decision 150)", () => {
