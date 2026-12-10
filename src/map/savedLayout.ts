@@ -70,46 +70,71 @@ export interface LayoutBackend {
   delete(doc: string): Promise<void>;
 }
 
-/** A layout past a cap: it stays for the page and is not saved (decision 158, as 105). */
-export type LayoutProblem = "full";
+/**
+ * Why a layout is not saved; the places stay for the page (decision 158, as
+ * saved marks' problems in 105): `full`, past a cap, or `failed`, when the
+ * document's record could not be read.
+ */
+export type LayoutProblem = "full" | "failed";
 
 export interface LayoutStore {
   /** False when layouts last only as long as the page. */
   readonly persistent: boolean;
-  /** The stored places of `doc`, ids the map no longer has included; none for a bad record. */
+  /**
+   * The stored places of `doc`, ids the map no longer has included; none for a
+   * bad record. A read that fails gives none too, and nothing is saved for
+   * `doc` for the rest of the page.
+   */
   read(doc: string): Promise<Map<string, Place>>;
   /**
    * Replaces the layout of `doc` with the places of the ids in `mapIds`, each
    * clamped to whole units from 0 to `MAX_PLACE`. A frame whose id no record
    * can carry is skipped and the others are saved; past the frame or key cap
-   * nothing is written. Either reports `full`, once per document. The empty
-   * key is no document: nothing is written and nothing said.
+   * nothing is written. Either reports `full`, once per document. After a
+   * failed read of `doc` nothing is written and the first write reports
+   * `failed`. The empty key is no document: nothing is written and nothing
+   * said.
    */
   write(
     doc: string,
     places: ReadonlyMap<string, Place>,
     mapIds: ReadonlySet<string>,
   ): Promise<void>;
-  /** Deletes the record of `doc`. */
+  /** Deletes the record of `doc`; after a failed read it does not, and reports `failed`. */
   clear(doc: string): Promise<void>;
 }
 
-/** The layout store over a backend; `onProblem` hears of a layout too large to save. */
+/** The layout store over a backend; `onProblem` hears of a layout it does not save. */
 export function layoutStore(
   backend: LayoutBackend,
   onProblem: (problem: LayoutProblem) => void,
 ): LayoutStore {
   const told = new Set<string>();
-  const tellFull = (doc: string) => {
-    if (told.has(doc)) return;
-    told.add(doc);
-    onProblem("full");
+  /** Each problem is told once per document, not on every move. */
+  const tell = (problem: LayoutProblem, doc: string) => {
+    const key = JSON.stringify([problem, doc]);
+    if (told.has(key)) return;
+    told.add(key);
+    onProblem(problem);
   };
+  /** Documents whose record could not be read: a write would replace places nobody saw. */
+  const unread = new Set<string>();
   return {
     persistent: backend.persistent,
-    read: async (doc) => readLayout(doc, await backend.get(doc)),
+    read: async (doc) => {
+      try {
+        return readLayout(doc, await backend.get(doc));
+      } catch {
+        unread.add(doc);
+        return new Map();
+      }
+    },
     write: async (doc, places, mapIds) => {
       if (doc === "") return;
+      if (unread.has(doc)) {
+        tell("failed", doc);
+        return;
+      }
       const moved = [...pruneToMap(places, mapIds)].map(([id, place]) => ({
         id,
         ...clampPlace(place),
@@ -118,13 +143,19 @@ export function layoutStore(
       const frames = moved.filter((frame) => v.is(FrameSchema, frame));
       const record: LayoutRecord = { doc, frames };
       if (!v.is(LayoutRecordSchema, record)) {
-        tellFull(doc);
+        tell("full", doc);
         return;
       }
-      if (frames.length < moved.length) tellFull(doc);
+      if (frames.length < moved.length) tell("full", doc);
       await backend.put(record);
     },
-    clear: (doc) => backend.delete(doc),
+    clear: async (doc) => {
+      if (unread.has(doc)) {
+        tell("failed", doc);
+        return;
+      }
+      await backend.delete(doc);
+    },
   };
 }
 
