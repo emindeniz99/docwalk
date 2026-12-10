@@ -8,13 +8,15 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
+import { chooseLocale } from "../i18n/locale";
 import { parseMarkdown } from "../sectioning/sectionize";
 import { FRAME_GAP, type Place } from "./layout";
 import { openLayoutStore } from "./layoutStore";
-import MapView from "./MapView";
+import MapView, { type MapHandle } from "./MapView";
 import {
   cameraOf,
   COLUMN_PANE,
+  fittedTo,
   currentIds,
   frameEl,
   frames,
@@ -41,7 +43,10 @@ import {
  * here changes the map: MapView, MapRoute and MapLaser's tests run unchanged.
  */
 
-const outside: { setArrange: ((on: boolean) => void) | null } = { setArrange: null };
+const outside: { setArrange: ((on: boolean) => void) | null; handle: MapHandle | null } = {
+  setArrange: null,
+  handle: null,
+};
 let reactRoot: ReactRoot | null = null;
 
 afterEach(() => {
@@ -49,6 +54,8 @@ afterEach(() => {
   reactRoot?.unmount();
   reactRoot = null;
   outside.setArrange = null;
+  outside.handle = null;
+  chooseLocale("en");
   window.getSelection()?.removeAllRanges();
   document.body.replaceChildren();
 });
@@ -87,6 +94,8 @@ interface Mounted {
   key: string;
   /** Every arrange state MapView asked for, in order. */
   asked: boolean[];
+  /** Every count of moved frames MapView reported, in order. */
+  moved: number[];
 }
 
 /** MapView with the mode held outside it, as App holds it, once its first placement is shown. */
@@ -104,13 +113,18 @@ async function mount({
   const container = await mapContainer(size);
   const root = parseMarkdown(markdown);
   const asked: boolean[] = [];
+  const moved: number[] = [];
   function Harness() {
     const [on, setOn] = useState(false);
     useEffect(() => {
       outside.setArrange = setOn;
     }, []);
     return h(MapView, {
+      ref: (handle: MapHandle | null) => {
+        outside.handle = handle;
+      },
       root,
+      onLayoutChange: (n: number) => moved.push(n),
       arrange: on,
       onArrangeChange: (next: boolean) => {
         asked.push(next);
@@ -125,7 +139,7 @@ async function mount({
   reactRoot = react;
   flushSync(() => react.render(h(Harness)));
   const { pane, layer } = await placedMap(container);
-  return { container, pane, layer, key, asked };
+  return { container, pane, layer, key, asked, moved };
 }
 
 /** Switches the mode from outside, as the toggle and the palette do through App. */
@@ -677,5 +691,114 @@ describe("moving a frame with the keys (decision 158, Keys; WCAG 2.5.7)", () => 
     pre.focus();
     await press("{ArrowRight}");
     expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+  });
+});
+
+const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+const dialogButton = (name: string) =>
+  [...(dialog()?.querySelectorAll<HTMLElement>("button") ?? [])].find(
+    (b) => b.textContent === name,
+  );
+
+describe("reset (decision 158, Reset)", () => {
+  test("while arranging with a moved frame, the bar shows 'Reset layout' in place of 'Present the map'; with nothing moved it shows neither Reset nor a disabled button", async () => {
+    const m = await mount();
+    await arrange(true);
+    expect(buttonNamed(m.container, "Reset layout"), "nothing moved").toBeUndefined();
+    expect(buttonNamed(m.container, "Present the map")).toBeDefined();
+    expect(m.container.querySelector("button[disabled], [aria-disabled='true']")).toBeNull();
+    await press("{ArrowRight}");
+    const reset = buttonNamed(m.container, "Reset layout")!;
+    expect(reset, "a frame is moved").toBeDefined();
+    expect(buttonNamed(m.container, "Present the map")).toBeUndefined();
+    expect(m.pane.contains(reset), "in the bar").toBe(false);
+    expect(reset.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    expect(m.moved).toEqual([1]);
+    // With the mode off the bar is the presenter's again.
+    await arrange(false);
+    expect(buttonNamed(m.container, "Reset layout")).toBeUndefined();
+    expect(buttonNamed(m.container, "Present the map")).toBeDefined();
+  });
+
+  test("Reset asks in an alert dialog with Cancel focused; Cancel keeps the layout and the record", async () => {
+    const key = layoutKey();
+    await storeLayout(key, { beta: { x: 1500, y: 100 } });
+    const m = await mount({ key });
+    await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+    expect(m.moved).toEqual([1]);
+    await arrange(true);
+    await userEvent.click(buttonNamed(m.container, "Reset layout")!);
+    await expect.poll(dialog).not.toBeNull();
+    expect(dialog()!.querySelector("h2")?.textContent).toBe("Reset the map layout?");
+    expect(dialog()!.textContent).toContain(
+      "Every frame you moved goes back to its place in the column, in this browser. You cannot get the layout back.",
+    );
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    await userEvent.click(dialogButton("Cancel")!);
+    await expect.poll(dialog).toBeNull();
+    expect(placeOn(m.container, "beta")).toEqual({ x: 1500, y: 100 });
+    expect(await stored(key)).toEqual(new Map([["beta", { x: 1500, y: 100 }]]));
+  });
+
+  test("confirming puts every frame back in its slot, deletes the record and fits the current frame", async () => {
+    const m = await mount();
+    const column = new Map(["alpha", "beta", "gamma"].map((id) => [id, placeOn(m.container, id)]));
+    await arrange(true);
+    await press("{ArrowRight}{ArrowRight}{PageDown}{ArrowDown}");
+    await expect
+      .poll(() => stored(m.key))
+      .toEqual(
+        new Map([
+          ["alpha", { x: 2 * FRAME_GAP, y: 0 }],
+          ["beta", { x: 0, y: column.get("beta")!.y + FRAME_GAP }],
+        ]),
+      );
+    // A zoom by hand, so the fit shows.
+    await press("+");
+    expect(m.moved.at(-1)).toBe(2);
+    await userEvent.click(buttonNamed(m.container, "Reset layout")!);
+    await expect.poll(dialog).not.toBeNull();
+    await userEvent.click(dialogButton("Reset layout")!);
+    await expect.poll(dialog).toBeNull();
+    for (const [id, place] of column) expect(placeOn(m.container, id), `${id}`).toEqual(place);
+    await expect.poll(() => stored(m.key)).toEqual(new Map());
+    expect(currentIds(m.container)).toEqual(["beta"]);
+    await expect.poll(() => same(cameraOf(m.layer), fittedTo(m, "beta"))).toBe(true);
+    expect(statusOf(m.pane)).toBe("Map layout reset.");
+    expect(m.moved.at(-1)).toBe(0);
+    expect(buttonNamed(m.container, "Present the map"), "nothing left to reset").toBeDefined();
+  });
+
+  test("the app's askReset opens the same dialog, also with the mode off", async () => {
+    // The palette's "Reset map layout…" (App) asks through the handle.
+    const key = layoutKey();
+    await storeLayout(key, { beta: { x: 1500, y: 100 } });
+    const m = await mount({ key });
+    await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+    flushSync(() => outside.handle?.askReset());
+    await expect.poll(dialog).not.toBeNull();
+    await userEvent.click(dialogButton("Reset layout")!);
+    await expect.poll(() => placeOn(m.container, "beta").x).toBe(0);
+    await expect.poll(() => stored(key)).toEqual(new Map());
+  });
+
+  test("the dialog in Turkish", async () => {
+    chooseLocale("tr");
+    const key = layoutKey();
+    await storeLayout(key, { beta: { x: 1500, y: 100 } });
+    const m = await mount({ key });
+    await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+    await arrange(true);
+    expect(buttonNamed(m.container, "Çerçeveleri yerleştir")).toBeDefined();
+    await userEvent.click(buttonNamed(m.container, "Yerleşimi sıfırla")!);
+    await expect.poll(dialog).not.toBeNull();
+    expect(dialog()!.querySelector("h2")?.textContent).toBe("Harita yerleşimi sıfırlansın mı?");
+    expect(dialog()!.textContent).toContain(
+      "Taşıdığınız her çerçeve bu tarayıcıda sütundaki yerine döner. Yerleşim geri getirilemez.",
+    );
+    expect(dialogButton("Yerleşimi sıfırla")).toBeDefined();
+    expect(document.activeElement?.textContent).toBe("Vazgeç");
+    await userEvent.click(dialogButton("Vazgeç")!);
+    await expect.poll(dialog).toBeNull();
   });
 });

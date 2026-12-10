@@ -391,6 +391,55 @@ describe("arranging frames (decision 158)", () => {
   });
 });
 
+const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+
+describe("resetting the map layout (decision 158)", () => {
+  test("the palette offers 'Reset map layout…' on the map only while a frame is moved, also with arrange off", async () => {
+    // The app's own layout database, shared by every test file of this run: start from none.
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase("docwalk-map");
+      req.addEventListener("success", resolve);
+      req.addEventListener("error", resolve);
+      req.addEventListener("blocked", resolve);
+    });
+    stubFullscreen();
+    const el = await mountApp();
+    await openMap(el);
+    pane()!.focus();
+    expect(await paletteItems("reset map"), "nothing moved").toEqual([]);
+    await userEvent.keyboard("{Escape}{Escape}");
+    await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(true);
+    await expect.poll(() => document.activeElement).toBe(pane());
+    await userEvent.keyboard("{ArrowRight}");
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(false);
+    expect(await paletteItems("reset map")).toEqual(["Reset map layout…"]);
+    await userEvent.click(menuItem("Reset map layout…")!);
+    await expect.poll(dialog).not.toBeNull();
+    await userEvent.click(
+      [...dialog()!.querySelectorAll<HTMLElement>("button")].find(
+        (b) => b.textContent === "Reset layout",
+      )!,
+    );
+    await expect.poll(dialog).toBeNull();
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll<HTMLElement>(".docwalk-map-layer > [data-map-frame]")].map(
+          (f) => f.style.left,
+        ),
+      )
+      .toEqual(expect.arrayContaining(["0px"]));
+    const lefts = [
+      ...document.querySelectorAll<HTMLElement>(".docwalk-map-layer > [data-map-frame]"),
+    ].map((f) => f.style.left);
+    expect(new Set(lefts), "every frame back in the column").toEqual(new Set(["0px"]));
+    pane()!.focus();
+    expect(await paletteItems("reset map"), "nothing left to reset").toEqual([]);
+  });
+});
+
 describe("when full screen is refused (iOS, an iframe)", () => {
   test("with the laser on and Exit's tooltip open, Escape still goes to the laser", async () => {
     // The tooltip takes the key before the pane does; the map must not end the presenting
