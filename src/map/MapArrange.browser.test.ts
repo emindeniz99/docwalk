@@ -1,0 +1,499 @@
+import { createElement as h, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root as ReactRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { userEvent } from "vitest/browser";
+// Same fonts as the app, so heights match what readers see.
+import "@fontsource-variable/inter";
+import "@fontsource-variable/jetbrains-mono";
+import "virtual:docwalk-tokens.css";
+import "../styles.css";
+import { parseMarkdown } from "../sectioning/sectionize";
+import { FRAME_GAP, type Place } from "./layout";
+import { openLayoutStore } from "./layoutStore";
+import MapView from "./MapView";
+import {
+  cameraOf,
+  COLUMN_PANE,
+  currentIds,
+  frameEl,
+  frames,
+  layoutKey,
+  mapContainer,
+  para,
+  PANE,
+  placedMap,
+  placeOn,
+  reduceMotion,
+  same,
+  statusOf,
+  storeLayout,
+  drawnAt,
+} from "./testMap";
+
+/**
+ * Decision 158, arranging frames by hand: the mode and the pointer. App holds
+ * the mode, as it holds the laser (decision 149), and MapView asks for it on
+ * and off through `onArrangeChange`; the toggle sits in the bar above the pane
+ * (decision 178). While it is on, a mouse, pen or one finger that presses on a
+ * frame and moves `TAP_SLOP` drags that frame and does nothing else; a tap
+ * makes the frame current and leaves the camera. With the mode off nothing
+ * here changes the map: MapView, MapRoute and MapLaser's tests run unchanged.
+ */
+
+const outside: { setArrange: ((on: boolean) => void) | null } = { setArrange: null };
+let reactRoot: ReactRoot | null = null;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  reactRoot?.unmount();
+  reactRoot = null;
+  outside.setArrange = null;
+  window.getSelection()?.removeAllRanges();
+  document.body.replaceChildren();
+});
+
+beforeEach(reduceMotion);
+
+const DOC = [
+  "## Alpha",
+  "",
+  para("Alpha", 2),
+  "",
+  "See [the gamma part](#gamma).",
+  "",
+  "```ts",
+  "const answer = 42;",
+  "```",
+  "",
+  "## Beta",
+  "",
+  para("Beta", 2),
+  "",
+  "## Gamma",
+  "",
+  para("Gamma", 2),
+  "",
+].join("\n");
+
+const ARRANGING =
+  "Arranging frames. Drag a frame, or move the current frame with the arrow keys. Escape ends it.";
+
+interface Mounted {
+  container: HTMLElement;
+  pane: HTMLElement;
+  layer: HTMLElement;
+  /** The document key the map's layout is stored under. */
+  key: string;
+  /** Every arrange state MapView asked for, in order. */
+  asked: boolean[];
+}
+
+/** MapView with the mode held outside it, as App holds it, once its first placement is shown. */
+async function mount({
+  size = PANE,
+  follow = false,
+  key = layoutKey(),
+}: {
+  size?: { width: number; height: number };
+  follow?: boolean;
+  key?: string;
+} = {}): Promise<Mounted> {
+  const container = await mapContainer(size);
+  const root = parseMarkdown(DOC);
+  const asked: boolean[] = [];
+  function Harness() {
+    const [on, setOn] = useState(false);
+    useEffect(() => {
+      outside.setArrange = setOn;
+    }, []);
+    return h(MapView, {
+      root,
+      arrange: on,
+      onArrangeChange: (next: boolean) => {
+        asked.push(next);
+        setOn(next);
+      },
+      presenting: { on: false, start: () => {}, stop: () => {} },
+      layoutKey: key,
+      ...(follow ? { follow: true } : {}),
+    });
+  }
+  const react = createRoot(container);
+  reactRoot = react;
+  flushSync(() => react.render(h(Harness)));
+  const { pane, layer } = await placedMap(container);
+  return { container, pane, layer, key, asked };
+}
+
+/** Switches the mode from outside, as the toggle and the palette do through App. */
+async function arrange(on: boolean) {
+  flushSync(() => outside.setArrange?.(on));
+  await frames(1);
+}
+
+/** A pointer event of `type` sent to whatever is under the point, as a real pointer is. */
+function pointer(type: string, x: number, y: number, init: PointerEventInit = {}) {
+  const target = document.elementFromPoint(x, y) ?? document.body;
+  const event = new PointerEvent(type, {
+    pointerId: 1,
+    pointerType: "mouse",
+    isPrimary: true,
+    button: 0,
+    buttons: type === "pointerup" ? 0 : 1,
+    clientX: x,
+    clientY: y,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+const touch = (type: string, id: number, x: number, y: number) =>
+  pointer(type, x, y, { pointerId: id, pointerType: "touch", isPrimary: id === 1 });
+
+/** A press at `from`, moves in `steps` to `from + delta`, and the release there. */
+async function drag(
+  from: { x: number; y: number },
+  delta: { x: number; y: number },
+  init: PointerEventInit = {},
+  steps = 4,
+) {
+  pointer("pointerdown", from.x, from.y, init);
+  for (let i = 1; i <= steps; i++) {
+    pointer("pointermove", from.x + (delta.x * i) / steps, from.y + (delta.y * i) / steps, init);
+    await frames(1);
+  }
+  pointer("pointerup", from.x + delta.x, from.y + delta.y, init);
+  await frames(2);
+}
+
+function centreOf(el: Element) {
+  const box = el.getBoundingClientRect();
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+}
+
+/** A point on the first line of a frame's first paragraph. */
+function onText(container: HTMLElement, id: string) {
+  const p = frameEl(container, id).querySelector<HTMLElement>(".docwalk-slide-body p")!;
+  const box = p.getBoundingClientRect();
+  return { x: box.left + 30, y: box.top + 8 };
+}
+
+/** Whether two places differ by at most one unit on each axis: pointer positions are fractional. */
+const near = (a: Place, b: Place) => Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
+
+/** The place a drag of `delta` pane pixels gives a frame at `start`, as the view computes it. */
+const moved = (start: Place, delta: { x: number; y: number }, scale: number): Place => ({
+  x: Math.max(0, Math.round(start.x + delta.x / scale)),
+  y: Math.max(0, Math.round(start.y + delta.y / scale)),
+});
+
+/** What the layout store holds for `key` now, as a new page would read it. */
+async function stored(key: string): Promise<Map<string, Place>> {
+  const store = await openLayoutStore(() => {});
+  return store.read(key);
+}
+
+/**
+ * Sends `keys` to the focused element and says whether the last key was
+ * prevented, read in the capture phase: a key the mode takes goes no further
+ * than the pane.
+ */
+async function press(keys: string): Promise<boolean> {
+  let last: KeyboardEvent | null = null;
+  const onCapture = (event: KeyboardEvent) => {
+    last = event;
+  };
+  window.addEventListener("keydown", onCapture, true);
+  try {
+    await userEvent.keyboard(keys);
+  } finally {
+    window.removeEventListener("keydown", onCapture, true);
+  }
+  await frames(2);
+  return (last as KeyboardEvent | null)?.defaultPrevented ?? false;
+}
+
+const buttonNamed = (container: HTMLElement, name: string) =>
+  [...container.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === name);
+
+describe("the mode (decision 158, Arrange mode)", () => {
+  test("the bar shows 'Arrange frames' as a toggle before 'Present the map', not pressed", async () => {
+    const m = await mount();
+    const toggle = buttonNamed(m.container, "Arrange frames")!;
+    const present = buttonNamed(m.container, "Present the map")!;
+    expect(toggle, "a button in the bar").toBeDefined();
+    expect(m.pane.contains(toggle), "outside the pane").toBe(false);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(
+      toggle.compareDocumentPosition(present) & Node.DOCUMENT_POSITION_FOLLOWING,
+      "before Present the map",
+    ).toBeTruthy();
+    expect(toggle.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await userEvent.click(toggle);
+    expect(m.asked).toEqual([true]);
+    await frames(1);
+    expect(buttonNamed(m.container, "Arrange frames")!.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.click(buttonNamed(m.container, "Arrange frames")!);
+    expect(m.asked).toEqual([true, false]);
+  });
+
+  test("a follow screen's map has no toggle and no mode", async () => {
+    const m = await mount({ follow: true });
+    expect(buttonNamed(m.container, "Arrange frames")).toBeUndefined();
+    await arrange(true);
+    expect(m.pane.hasAttribute("data-arrange")).toBe(false);
+    const before = placeOn(m.container, "alpha");
+    await drag(onText(m.container, "alpha"), { x: 150, y: 80 });
+    expect(placeOn(m.container, "alpha")).toEqual(before);
+  });
+
+  test("the status says 'Arranging frames…' when it starts and 'Done arranging frames' when it ends", async () => {
+    const m = await mount();
+    await arrange(true);
+    expect(m.pane.hasAttribute("data-arrange")).toBe(true);
+    expect(statusOf(m.pane)).toBe(ARRANGING);
+    await arrange(false);
+    expect(m.pane.hasAttribute("data-arrange")).toBe(false);
+    expect(statusOf(m.pane)).toBe("Done arranging frames");
+  });
+
+  test("switched on from outside the pane, the pane takes focus so Escape reaches it", async () => {
+    const m = await mount();
+    const outsideButton = document.createElement("button");
+    document.body.append(outsideButton);
+    outsideButton.focus();
+    await arrange(true);
+    expect(document.activeElement).toBe(m.pane);
+  });
+
+  test("Escape with no drag ends the mode and goes no further", async () => {
+    const m = await mount();
+    await arrange(true);
+    let reachedWindow = false;
+    const onWindow = () => {
+      reachedWindow = true;
+    };
+    window.addEventListener("keydown", onWindow);
+    try {
+      expect(await press("{Escape}")).toBe(true);
+    } finally {
+      window.removeEventListener("keydown", onWindow);
+    }
+    expect(m.asked).toEqual([false]);
+    expect(reachedWindow, "an Escape that ended the mode does nothing else in the app").toBe(false);
+  });
+});
+
+describe("dragging a frame (decision 158, Arrange mode)", () => {
+  test("while arranging, a mouse drag on a frame's text moves that frame by the pointer's delta over the scale and selects no text", async () => {
+    // A real mouse (Playwright's), so a text selection would start if the press let it.
+    const m = await mount();
+    await arrange(true);
+    const alpha = frameEl(m.container, "alpha");
+    const text = alpha.querySelector<HTMLElement>(".docwalk-slide-body p")!;
+    const t = text.getBoundingClientRect();
+    const a = alpha.getBoundingClientRect();
+    const camera = cameraOf(m.layer);
+    const from = { x: 30, y: t.height / 2 };
+    const to = { x: 420, y: 260 };
+    await userEvent.dragAndDrop(text, alpha, { sourcePosition: from, targetPosition: to });
+    await frames(2);
+    const delta = { x: a.left + to.x - (t.left + from.x), y: a.top + to.y - (t.top + from.y) };
+    const expected = moved({ x: 0, y: 0 }, delta, camera.scale);
+    expect(near(placeOn(m.container, "alpha"), expected), `${JSON.stringify(expected)}`).toBe(true);
+    expect(alpha.style.transform, "the drag's translation is gone").toBe("");
+    expect(window.getSelection()?.toString() ?? "").toBe("");
+    expect(same(cameraOf(m.layer), camera), "a drop moves no camera").toBe(true);
+    expect(m.pane.hasAttribute("data-arrange"), "the mode stays on").toBe(true);
+  });
+
+  for (const [name, init] of [
+    ["pen", { pointerType: "pen" }],
+    ["one finger", { pointerType: "touch" }],
+  ] as const) {
+    test(`the same with ${name}`, async () => {
+      const m = await mount();
+      await arrange(true);
+      const scale = cameraOf(m.layer).scale;
+      const delta = { x: 180, y: 90 };
+      await drag(onText(m.container, "alpha"), delta, init);
+      const expected = moved({ x: 0, y: 0 }, delta, scale);
+      await drawnAt(m.container, "alpha", expected);
+      expect(frameEl(m.container, "alpha").style.transform).toBe("");
+    });
+  }
+
+  test("the frame follows the pointer during the drag, by a translation of that frame only", async () => {
+    const m = await mount();
+    await arrange(true);
+    const alpha = frameEl(m.container, "alpha");
+    const before = alpha.getBoundingClientRect();
+    const camera = cameraOf(m.layer);
+    const from = onText(m.container, "alpha");
+    pointer("pointerdown", from.x, from.y);
+    pointer("pointermove", from.x + 60, from.y + 40);
+    await frames(2);
+    const during = alpha.getBoundingClientRect();
+    expect(Math.abs(during.left - before.left - 60)).toBeLessThan(1);
+    expect(Math.abs(during.top - before.top - 40)).toBeLessThan(1);
+    expect(placeOn(m.container, "alpha"), "no placement during the drag").toEqual({ x: 0, y: 0 });
+    expect(same(cameraOf(m.layer), camera), "no pan").toBe(true);
+    pointer("pointerup", from.x + 60, from.y + 40);
+  });
+
+  test("a drag under TAP_SLOP moves nothing and makes the frame current with no camera move", async () => {
+    const m = await mount({ size: COLUMN_PANE });
+    await arrange(true);
+    const camera = cameraOf(m.layer);
+    const beta = placeOn(m.container, "beta");
+    const heading = frameEl(m.container, "beta").querySelector<HTMLElement>("h2")!;
+    const at = centreOf(heading);
+    pointer("pointerdown", at.x, at.y);
+    pointer("pointermove", at.x + 4, at.y + 3);
+    pointer("pointerup", at.x + 4, at.y + 3);
+    heading.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, button: 0 }),
+    );
+    await frames(2);
+    expect(currentIds(m.container)).toEqual(["beta"]);
+    expect(same(cameraOf(m.layer), camera)).toBe(true);
+    expect(placeOn(m.container, "beta")).toEqual(beta);
+    expect(await stored(m.key), "a tap writes nothing").toEqual(new Map());
+  });
+
+  test("a click on a link, a code block or a heading while arranging follows nothing, opens no focus view and moves no camera", async () => {
+    const m = await mount({ size: COLUMN_PANE });
+    const pre = frameEl(m.container, "alpha").querySelector<HTMLElement>("pre")!;
+    await expect.poll(() => pre.dataset["docwalkFocus"], { timeout: 20_000 }).toBe("code");
+    await arrange(true);
+    const camera = cameraOf(m.layer);
+    const hash = location.hash;
+    await userEvent.click(frameEl(m.container, "alpha").querySelector<HTMLElement>("a")!);
+    await frames(2);
+    expect(location.hash).toBe(hash);
+    expect(document.activeElement).not.toBe(m.container.querySelector("#user-content-gamma"));
+    await userEvent.click(pre);
+    await frames(2);
+    expect(document.querySelector(".docwalk-focus")).toBeNull();
+    await userEvent.click(frameEl(m.container, "gamma").querySelector<HTMLElement>("h2")!);
+    await frames(2);
+    expect(same(cameraOf(m.layer), camera)).toBe(true);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+  });
+
+  test("a press on empty map still pans; two fingers still pinch", async () => {
+    const m = await mount();
+    await arrange(true);
+    // The pane's own edge, left of the fitted frame: empty map (decision 142).
+    const p = m.pane.getBoundingClientRect();
+    const camera = cameraOf(m.layer);
+    await drag({ x: p.left + 4, y: p.top + 200 }, { x: 0, y: -120 });
+    const panned = cameraOf(m.layer);
+    expect(panned.y, "a mouse drag on empty map pans").toBeLessThan(camera.y - 100);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+
+    // The first finger lands on a frame and drags it; the second ends that drag and pinches.
+    const alpha = frameEl(m.container, "alpha");
+    const width = alpha.getBoundingClientRect().width;
+    const at = onText(m.container, "alpha");
+    touch("pointerdown", 1, at.x, at.y);
+    touch("pointermove", 1, at.x + 40, at.y);
+    await frames(1);
+    touch("pointerdown", 2, at.x + 140, at.y);
+    await frames(1);
+    expect(alpha.style.transform, "the frame is back").toBe("");
+    // From 100 px apart to 150 px apart.
+    touch("pointermove", 2, at.x + 190, at.y);
+    touch("pointerup", 2, at.x + 190, at.y);
+    touch("pointerup", 1, at.x + 40, at.y);
+    await frames(2);
+    expect(alpha.getBoundingClientRect().width / width).toBeCloseTo(1.5, 3);
+    expect(placeOn(m.container, "alpha"), "no drop").toEqual({ x: 0, y: 0 });
+    expect(await stored(m.key)).toEqual(new Map());
+  });
+
+  test("pointercancel puts the frame back", async () => {
+    const m = await mount();
+    await arrange(true);
+    const alpha = frameEl(m.container, "alpha");
+    const from = onText(m.container, "alpha");
+    pointer("pointerdown", from.x, from.y, { pointerType: "pen" });
+    pointer("pointermove", from.x + 100, from.y + 50, { pointerType: "pen" });
+    await frames(1);
+    expect(alpha.style.transform).not.toBe("");
+    pointer("pointercancel", from.x + 100, from.y + 50, { pointerType: "pen" });
+    await frames(2);
+    expect(alpha.style.transform).toBe("");
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+    expect(await stored(m.key)).toEqual(new Map());
+  });
+
+  test("Escape during a drag puts the frame back and the mode stays on", async () => {
+    const m = await mount();
+    await arrange(true);
+    const alpha = frameEl(m.container, "alpha");
+    const from = onText(m.container, "alpha");
+    pointer("pointerdown", from.x, from.y);
+    pointer("pointermove", from.x + 100, from.y + 50);
+    await frames(1);
+    expect(document.activeElement, "the press took focus to the pane").toBe(m.pane);
+    expect(await press("{Escape}")).toBe(true);
+    expect(alpha.style.transform).toBe("");
+    expect(m.asked, "the mode stays on").toEqual([]);
+    expect(m.pane.hasAttribute("data-arrange")).toBe(true);
+    // The release of the cancelled drag drops nothing.
+    pointer("pointermove", from.x + 160, from.y + 80);
+    pointer("pointerup", from.x + 160, from.y + 80);
+    await frames(2);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+    expect(await stored(m.key)).toEqual(new Map());
+  });
+
+  test("a frame dragged above or left of the origin stops at 0", async () => {
+    const key = layoutKey();
+    await storeLayout(key, { alpha: { x: 100, y: 50 } });
+    const m = await mount({ key });
+    await drawnAt(m.container, "alpha", { x: 100, y: 50 });
+    await arrange(true);
+    await drag(onText(m.container, "alpha"), { x: -300, y: -200 });
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+    await expect.poll(() => stored(key)).toEqual(new Map([["alpha", { x: 0, y: 0 }]]));
+  });
+
+  test("a frame dropped on an earlier frame lands below it, plus FRAME_GAP, and that place is stored", async () => {
+    const m = await mount({ size: COLUMN_PANE });
+    await arrange(true);
+    const scale = cameraOf(m.layer).scale;
+    const beta = placeOn(m.container, "beta");
+    const betaHeight = Math.ceil(
+      Number.parseFloat(getComputedStyle(frameEl(m.container, "beta")).height),
+    );
+    const gamma = placeOn(m.container, "gamma");
+    // Up onto the middle of beta, and a little to the right.
+    const delta = { x: 40, y: -((gamma.y - beta.y - betaHeight / 2) * scale) };
+    await drag(onText(m.container, "gamma"), delta);
+    const x = moved(gamma, delta, scale).x;
+    const expected = { x, y: beta.y + betaHeight + FRAME_GAP };
+    expect(
+      near(placeOn(m.container, "gamma"), expected),
+      `${JSON.stringify(placeOn(m.container, "gamma"))}`,
+    ).toBe(true);
+    const drawn = placeOn(m.container, "gamma");
+    await expect.poll(() => stored(m.key)).toEqual(new Map([["gamma", drawn]]));
+    expect(placeOn(m.container, "beta"), "an earlier frame never moves").toEqual(beta);
+  });
+
+  test("with the mode off a drag on a frame's chrome pans as before (the control for the tests above)", async () => {
+    const m = await mount();
+    const camera = cameraOf(m.layer);
+    const alpha = frameEl(m.container, "alpha").getBoundingClientRect();
+    // The frame's own box outside its body: empty map for a mouse (decision 142).
+    await drag({ x: alpha.left + 4, y: alpha.top + 4 }, { x: 0, y: -120 });
+    expect(cameraOf(m.layer).y).toBeLessThan(camera.y - 100);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+  });
+});

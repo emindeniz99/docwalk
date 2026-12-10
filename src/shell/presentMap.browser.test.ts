@@ -308,6 +308,89 @@ describe("leaving", () => {
   });
 });
 
+const arrangeToggle = () =>
+  [...document.querySelectorAll<HTMLElement>(".docwalk-map-view button")].find(
+    (b) => b.textContent === "Arrange frames",
+  );
+const arranging = () => pane()?.hasAttribute("data-arrange") ?? false;
+const lasering = () => pane()?.hasAttribute("data-laser") ?? false;
+
+/** Opens the palette and types `query`; returns the labels of the items it lists. */
+async function paletteItems(query: string) {
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await expect.poll(() => document.activeElement?.getAttribute("type")).toBe("search");
+  await userEvent.keyboard(query);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  // The empty state ("No match") sits in a menuitem wrapper of its own (MEMORY, React Aria).
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    .filter((i) => !i.querySelector(".docwalk-palette-empty"))
+    .map((i) => i.textContent ?? "");
+}
+
+describe("arranging frames (decision 158)", () => {
+  test("turning the laser on ends arranging, and arranging on ends the laser", async () => {
+    stubFullscreen();
+    const el = await mountApp();
+    await openMap(el);
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(true);
+    expect(arrangeToggle()!.getAttribute("aria-pressed")).toBe("true");
+    await expect.poll(() => document.activeElement).toBe(pane());
+    await userEvent.keyboard("l");
+    await expect.poll(lasering).toBe(true);
+    await expect.poll(arranging).toBe(false);
+    expect(arrangeToggle()!.getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(true);
+    await expect.poll(lasering).toBe(false);
+  });
+
+  test("presenting the map ends arranging and hides the toggle; leaving the map ends it", async () => {
+    stubFullscreen();
+    const el = await mountApp();
+    await openMap(el);
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(true);
+    await userEvent.click(presentMapButton()!);
+    await expect.poll(() => exitButton()).toBeDefined();
+    await expect.poll(arranging).toBe(false);
+    expect(arrangeToggle(), "no toggle while presented").toBeUndefined();
+    await userEvent.click(exitButton()!);
+    await expect.poll(() => arrangeToggle()).toBeDefined();
+    expect(arrangeToggle()!.getAttribute("aria-pressed")).toBe("false");
+
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(true);
+    await userEvent.click(viewChoice(el, "Document"));
+    await expect.poll(() => app(el).getAttribute("data-view")).toBe("document");
+    await openMap(el);
+    expect(arranging()).toBe(false);
+    expect(arrangeToggle()!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("the palette offers 'Arrange frames' on the map and not while the map is presented, and 'Stop arranging frames' while on", async () => {
+    stubFullscreen();
+    const el = await mountApp();
+    expect(await paletteItems("arrang"), "not off the map").toEqual([]);
+    // The first Escape empties the search box, the second closes the palette.
+    await userEvent.keyboard("{Escape}{Escape}");
+    await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
+    await openMap(el);
+    pane()!.focus();
+    expect(await paletteItems("arrang")).toEqual(["Arrange frames"]);
+    await userEvent.click(menuItem("Arrange frames")!);
+    await expect.poll(arranging).toBe(true);
+    expect(await paletteItems("arrang")).toEqual(["Stop arranging frames"]);
+    await userEvent.click(menuItem("Stop arranging frames")!);
+    await expect.poll(arranging).toBe(false);
+    await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
+    await userEvent.click(presentMapButton()!);
+    await expect.poll(() => exitButton()).toBeDefined();
+    await expect.poll(() => document.activeElement).toBe(pane());
+    expect(await paletteItems("arrang"), "not while presented").toEqual([]);
+  });
+});
+
 describe("when full screen is refused (iOS, an iframe)", () => {
   test("with the laser on and Exit's tooltip open, Escape still goes to the laser", async () => {
     // The tooltip takes the key before the pane does; the map must not end the presenting
