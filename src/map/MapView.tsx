@@ -1842,19 +1842,30 @@ export default function MapView({
     },
     [],
   );
+  /** A confirmed reset, until the dialog has closed and the pane has focus. */
+  const focusAfterReset = useRef(false);
   /** Confirmed in the dialog: every frame back in the column, and the record deleted (decision 158). */
   const resetLayout = () => {
     const pending = pendingLayout.current;
     if (pending) clearTimeout(pending.timer);
     pendingLayout.current = null;
     controller.current?.resetLayout();
-    // The Reset button that opened the dialog has gone: the keys stay on the map.
-    controller.current?.focus();
+    focusAfterReset.current = true;
     const at = layoutAt.current;
     if (!at) return;
     at.changed = true;
     void at.store.then((store) => store.clear(at.key));
   };
+  // After a confirmed reset the bar's Reset that opened the dialog has gone, so the dialog cannot
+  // give focus back to it: the pane takes it, so the keys still reach the map. In a passive effect
+  // once the dialog has closed, after React Aria's modal has let go of the page's `inert` (as
+  // usePresenting). A Cancel leaves focus to the dialog, which gives it back to its button.
+  useEffect(() => {
+    if (resetOpen || !focusAfterReset.current) return;
+    focusAfterReset.current = false;
+    const view = paneRef.current?.parentElement;
+    if (view && !view.contains(document.activeElement)) controller.current?.focus();
+  }, [resetOpen]);
   // A follower's roam (decision 150): the controller decides it, this shows the button.
   const [roaming, setRoaming] = useState(false);
   useEffect(() => {
