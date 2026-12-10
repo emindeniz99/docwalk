@@ -700,7 +700,7 @@ fork, merged with a merge commit.
      zooms by hand.
    - Done since, in item 9: the agent's next and previous, the frame's title
      on the phone, and full screen ending with the presenting. Done
-     2026-12-10 on `task/frame-reload` (decision 159, the lead's reading): a
+     2026-12-10 on `claude/roadmap-fixes-2026-12-10` (decision 159, the lead's reading): a
      presenter reloaded with `?view=map&frame=<id>` who reopens the room
      before the map has drawn sends the link's frame, so followers stay on
      it, and the phone gets the frame's title once the map reports. The
@@ -741,7 +741,7 @@ fork, merged with a merge commit.
    another URL). Done 2026-11-25: the helpers the map's browser tests shared
    moved into `src/map/testMap.ts` (152 lines fewer; each file's own mount
    harness stays, their props differ). Done 2026-12-10 on
-   `task/camera-guards`: the camera no longer guards against NaN, infinities
+   `claude/roadmap-fixes-2026-12-10`: the camera no longer guards against NaN, infinities
    or 1e15-sized values, which no caller can send. Panes come from
    `clientWidth` and `clientHeight`, the map's box from `placeFrames`, and
    points and deltas from browser events, whose constructors refuse
@@ -785,7 +785,7 @@ fork, merged with a merge commit.
      names a frame only when it is not the one its section's address opens)
      and the two paths a frame takes out of the map (`onFrame` beside
      `onCurrent`, and the report kept both as state for the link and in a ref
-     for the room). Done 2026-12-10 on `task/exit-button`: Exit on the slides
+     for the room). Done 2026-12-10 on `claude/roadmap-fixes-2026-12-10`: Exit on the slides
      and Exit on the presented map share one Escape handler,
      `useExitEscape` in `src/shell/useExitEscape.ts`; each button keeps its
      markup and icon form (133, 191), and the app shell stayed at 433.6 kB.
@@ -962,7 +962,7 @@ smallest first; each needs a failing test before code:
     record, and a link or file that brings the same text again holds it back
     without offering or counting it. A different text is offered as before.
     Without IndexedDB the refusal lasts until the page closes.
-  - Fixed 2026-12-10 on `task/focus-throw`: a stage constructor that throws
+  - Fixed 2026-12-10 on `claude/roadmap-fixes-2026-12-10`: a stage constructor that throws
     left the page inert under an overlay with no toolbar and no key handler.
     `mountView` in `src/deck/focus.ts` now removes the overlay, clears the
     `inert` it set and rethrows. A code block of 150,000 lines or more makes
