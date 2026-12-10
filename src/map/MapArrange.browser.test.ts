@@ -700,6 +700,54 @@ describe("the stored layout and this page's moves (decision 158, Storage)", () =
       new Map([["beta", { x: 1500, y: 100 }]]),
     );
   });
+
+  test("a reset confirmed while one document gives way to another leaves the next one's unseen record", async () => {
+    const first = layoutKey();
+    const next = layoutKey();
+    await storeLayout(first, { beta: { x: 1500, y: 100 } });
+    await storeLayout(next, { gamma: { x: 1600, y: 0 } });
+    const m = await mount({ key: first });
+    await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+    flushSync(() => outside.setKey?.(null));
+    flushSync(() => outside.setResetOpen?.(true));
+    await expect.poll(dialog).not.toBeNull();
+    await userEvent.click(dialogButton("Reset layout")!);
+    await expect.poll(dialog).toBeNull();
+    flushSync(() => outside.setKey?.(next));
+    // The reader reset the places they saw, not a record the next document's read had yet to show.
+    await drawnAt(m.container, "gamma", { x: 1600, y: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await stored(next)).toEqual(new Map([["gamma", { x: 1600, y: 0 }]]));
+    expect(placeOn(m.container, "gamma")).toEqual({ x: 1600, y: 0 });
+  });
+
+  test("a key that goes away and comes back (K, none, K) before its read lands: drawn and stored agree", async () => {
+    // The returning key's read must come after the writes queued before the gap.
+    const key = layoutKey();
+    await storeLayout(key, { beta: { x: 1500, y: 100 } });
+    const reads = holdReads();
+    const m = await mount({ key });
+    await expect.poll(() => reads.held.length).toBeGreaterThan(0);
+    await arrange(true);
+    await press("{ArrowRight}");
+    flushSync(() => outside.setKey?.(null));
+    flushSync(() => outside.setKey?.(key));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    reads.release();
+    await expect
+      .poll(() => stored(key))
+      .toEqual(
+        new Map([
+          ["beta", { x: 1500, y: 100 }],
+          ["alpha", { x: FRAME_GAP, y: 0 }],
+        ]),
+      );
+    await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+    expect(placeOn(m.container, "alpha"), "this page's move stays drawn").toEqual({
+      x: FRAME_GAP,
+      y: 0,
+    });
+  });
 });
 
 /** Where a frame's top-left corner is on screen, in pane pixels. */
