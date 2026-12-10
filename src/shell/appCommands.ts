@@ -57,6 +57,8 @@ export function appCommands({
   toggleMapLaser,
   mapArrange,
   switchMapArrange,
+  mapMoved,
+  resetMapLayout,
   show,
   coarse,
   storedEditor,
@@ -93,6 +95,9 @@ export function appCommands({
   toggleMapLaser: () => void;
   mapArrange: boolean;
   switchMapArrange: (on: boolean) => void;
+  /** Frames the map shows at a stored place (decision 158). */
+  mapMoved: number;
+  resetMapLayout: () => void;
   show: (next: View) => void;
   coarse: boolean;
   storedEditor: EditorKind;
@@ -131,6 +136,9 @@ export function appCommands({
               }
             : { id: "map-arrange-on", label: m.map_arrange(), run: () => switchMapArrange(true) },
         ]
+      : []),
+    ...(view === "map" && mapMoved > 0
+      ? [{ id: "map-layout-reset", label: m.cmd_map_layout_reset(), run: resetMapLayout }]
       : []),
     { id: "presenter", label: m.cmd_presenter(), run: openPresenter },
     { id: "overview", label: m.cmd_overview(), hint: "O", run: overview.open },

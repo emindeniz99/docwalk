@@ -10,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Move, Presentation, X } from "lucide-react";
+import { Move, Presentation, RotateCcw, X } from "lucide-react";
 import { Button, ToggleButton, Tooltip } from "react-aria-components";
 import { isTextEntry } from "../annotate/useAnnotationShortcuts";
 import { FOCUS_ATTR } from "../deck/focusTargets";
@@ -57,6 +57,7 @@ import {
 import { createMapLaser, type MapLaser } from "./laser";
 import { openLayoutStore } from "./layoutStore";
 import "./map.css";
+import { ResetLayoutDialog } from "./ResetLayoutDialog";
 import {
   ease,
   firstFrame,
@@ -101,6 +102,8 @@ export interface MapHandle {
   goTo: (sectionId: string) => void;
   /** Keyboard focus to the pane, so the route's keys work at once (decision 154). */
   focus: () => void;
+  /** The palette's "Reset map layout…" (decision 158): the dialog that asks first. */
+  askReset: () => void;
 }
 
 /** The presenter's control above the map (decisions 154 and 178): "Present the map", and Exit while presented. */
@@ -214,6 +217,8 @@ export interface MapViewProps {
   onArrangeChange?: (on: boolean) => void;
   /** A layout the store does not save, as a notice the app shows (decision 158, as 105). */
   onNotice?: (notice: Notice) => void;
+  /** How many of the map's frames sit at a stored place, each time that changes (decision 158). */
+  onLayoutChange?: (moved: number) => void;
 }
 
 interface Point {
@@ -376,6 +381,8 @@ interface MapController {
   setLayout: (places: ReadonlyMap<string, Place>) => void;
   /** Arranging frames on or off (decision 158): the pane marks it and the status says it when it changes. */
   setArrange: (on: boolean) => void;
+  /** Every frame back in its slot (decision 158): the current frame is fitted and the status says so. */
+  resetLayout: () => void;
   /** Stops everything and empties the layer. */
   dispose: () => void;
 }
@@ -482,6 +489,8 @@ function mountMap(
   layout: {
     /** Stores the places for the map's frames `ids`: at once, or after the arrow keys' pause with `soon`. */
     save: (places: ReadonlyMap<string, Place>, ids: ReadonlySet<string>, soon: boolean) => void;
+    /** How many of the map's frames sit at a stored place, when that changes. */
+    moved: (count: number) => void;
   },
 ): MapController {
   layer.style.setProperty("--map-min-frame-height", `${MIN_FRAME_HEIGHT}px`);
@@ -543,6 +552,8 @@ function mountMap(
   let fitted = false;
   /** Frames are being arranged by hand (decision 158): a press on a frame drags it. */
   let arranging = false;
+  /** The count of moved frames last reported. */
+  let movedCount = 0;
   /** The last press began a frame drag: its click is swallowed even if the mode ended since. */
   let arrangePress = false;
   /**
@@ -833,6 +844,13 @@ function mountMap(
       camera = clamp(camera, placement.bounds, paneSize);
     } else open();
     schedule();
+    // Ids the map no longer has wait in `places` until the next write (decision 158): not moved.
+    let count = 0;
+    for (const id of places.keys()) if (rects.has(id)) count++;
+    if (count !== movedCount) {
+      movedCount = count;
+      layout.moved(count);
+    }
   };
 
   /**
@@ -1594,6 +1612,18 @@ function mountMap(
       }
       status.textContent = on ? m.map_arranging() : m.map_arranged();
     },
+    resetLayout() {
+      cancelFrameDrag();
+      places = new Map();
+      place(false);
+      const id = currentFrame;
+      if (id !== null) {
+        whole = false;
+        fitted = true;
+        moveTo(() => frameCamera(id), true);
+      }
+      status.textContent = m.map_layout_reset_done();
+    },
     dispose() {
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
@@ -1708,6 +1738,7 @@ export default function MapView({
   arrange = false,
   onArrangeChange,
   onNotice,
+  onLayoutChange,
 }: MapViewProps) {
   const plan = useMemo(() => mapPlan(root), [root]);
   const loadRemoteImages = useLoadRemoteImages();
@@ -1723,12 +1754,20 @@ export default function MapView({
   );
   const askLaser = useEffectEvent((on: boolean) => onLaserChange?.(on));
   const askArrange = useEffectEvent((on: boolean) => onArrangeChange?.(on));
+  // Frames at a stored place (decision 158): the bar's Reset shows while there are any.
+  const [moved, setMoved] = useState(0);
+  const reportMoved = useEffectEvent((count: number) => {
+    setMoved(count);
+    onLayoutChange?.(count);
+  });
+  const [resetOpen, setResetOpen] = useState(false);
   useImperativeHandle(
     ref,
     () => ({
       step: (direction) => controller.current?.step(direction) ?? false,
       goTo: (sectionId) => controller.current?.request(sectionId),
       focus: () => controller.current?.focus(),
+      askReset: () => setResetOpen(true),
     }),
     [],
   );
@@ -1778,6 +1817,19 @@ export default function MapView({
     },
     [onLayoutProblem],
   );
+  /** Confirmed in the dialog: every frame back in the column, and the record deleted (decision 158). */
+  const resetLayout = () => {
+    const pending = pendingLayout.current;
+    if (pending) clearTimeout(pending.timer);
+    pendingLayout.current = null;
+    controller.current?.resetLayout();
+    // The Reset button that opened the dialog has gone: the keys stay on the map.
+    controller.current?.focus();
+    const at = layoutAt.current;
+    if (!at) return;
+    at.changed = true;
+    void at.store.then((store) => store.clear(at.key)).catch(() => onLayoutProblem("failed"));
+  };
   // A follower's roam (decision 150): the controller decides it, this shows the button.
   const [roaming, setRoaming] = useState(false);
   useEffect(() => {
@@ -1790,7 +1842,7 @@ export default function MapView({
       (on) => askLaser(on),
       follow ? { onRoam: setRoaming } : null,
       (on) => askArrange(on),
-      { save: saveLayout },
+      { save: saveLayout, moved: (count) => reportMoved(count) },
     );
     controller.current = map;
     return () => {
@@ -1878,11 +1930,22 @@ export default function MapView({
               <span className="docwalk-button-label">{m.map_arrange()}</span>
             </ToggleButton>
           )}
-          {presenting && (
-            <PresentMapButton {...presenting} laser={laser} laserOff={() => askLaser(false)} />
-          )}
+          {presenting &&
+            (arrange && moved > 0 && !presenting.on ? (
+              // In place of "Present the map" while arranging a layout with a moved frame (158).
+              <Button
+                className="docwalk-button docwalk-map-present"
+                onPress={() => setResetOpen(true)}
+              >
+                <RotateCcw size={16} aria-hidden="true" />
+                <span className="docwalk-button-label">{m.map_layout_reset()}</span>
+              </Button>
+            ) : (
+              <PresentMapButton {...presenting} laser={laser} laserOff={() => askLaser(false)} />
+            ))}
         </div>
       )}
+      <ResetLayoutDialog isOpen={resetOpen} onOpenChange={setResetOpen} onConfirm={resetLayout} />
       <section ref={paneRef} className="docwalk-map-pane" aria-label={m.map_region()} tabIndex={0}>
         {/* Before the layer, so it is the first Tab stop after the pane; outside the scaled layer. */}
         {roaming && (
