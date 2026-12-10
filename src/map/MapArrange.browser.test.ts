@@ -473,6 +473,54 @@ describe("dragging a frame (decision 158, Arrange mode)", () => {
     expect(await stored(m.key)).toEqual(new Map());
   });
 
+  test("during a drag the route's keys and the wheel move nothing else: no current frame, no camera", async () => {
+    // Nothing else moves during a drag (decision 158), so the frame stays under the pointer.
+    const m = await mount();
+    await arrange(true);
+    const camera = cameraOf(m.layer);
+    const alpha = frameEl(m.container, "alpha");
+    const from = onText(m.container, "alpha");
+    pointer("pointerdown", from.x, from.y);
+    pointer("pointermove", from.x + 100, from.y + 50);
+    await frames(1);
+    const held = alpha.style.transform;
+    for (const key of [
+      "{ArrowRight}",
+      "{ArrowDown}",
+      "{PageDown}",
+      " ",
+      "{Shift>} {/Shift}",
+      "{Home}",
+      "{End}",
+      "0",
+      "+",
+      "-",
+    ]) {
+      expect(await press(key), `${key} taken`).toBe(true);
+      expect(currentIds(m.container), `${key}: current frame`).toEqual(["alpha"]);
+      expect(same(cameraOf(m.layer), camera), `${key}: camera`).toBe(true);
+    }
+    const p = m.pane.getBoundingClientRect();
+    for (const ctrlKey of [false, true])
+      document.elementFromPoint(from.x + 100, from.y + 50)!.dispatchEvent(
+        new WheelEvent("wheel", {
+          clientX: p.left + 200,
+          clientY: p.top + 200,
+          deltaY: 120,
+          ctrlKey,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    await frames(2);
+    expect(same(cameraOf(m.layer), camera), "the wheel: camera").toBe(true);
+    expect(alpha.style.transform, "still under the pointer").toBe(held);
+    pointer("pointerup", from.x + 100, from.y + 50);
+    await frames(2);
+    expect(currentIds(m.container)).toEqual(["alpha"]);
+    expect(same(cameraOf(m.layer), camera)).toBe(true);
+  });
+
   test("a frame dragged above or left of the origin stops at 0", async () => {
     const key = layoutKey();
     await storeLayout(key, { alpha: { x: 100, y: 50 } });
