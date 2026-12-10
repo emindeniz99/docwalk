@@ -306,3 +306,36 @@ describe("a read that fails (decision 158, as saved marks: 105)", () => {
     expect(onProblem.mock.calls).toEqual([["failed"], ["full"]]);
   });
 });
+
+describe("a write or a delete the backend refuses (decision 158, as 105)", () => {
+  test("reports `failed` once per document, rejects nothing, and a later write still tries", async () => {
+    // A closed connection after `versionchange`, or a full disk, refuses every write; the
+    // reader hears of it once, not on every drop and every arrow pause.
+    const put = vi.fn<LayoutBackend["put"]>(async () => {
+      throw new Error("write refused");
+    });
+    const del = vi.fn<LayoutBackend["delete"]>(async () => {
+      throw new Error("delete refused");
+    });
+    const backend = {
+      persistent: true,
+      get: async () => undefined,
+      put,
+      delete: del,
+    } satisfies LayoutBackend;
+    const onProblem = vi.fn<(problem: LayoutProblem) => void>();
+    const store = layoutStore(backend, onProblem);
+    await store.read(DOC);
+    await expect(store.write(DOC, placesOf(2), idsOf(2))).resolves.toBeUndefined();
+    await expect(store.write(DOC, placesOf(2), idsOf(2))).resolves.toBeUndefined();
+    await expect(store.clear(DOC)).resolves.toBeUndefined();
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(del).toHaveBeenCalledOnce();
+    expect(onProblem.mock.calls).toEqual([["failed"]]);
+    await store.write("sha256:other", placesOf(2), idsOf(2));
+    expect(onProblem.mock.calls, "another document is told on its own").toEqual([
+      ["failed"],
+      ["failed"],
+    ]);
+  });
+});

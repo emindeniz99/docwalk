@@ -12,7 +12,7 @@ import { chooseLocale } from "../i18n/locale";
 import { parseMarkdown } from "../sectioning/sectionize";
 import { FRAME_GAP, type Place } from "./layout";
 import { openLayoutStore } from "./layoutStore";
-import MapView from "./MapView";
+import MapView, { LAYOUT_WRITE_DELAY_MS } from "./MapView";
 import {
   cameraOf,
   COLUMN_PANE,
@@ -99,6 +99,8 @@ interface Mounted {
   asked: boolean[];
   /** Every count of moved frames MapView reported, in order. */
   moved: number[];
+  /** Every notice MapView gave the app, in order. */
+  notices: string[];
 }
 
 /** MapView with the mode held outside it, as App holds it, once its first placement is shown. */
@@ -117,6 +119,7 @@ async function mount({
   const root = parseMarkdown(markdown);
   const asked: boolean[] = [];
   const moved: number[] = [];
+  const notices: string[] = [];
   function Harness() {
     const [on, setOn] = useState(false);
     const [resetOpen, setResetOpen] = useState(false);
@@ -127,6 +130,7 @@ async function mount({
     return h(MapView, {
       root,
       onLayoutChange: (n: number) => moved.push(n),
+      onNotice: (notice: { message: string }) => notices.push(notice.message),
       arrange: on,
       onArrangeChange: (next: boolean) => {
         asked.push(next);
@@ -143,7 +147,7 @@ async function mount({
   reactRoot = react;
   flushSync(() => react.render(h(Harness)));
   const { pane, layer } = await placedMap(container);
-  return { container, pane, layer, key, asked, moved };
+  return { container, pane, layer, key, asked, moved, notices };
 }
 
 /** Switches the mode from outside, as the toggle and the palette do through App. */
@@ -708,6 +712,23 @@ describe("moving a frame with the keys (decision 158, Keys; WCAG 2.5.7)", () => 
       vi.useRealTimers();
     }
     await expect.poll(() => stored(m.key)).toEqual(new Map([["alpha", { x: FRAME_GAP, y: 0 }]]));
+  });
+
+  test("a store that refuses every write says so once, not on every drop and arrow pause", async () => {
+    // A closed connection after `versionchange` makes every write throw (decision 158, as 105).
+    const m = await mount();
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("The database connection is closing.", "InvalidStateError");
+    });
+    await arrange(true);
+    await drag(onText(m.container, "alpha"), { x: 60, y: 0 });
+    await drag(onText(m.container, "alpha"), { x: 60, y: 0 });
+    await press("{ArrowRight}");
+    await new Promise((resolve) => setTimeout(resolve, LAYOUT_WRITE_DELAY_MS + 200));
+    await expect.poll(() => m.notices.length).toBeGreaterThan(0);
+    expect(m.notices).toEqual([
+      "This map layout could not be saved in this browser. The frames stay where you put them until the page closes.",
+    ]);
   });
 
   test("with arrange off, the arrows walk the route as before", async () => {
