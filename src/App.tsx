@@ -1120,13 +1120,7 @@ export function App() {
             mirror={mirrorFeed}
             countdown={presenterCountdown}
             mapView={view === "map"}
-            mapFrame={
-              view !== "map"
-                ? null
-                : mapFrame === null
-                  ? linkStandIn(current?.sectionId)
-                  : roomFrame(mapFrame)
-            }
+            mapFrame={view === "map" ? roomFrame(mapFrame) : null}
             mapNow={mapNow}
             onMapStep={onMapStep}
             onMapGoTo={onMapGoTo}
