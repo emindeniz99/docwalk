@@ -113,6 +113,17 @@ describe("what the progress mark counts", () => {
     expect(sectionProgress(plan(DOC)).numbers.has("ledger-talk")).toBe(false);
   });
 
+  test("a comment-only part is no slide, so nothing carries a number for it (decision 201)", () => {
+    const md = "## One\n\nA.\n\n---\n\n<!-- Note. -->\n\n---\n\nB.\n\n## Two\n\nC.\n";
+    const p = plan(md);
+    expect(agendaEntries(p).map((s) => s.id)).toEqual(["one", "two"]);
+    expect(Object.fromEntries(sectionProgress(p).numbers)).toEqual({
+      one: 1,
+      "one-part-3": 1,
+      two: 2,
+    });
+  });
+
   test("lower-level slides of a level list count as their `##` section", () => {
     const md = "## One\n\nA.\n\n### One a\n\nB.\n\n## Two\n\nC.\n";
     const progress = sectionProgress(plan(md, [2, 3]));
