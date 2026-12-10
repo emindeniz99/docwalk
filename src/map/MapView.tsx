@@ -33,6 +33,7 @@ import {
   fitScale,
   framesNear,
   holdCorner,
+  keepInView,
   pan,
   pinch,
   type Size,
@@ -49,6 +50,7 @@ import {
   type MapFrame,
   type MapPlacement,
   MIN_FRAME_HEIGHT,
+  nudge,
   type Place,
   placeFrames,
 } from "./layout";
@@ -1277,20 +1279,44 @@ function mountMap(
     return true;
   };
 
+  /** Whether the top-left corner of `rect` is in the pane as the camera shows it. */
+  const cornerShown = (rect: FrameRect): boolean => {
+    if (!camera) return false;
+    const x = camera.x + rect.x * camera.scale;
+    const y = camera.y + rect.y * camera.scale;
+    return x >= 0 && y >= 0 && x <= paneSize.width && y <= paneSize.height;
+  };
+
   /**
-   * Escape while arranging (decision 158), with the route keys' exclusions:
-   * during a drag it puts the frame back and the mode stays, otherwise it
-   * ends the mode. Returns whether the key was the mode's.
+   * The keys while arranging (decision 158), with the route keys' exclusions.
+   * Escape puts a dragged frame back and the mode stays, or ends the mode. An
+   * arrow moves the current frame a frame gap, stored after the pause; the
+   * camera follows only when the frame's corner would leave the pane, so a
+   * reader who scrolled inside a tall frame does not jump. Returns whether
+   * the key was the mode's.
    */
   const arrangeKey = (event: KeyboardEvent): boolean => {
-    if (!arranging || event.key !== "Escape" || event.isComposing) return false;
+    if (!arranging || event.isComposing || event.shiftKey) return false;
+    const rect = currentFrame === null ? undefined : rects.get(currentFrame);
+    const to = rect && frameDrag === null ? nudge(rect, event.key) : null;
+    if (event.key !== "Escape" && to === null) return false;
     const target = event.target instanceof Element ? event.target : pane;
     if (usesKey(target, event, pane)) return false;
     event.preventDefault();
-    // An Escape the mode took does nothing else in the app.
-    event.stopPropagation();
-    if (frameDrag) cancelFrameDrag();
-    else if (!event.repeat) onArrange(false);
+    if (event.key === "Escape") {
+      // An Escape the mode took does nothing else in the app.
+      event.stopPropagation();
+      if (frameDrag) cancelFrameDrag();
+      else if (!event.repeat) onArrange(false);
+      return true;
+    }
+    if (!rect || !to || (to.x === rect.x && to.y === rect.y)) return true;
+    const shown = cornerShown(rect);
+    stopMove();
+    moveFrame(rect.id, to, true);
+    const moved = rects.get(rect.id);
+    if (camera && moved && shown && !cornerShown(moved))
+      camera = keepInView(camera, moved, placement.bounds, paneSize);
     return true;
   };
 

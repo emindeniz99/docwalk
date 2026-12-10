@@ -140,6 +140,24 @@ export function clampPlace({ x, y }: Place): Place {
   return { x: placeCoordinate(x), y: placeCoordinate(y) };
 }
 
+/** How far each arrow key moves a frame: one frame gap (decision 158). */
+const NUDGES: Readonly<Record<string, Place>> = {
+  ArrowLeft: { x: -FRAME_GAP, y: 0 },
+  ArrowRight: { x: FRAME_GAP, y: 0 },
+  ArrowUp: { x: 0, y: -FRAME_GAP },
+  ArrowDown: { x: 0, y: FRAME_GAP },
+};
+
+/**
+ * Where an arrow key moves a frame at `place` (decision 158, Keys): one
+ * frame gap that way, clamped to whole units from 0 to `MAX_PLACE`; null for
+ * any other key.
+ */
+export function nudge(place: Place, key: string): Place | null {
+  const step = Object.hasOwn(NUDGES, key) ? NUDGES[key] : undefined;
+  return step ? clampPlace({ x: place.x + step.x, y: place.y + step.y }) : null;
+}
+
 /**
  * Rectangles for the groups from the measured content heights, keyed by frame
  * id (decision 174): one column, every frame at x = 0, top to bottom in
