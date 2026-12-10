@@ -387,14 +387,23 @@ export function App() {
     if (view !== "map") mapNowRef.current = NO_FRAME;
   }, [view]);
   // Until the map reports, the link's frame stands in for the report in the room's state, while
-  // the deck is on the link's section: a presenter reloaded on a ### frame may open the room
-  // before the map has drawn, and a state without the frame sends followers to the column's head
-  // (decision 153). A frame that is the section's own id is its head, which a state leaves unnamed.
+  // the deck is on the link's section and the deck plan places the frame in it: a presenter
+  // reloaded on a ### frame may open the room before the map has drawn, and a state without the
+  // frame sends followers to the column's head (decision 159). The plan places a frame there when
+  // it is the anchor of a heading among the section's nodes, which leave out the section's head.
   const [linkSection] = useState(readInitialSection);
+  const linkFramePlaced = useMemo(() => {
+    const section = selection.plan.sections.find((s) => s.id === linkSection);
+    return (
+      section?.nodes.some(
+        (node) => node.type === "heading" && selection.plan.headingIds.get(node) === linkFrame,
+      ) === true
+    );
+  }, [selection.plan, linkSection, linkFrame]);
   const linkStandIn = useCallback(
     (section: string | undefined) =>
-      section === linkSection && linkFrame !== linkSection ? linkFrame : null,
-    [linkFrame, linkSection],
+      linkFramePlaced && section === linkSection ? linkFrame : null,
+    [linkFramePlaced, linkSection, linkFrame],
   );
   // The deck's section as it is now: a remote's step can move it in the task that sends the state.
   const mapNow = useCallback(
