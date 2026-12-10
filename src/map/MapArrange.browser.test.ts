@@ -46,9 +46,11 @@ import {
 const outside: {
   setArrange: ((on: boolean) => void) | null;
   setResetOpen: ((open: boolean) => void) | null;
+  setKey: ((key: string | null) => void) | null;
 } = {
   setArrange: null,
   setResetOpen: null,
+  setKey: null,
 };
 let reactRoot: ReactRoot | null = null;
 
@@ -58,6 +60,7 @@ afterEach(() => {
   reactRoot = null;
   outside.setArrange = null;
   outside.setResetOpen = null;
+  outside.setKey = null;
   chooseLocale("en");
   window.getSelection()?.removeAllRanges();
   document.body.replaceChildren();
@@ -109,11 +112,14 @@ async function mount({
   follow = false,
   key = layoutKey(),
   markdown = DOC,
+  keyless = false,
 }: {
   size?: { width: number; height: number };
   follow?: boolean;
   key?: string;
   markdown?: string;
+  /** Opens with no document key yet, as App does while it works the key out. */
+  keyless?: boolean;
 } = {}): Promise<Mounted> {
   const container = await mapContainer(size);
   const root = parseMarkdown(markdown);
@@ -123,9 +129,11 @@ async function mount({
   function Harness() {
     const [on, setOn] = useState(false);
     const [resetOpen, setResetOpen] = useState(false);
+    const [docKey, setDocKey] = useState<string | null>(keyless ? null : key);
     useEffect(() => {
       outside.setArrange = setOn;
       outside.setResetOpen = setResetOpen;
+      outside.setKey = setDocKey;
     }, []);
     return h(MapView, {
       root,
@@ -139,7 +147,7 @@ async function mount({
       resetOpen,
       onResetOpenChange: setResetOpen,
       presenting: { on: false, start: () => {}, stop: () => {} },
-      layoutKey: key,
+      layoutKey: docKey,
       ...(follow ? { follow: true } : {}),
     });
   }
@@ -567,6 +575,130 @@ describe("dragging a frame (decision 158, Arrange mode)", () => {
     await drag({ x: alpha.left + 4, y: alpha.top + 4 }, { x: 0, y: -120 });
     expect(cameraOf(m.layer).y).toBeLessThan(camera.y - 100);
     expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+  });
+});
+
+/**
+ * Holds every successful IndexedDB `get` until `release()`, so a test can act
+ * before the stored layout's read lands. `stored()` reads only once released.
+ */
+function holdReads() {
+  const held: IDBRequest[] = [];
+  const realGet = IDBObjectStore.prototype.get;
+  const spy = vi.spyOn(IDBObjectStore.prototype, "get").mockImplementation(function (
+    this: IDBObjectStore,
+    query: IDBValidKey | IDBKeyRange,
+  ) {
+    const req = realGet.call(this, query);
+    req.addEventListener("success", (event) => {
+      if (!event.isTrusted) return;
+      event.stopImmediatePropagation();
+      held.push(req);
+    });
+    return req;
+  });
+  return {
+    held,
+    release() {
+      spy.mockRestore();
+      for (const req of held) req.dispatchEvent(new Event("success"));
+    },
+  };
+}
+
+describe("the stored layout and this page's moves (decision 158, Storage)", () => {
+  test("a move made before the stored layout's read lands keeps the other stored places", async () => {
+    const key = layoutKey();
+    await storeLayout(key, { beta: { x: 1500, y: 100 } });
+    const reads = holdReads();
+    const m = await mount({ key });
+    await expect.poll(() => reads.held.length).toBeGreaterThan(0);
+    await arrange(true);
+    await press("{ArrowRight}");
+    // Past the arrows' pause: no write may land before the read has.
+    await new Promise((resolve) => setTimeout(resolve, LAYOUT_WRITE_DELAY_MS + 200));
+    reads.release();
+    await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+    expect(placeOn(m.container, "alpha"), "this page's move stays").toEqual({ x: FRAME_GAP, y: 0 });
+    await expect
+      .poll(() => stored(key))
+      .toEqual(
+        new Map([
+          ["beta", { x: 1500, y: 100 }],
+          ["alpha", { x: FRAME_GAP, y: 0 }],
+        ]),
+      );
+    expect(m.moved.at(-1)).toBe(2);
+  });
+
+  test("a reset confirmed before the stored layout's read lands deletes the record, after the read", async () => {
+    const key = layoutKey();
+    await storeLayout(key, { beta: { x: 1500, y: 100 } });
+    const reads = holdReads();
+    const m = await mount({ key });
+    await expect.poll(() => reads.held.length).toBeGreaterThan(0);
+    await arrange(true);
+    await press("{ArrowRight}");
+    await userEvent.click(buttonNamed(m.container, "Reset layout")!);
+    await expect.poll(dialog).not.toBeNull();
+    await userEvent.click(dialogButton("Reset layout")!);
+    await expect.poll(dialog).toBeNull();
+    reads.release();
+    await frames(3);
+    expect(placeOn(m.container, "beta").x, "the reset took the stored places too").toBe(0);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+    await expect.poll(() => stored(key)).toEqual(new Map());
+  });
+
+  test("moves made before the document has a key are kept, with its stored places, once it has one", async () => {
+    // App works the key out after the map can show (a hash, an IndexedDB read).
+    const key = layoutKey();
+    await storeLayout(key, { beta: { x: 1500, y: 100 } });
+    const m = await mount({ key, keyless: true });
+    await arrange(true);
+    await press("{ArrowRight}");
+    await new Promise((resolve) => setTimeout(resolve, LAYOUT_WRITE_DELAY_MS + 200));
+    expect(await stored(key), "nothing written with no key").toEqual(
+      new Map([["beta", { x: 1500, y: 100 }]]),
+    );
+    flushSync(() => outside.setKey?.(key));
+    await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+    expect(placeOn(m.container, "alpha")).toEqual({ x: FRAME_GAP, y: 0 });
+    await expect
+      .poll(() => stored(key))
+      .toEqual(
+        new Map([
+          ["beta", { x: 1500, y: 100 }],
+          ["alpha", { x: FRAME_GAP, y: 0 }],
+        ]),
+      );
+  });
+
+  test("a move made while one document gives way to another goes to the new one, without the old one's places", async () => {
+    const first = layoutKey();
+    const next = layoutKey();
+    await storeLayout(first, { beta: { x: 1500, y: 100 } });
+    await storeLayout(next, { gamma: { x: 1600, y: 0 } });
+    const m = await mount({ key: first });
+    await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+    flushSync(() => outside.setKey?.(null));
+    await arrange(true);
+    await press("{ArrowRight}");
+    flushSync(() => outside.setKey?.(next));
+    await drawnAt(m.container, "gamma", { x: 1600, y: 0 });
+    expect(placeOn(m.container, "beta").x, "the first document's place is gone").toBe(0);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: FRAME_GAP, y: 0 });
+    await expect
+      .poll(() => stored(next))
+      .toEqual(
+        new Map([
+          ["gamma", { x: 1600, y: 0 }],
+          ["alpha", { x: FRAME_GAP, y: 0 }],
+        ]),
+      );
+    expect(await stored(first), "the first document keeps its own").toEqual(
+      new Map([["beta", { x: 1500, y: 100 }]]),
+    );
   });
 });
 
