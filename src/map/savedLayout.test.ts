@@ -191,4 +191,53 @@ describe("the memory store", () => {
     await store.write(longest, placesOf(1), idsOf(1));
     expect((await store.read(longest)).size).toBe(1);
   });
+
+  test("a frame whose id no record can carry is skipped: the other frames are saved and `full` is told once per document", async () => {
+    // One heading longer than 200 code points must not cost every other frame its place.
+    const onProblem = vi.fn<(problem: LayoutProblem) => void>();
+    const store = memoryLayoutStore(onProblem);
+    const long = "a".repeat(201);
+    const places = new Map([
+      ["intro", { x: 1400, y: 0 }],
+      [long, { x: 0, y: 5000 }],
+      ["a/1", { x: 7, y: 7 }],
+      ["goals", { x: 0, y: 9000 }],
+    ]);
+    const mapIds = new Set(places.keys());
+    await store.write(DOC, places, mapIds);
+    expect(await store.read(DOC)).toEqual(
+      new Map([
+        ["intro", { x: 1400, y: 0 }],
+        ["goals", { x: 0, y: 9000 }],
+      ]),
+    );
+    expect(onProblem.mock.calls).toEqual([["full"]]);
+    await store.write(DOC, places, mapIds);
+    expect(onProblem).toHaveBeenCalledTimes(1);
+    await store.write("sha256:other", places, mapIds);
+    expect(onProblem.mock.calls).toEqual([["full"], ["full"]]);
+  });
+
+  test("a place past 0..MAX_PLACE or fractional is stored clamped and rounded, as the map draws it", async () => {
+    // A frame pushed below a tall column can end past MAX_PLACE (decision 158's drop stores
+    // the rect the frame got); its place is kept at the edge, not lost.
+    const onProblem = vi.fn<(problem: LayoutProblem) => void>();
+    const store = memoryLayoutStore(onProblem);
+    const places = new Map([
+      ["pushed", { x: 0, y: MAX_PLACE + 5000 }],
+      ["left", { x: -3, y: 10.6 }],
+      ["edge", { x: MAX_PLACE, y: 0 }],
+    ]);
+    await store.write(DOC, places, new Set(places.keys()));
+    expect(await store.read(DOC)).toEqual(
+      new Map([
+        ["pushed", { x: 0, y: MAX_PLACE }],
+        ["left", { x: 0, y: 11 }],
+        ["edge", { x: MAX_PLACE, y: 0 }],
+      ]),
+    );
+    expect(onProblem).not.toHaveBeenCalled();
+    // The places handed in stay as they were.
+    expect(places.get("pushed")).toEqual({ x: 0, y: MAX_PLACE + 5000 });
+  });
 });
