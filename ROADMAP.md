@@ -699,10 +699,19 @@ fork, merged with a merge commit.
      first. While presented a resize refits only until the presenter pans or
      zooms by hand.
    - Done since, in item 9: the agent's next and previous, the frame's title
-     on the phone, and full screen ending with the presenting. Left open:
-     after a presenter reload with `?frame=`, followers may see the column
-     head before the frame. Not verified: Firefox's and WebKit's own Escape
-     in full screen beyond CI, a real phone, tablet or second device.
+     on the phone, and full screen ending with the presenting. Done
+     2026-12-10 on `task/frame-reload` (decision 159, the lead's reading): a
+     presenter reloaded with `?view=map&frame=<id>` who reopens the room
+     before the map has drawn sends the link's frame, so followers stay on
+     it, and the phone gets the frame's title once the map reports. The
+     link's frame stands in only while the deck is on the link's section and
+     only for a heading the deck plan places there; the host now sends when
+     the map's frame or its title changes. Four Chromium e2e tests in
+     `e2e/map.spec.ts` hold the map's chunk back. Left: with `?sections=`, a
+     link frame in a section the presenter left out gets no stand-in, so
+     followers see the head first, as before. Not verified: Firefox's and
+     WebKit's own Escape in full screen beyond CI, a real phone, tablet or
+     second device.
 2. Done 2026-11-25 (decision 156): `MapView` uses `isTextEntry`; one
    `TAP_SLOP` of 10 CSS px in `src/deck/tapSlop.ts` serves the map and the
    focus view, and both pan at 10 px or more.
