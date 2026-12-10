@@ -9,10 +9,10 @@ import "@fontsource-variable/jetbrains-mono";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { chooseLocale } from "../i18n/locale";
-import { parseMarkdown } from "../sectioning/sectionize";
+import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { FRAME_GAP, type Place } from "./layout";
 import { openLayoutStore } from "./layoutStore";
-import MapView, { LAYOUT_WRITE_DELAY_MS } from "./MapView";
+import MapView, { LAYOUT_WRITE_DELAY_MS, type MapHandle } from "./MapView";
 import {
   cameraOf,
   COLUMN_PANE,
@@ -47,10 +47,13 @@ const outside: {
   setArrange: ((on: boolean) => void) | null;
   setResetOpen: ((open: boolean) => void) | null;
   setKey: ((key: string | null) => void) | null;
+  /** The map's handle, as App holds it for the remote (decision 152). */
+  handle: MapHandle | null;
 } = {
   setArrange: null,
   setResetOpen: null,
   setKey: null,
+  handle: null,
 };
 let reactRoot: ReactRoot | null = null;
 
@@ -61,6 +64,7 @@ afterEach(() => {
   outside.setArrange = null;
   outside.setResetOpen = null;
   outside.setKey = null;
+  outside.handle = null;
   chooseLocale("en");
   window.getSelection()?.removeAllRanges();
   document.body.replaceChildren();
@@ -113,6 +117,7 @@ async function mount({
   key = layoutKey(),
   markdown = DOC,
   keyless = false,
+  deck = false,
 }: {
   size?: { width: number; height: number };
   follow?: boolean;
@@ -120,9 +125,12 @@ async function mount({
   markdown?: string;
   /** Opens with no document key yet, as App does while it works the key out. */
   keyless?: boolean;
+  /** Hands the map the deck's sections, as App does, so a remote's goto finds its frame. */
+  deck?: boolean;
 } = {}): Promise<Mounted> {
   const container = await mapContainer(size);
   const root = parseMarkdown(markdown);
+  const deckPlan = deck ? sectionize(root, "auto") : null;
   const asked: boolean[] = [];
   const moved: number[] = [];
   const notices: string[] = [];
@@ -136,6 +144,9 @@ async function mount({
       outside.setKey = setDocKey;
     }, []);
     return h(MapView, {
+      ref: (handle: MapHandle | null) => {
+        outside.handle = handle;
+      },
       root,
       onLayoutChange: (n: number) => moved.push(n),
       onNotice: (notice: { message: string }) => notices.push(notice.message),
@@ -148,6 +159,7 @@ async function mount({
       onResetOpenChange: setResetOpen,
       presenting: { on: false, start: () => {}, stop: () => {} },
       layoutKey: docKey,
+      ...(deckPlan ? { deckSections: deckPlan.sections, deckLevels: deckPlan.levels } : {}),
       ...(follow ? { follow: true } : {}),
     });
   }
@@ -531,6 +543,39 @@ describe("dragging a frame (decision 158, Arrange mode)", () => {
     await frames(2);
     expect(currentIds(m.container)).toEqual(["alpha"]);
     expect(same(cameraOf(m.layer), camera)).toBe(true);
+  });
+
+  test("a remote's step or goto during a drag puts the frame back first, then moves the map", async () => {
+    // Nothing else moves during a drag (decision 158): the remote ends the drag, as a second
+    // finger does, so the frame never leaves the pointer and the release drops nothing.
+    for (const ask of [
+      () => outside.handle!.step(1),
+      () => {
+        outside.handle!.goTo("beta");
+        return true;
+      },
+    ]) {
+      const m = await mount({ size: COLUMN_PANE, deck: true });
+      await arrange(true);
+      const alpha = frameEl(m.container, "alpha");
+      const from = onText(m.container, "alpha");
+      pointer("pointerdown", from.x, from.y);
+      pointer("pointermove", from.x + 60, from.y + 40);
+      await frames(2);
+      expect(alpha.style.transform).not.toBe("");
+      expect(ask(), "the step is taken").toBe(true);
+      await frames(2);
+      expect(alpha.style.transform, "the drag ended first").toBe("");
+      expect(currentIds(m.container)).toEqual(["beta"]);
+      pointer("pointermove", from.x + 90, from.y + 60);
+      pointer("pointerup", from.x + 90, from.y + 60);
+      await frames(2);
+      expect(placeOn(m.container, "alpha"), "the release drops nothing").toEqual({ x: 0, y: 0 });
+      expect(await stored(m.key)).toEqual(new Map());
+      reactRoot?.unmount();
+      reactRoot = null;
+      document.body.replaceChildren();
+    }
   });
 
   test("a frame dragged above or left of the origin stops at 0", async () => {
