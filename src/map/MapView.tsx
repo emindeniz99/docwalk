@@ -102,8 +102,6 @@ export interface MapHandle {
   goTo: (sectionId: string) => void;
   /** Keyboard focus to the pane, so the route's keys work at once (decision 154). */
   focus: () => void;
-  /** The palette's "Reset map layout…" (decision 158): the dialog that asks first. */
-  askReset: () => void;
 }
 
 /** The presenter's control above the map (decisions 154 and 178): "Present the map", and Exit while presented. */
@@ -219,6 +217,13 @@ export interface MapViewProps {
   onNotice?: (notice: Notice) => void;
   /** How many of the map's frames sit at a stored place, each time that changes (decision 158). */
   onLayoutChange?: (moved: number) => void;
+  /**
+   * Whether the dialog that asks before a reset is open (decision 158). The
+   * app holds it, so the palette's "Reset map layout…" can open it.
+   */
+  resetOpen?: boolean;
+  /** The bar's "Reset layout" asks to open the dialog; its buttons ask to close it. */
+  onResetOpenChange?: (open: boolean) => void;
 }
 
 interface Point {
@@ -1739,6 +1744,8 @@ export default function MapView({
   onArrangeChange,
   onNotice,
   onLayoutChange,
+  resetOpen = false,
+  onResetOpenChange,
 }: MapViewProps) {
   const plan = useMemo(() => mapPlan(root), [root]);
   const loadRemoteImages = useLoadRemoteImages();
@@ -1760,14 +1767,12 @@ export default function MapView({
     setMoved(count);
     onLayoutChange?.(count);
   });
-  const [resetOpen, setResetOpen] = useState(false);
   useImperativeHandle(
     ref,
     () => ({
       step: (direction) => controller.current?.step(direction) ?? false,
       goTo: (sectionId) => controller.current?.request(sectionId),
       focus: () => controller.current?.focus(),
-      askReset: () => setResetOpen(true),
     }),
     [],
   );
@@ -1935,7 +1940,7 @@ export default function MapView({
               // In place of "Present the map" while arranging a layout with a moved frame (158).
               <Button
                 className="docwalk-button docwalk-map-present"
-                onPress={() => setResetOpen(true)}
+                onPress={() => onResetOpenChange?.(true)}
               >
                 <RotateCcw size={16} aria-hidden="true" />
                 <span className="docwalk-button-label">{m.map_layout_reset()}</span>
@@ -1945,7 +1950,11 @@ export default function MapView({
             ))}
         </div>
       )}
-      <ResetLayoutDialog isOpen={resetOpen} onOpenChange={setResetOpen} onConfirm={resetLayout} />
+      <ResetLayoutDialog
+        isOpen={resetOpen}
+        onOpenChange={(open) => onResetOpenChange?.(open)}
+        onConfirm={resetLayout}
+      />
       <section ref={paneRef} className="docwalk-map-pane" aria-label={m.map_region()} tabIndex={0}>
         {/* Before the layer, so it is the first Tab stop after the pane; outside the scaled layer. */}
         {roaming && (

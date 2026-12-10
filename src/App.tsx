@@ -439,6 +439,8 @@ export function App() {
   }, []);
   // How many frames the map shows at a stored place: the palette's reset is offered while any are.
   const [mapMoved, setMapMoved] = useState(0);
+  // The map's dialog that asks before a reset: the bar's Reset and the palette's open it.
+  const [mapResetOpen, setMapResetOpen] = useState(false);
   // The map's handle: the phone remote's steps (decision 152) and focus for presenting (154).
   const mapRef = useRef<MapHandle>(null);
   const { frame, staged, fill, chrome, present, mapPresented, presentMap, exitMap, leaveMap } =
@@ -483,6 +485,7 @@ export function App() {
   if (mapLaser && (view !== "map" || follow)) setMapLaser(false);
   if (mapArrange && (view !== "map" || follow || mapPresented)) setMapArrange(false);
   if (mapMoved > 0 && view !== "map") setMapMoved(0);
+  if (mapResetOpen && view !== "map") setMapResetOpen(false);
   const goToAddress = useCallback(
     (address: string, fromMap: boolean) => {
       controller?.goTo(address);
@@ -586,7 +589,7 @@ export function App() {
     mapArrange,
     switchMapArrange,
     mapMoved,
-    resetMapLayout: () => mapRef.current?.askReset(),
+    resetMapLayout: () => setMapResetOpen(true),
     show,
     coarse,
     storedEditor,
@@ -942,6 +945,8 @@ export function App() {
               onArrangeChange={switchMapArrange}
               onNotice={setNotice}
               onLayoutChange={setMapMoved}
+              resetOpen={mapResetOpen}
+              onResetOpenChange={setMapResetOpen}
               presenting={{ on: mapPresented, start: () => void presentMap(), stop: exitMap }}
               barStart={outlineBar}
               layoutKey={comments.documentKey}

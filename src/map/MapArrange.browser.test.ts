@@ -12,7 +12,7 @@ import { chooseLocale } from "../i18n/locale";
 import { parseMarkdown } from "../sectioning/sectionize";
 import { FRAME_GAP, type Place } from "./layout";
 import { openLayoutStore } from "./layoutStore";
-import MapView, { type MapHandle } from "./MapView";
+import MapView from "./MapView";
 import {
   cameraOf,
   COLUMN_PANE,
@@ -43,9 +43,12 @@ import {
  * here changes the map: MapView, MapRoute and MapLaser's tests run unchanged.
  */
 
-const outside: { setArrange: ((on: boolean) => void) | null; handle: MapHandle | null } = {
+const outside: {
+  setArrange: ((on: boolean) => void) | null;
+  setResetOpen: ((open: boolean) => void) | null;
+} = {
   setArrange: null,
-  handle: null,
+  setResetOpen: null,
 };
 let reactRoot: ReactRoot | null = null;
 
@@ -54,7 +57,7 @@ afterEach(() => {
   reactRoot?.unmount();
   reactRoot = null;
   outside.setArrange = null;
-  outside.handle = null;
+  outside.setResetOpen = null;
   chooseLocale("en");
   window.getSelection()?.removeAllRanges();
   document.body.replaceChildren();
@@ -116,13 +119,12 @@ async function mount({
   const moved: number[] = [];
   function Harness() {
     const [on, setOn] = useState(false);
+    const [resetOpen, setResetOpen] = useState(false);
     useEffect(() => {
       outside.setArrange = setOn;
+      outside.setResetOpen = setResetOpen;
     }, []);
     return h(MapView, {
-      ref: (handle: MapHandle | null) => {
-        outside.handle = handle;
-      },
       root,
       onLayoutChange: (n: number) => moved.push(n),
       arrange: on,
@@ -130,6 +132,8 @@ async function mount({
         asked.push(next);
         setOn(next);
       },
+      resetOpen,
+      onResetOpenChange: setResetOpen,
       presenting: { on: false, start: () => {}, stop: () => {} },
       layoutKey: key,
       ...(follow ? { follow: true } : {}),
@@ -769,13 +773,13 @@ describe("reset (decision 158, Reset)", () => {
     expect(buttonNamed(m.container, "Present the map"), "nothing left to reset").toBeDefined();
   });
 
-  test("the app's askReset opens the same dialog, also with the mode off", async () => {
-    // The palette's "Reset map layout…" (App) asks through the handle.
+  test("the app's resetOpen opens the same dialog, also with the mode off", async () => {
+    // The palette's "Reset map layout…" (App) opens it through the state App holds.
     const key = layoutKey();
     await storeLayout(key, { beta: { x: 1500, y: 100 } });
     const m = await mount({ key });
     await drawnAt(m.container, "beta", { x: 1500, y: 100 });
-    flushSync(() => outside.handle?.askReset());
+    flushSync(() => outside.setResetOpen?.(true));
     await expect.poll(dialog).not.toBeNull();
     await userEvent.click(dialogButton("Reset layout")!);
     await expect.poll(() => placeOn(m.container, "beta").x).toBe(0);
