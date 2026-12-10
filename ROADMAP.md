@@ -706,8 +706,11 @@ fork, merged with a merge commit.
      it, and the phone gets the frame's title once the map reports. The
      link's frame stands in only while the deck is on the link's section and
      only for a heading the deck plan places there; the host now sends when
-     the map's frame or its title changes. Four Chromium e2e tests in
-     `e2e/map.spec.ts` hold the map's chunk back. Left: with `?sections=`, a
+     the map's frame or its title changes. Three e2e tests in
+     `e2e/map.spec.ts` hold the map back across the presenter's reload, on
+     the chunk in Chromium and Firefox and on the map's stylesheet in WebKit,
+     which takes a reloaded page's scripts from its memory cache past
+     Playwright's routes. Left: with `?sections=`, a
      link frame in a section the presenter left out gets no stand-in, so
      followers see the head first, as before. Not verified: Firefox's and
      WebKit's own Escape in full screen beyond CI, a real phone, tablet or
