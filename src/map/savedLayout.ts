@@ -1,6 +1,6 @@
 import * as v from "valibot";
 import { SECTION_ID } from "../url/sectionId";
-import { MAX_PLACE, type Place } from "./layout";
+import { clampPlace, MAX_PLACE, type Place } from "./layout";
 
 /**
  * Stored map layouts (decision 158): the frames a reader moved on the map,
@@ -26,6 +26,13 @@ export interface LayoutRecord {
 
 const Coordinate = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(MAX_PLACE));
 
+const FrameSchema = v.strictObject({
+  // 153's pattern: a heading anchor of 1 to 200 code points, never a `/`.
+  id: v.pipe(v.string(), v.regex(SECTION_ID)),
+  x: Coordinate,
+  y: Coordinate,
+});
+
 const LayoutRecordSchema = v.strictObject({
   doc: v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_LAYOUT_KEY_CHARS)),
   frames: v.pipe(
@@ -34,14 +41,7 @@ const LayoutRecordSchema = v.strictObject({
       (value) => Array.isArray(value) && value.length <= MAX_LAYOUT_FRAMES,
       "too many frames",
     ),
-    v.array(
-      v.strictObject({
-        // 153's pattern: a heading anchor of 1 to 200 code points, never a `/`.
-        id: v.pipe(v.string(), v.regex(SECTION_ID)),
-        x: Coordinate,
-        y: Coordinate,
-      }),
-    ),
+    v.array(FrameSchema),
   ),
 });
 
@@ -79,9 +79,11 @@ export interface LayoutStore {
   /** The stored places of `doc`, ids the map no longer has included; none for a bad record. */
   read(doc: string): Promise<Map<string, Place>>;
   /**
-   * Replaces the layout of `doc` with the places of the ids in `mapIds`. Past a
-   * cap it writes nothing and reports `full`, once per document. The empty key
-   * is no document: nothing is written and nothing said.
+   * Replaces the layout of `doc` with the places of the ids in `mapIds`, each
+   * clamped to whole units from 0 to `MAX_PLACE`. A frame whose id no record
+   * can carry is skipped and the others are saved; past the frame or key cap
+   * nothing is written. Either reports `full`, once per document. The empty
+   * key is no document: nothing is written and nothing said.
    */
   write(
     doc: string,
@@ -98,20 +100,28 @@ export function layoutStore(
   onProblem: (problem: LayoutProblem) => void,
 ): LayoutStore {
   const told = new Set<string>();
+  const tellFull = (doc: string) => {
+    if (told.has(doc)) return;
+    told.add(doc);
+    onProblem("full");
+  };
   return {
     persistent: backend.persistent,
     read: async (doc) => readLayout(doc, await backend.get(doc)),
     write: async (doc, places, mapIds) => {
       if (doc === "") return;
-      const frames = [...pruneToMap(places, mapIds)].map(([id, { x, y }]) => ({ id, x, y }));
+      const moved = [...pruneToMap(places, mapIds)].map(([id, place]) => ({
+        id,
+        ...clampPlace(place),
+      }));
+      // One frame no record can carry must not cost the others their places.
+      const frames = moved.filter((frame) => v.is(FrameSchema, frame));
       const record: LayoutRecord = { doc, frames };
       if (!v.is(LayoutRecordSchema, record)) {
-        if (!told.has(doc)) {
-          told.add(doc);
-          onProblem("full");
-        }
+        tellFull(doc);
         return;
       }
+      if (frames.length < moved.length) tellFull(doc);
       await backend.put(record);
     },
     clear: (doc) => backend.delete(doc),

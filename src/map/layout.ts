@@ -135,6 +135,11 @@ function placeCoordinate(n: number): number {
   return Number.isNaN(n) ? 0 : Math.round(Math.min(MAX_PLACE, Math.max(0, n)));
 }
 
+/** A place as the map draws it and a record stores it: whole units from 0 to `MAX_PLACE`. */
+export function clampPlace({ x, y }: Place): Place {
+  return { x: placeCoordinate(x), y: placeCoordinate(y) };
+}
+
 /**
  * Rectangles for the groups from the measured content heights, keyed by frame
  * id (decision 174): one column, every frame at x = 0, top to bottom in
@@ -166,9 +171,10 @@ export function placeFrames(
       // Every frame's height counts in the column, so a moved frame leaves a hole.
       const slot = frames.length === 0 ? 0 : slotBottom + (row === 0 ? COLUMN_GAP : FRAME_GAP);
       slotBottom = slot + height;
-      const place = places.get(id);
-      const x = place ? placeCoordinate(place.x) : 0;
-      let y = place ? placeCoordinate(place.y) : slot;
+      const stored = places.get(id);
+      const place = stored ? clampPlace(stored) : null;
+      const x = place ? place.x : 0;
+      let y = place ? place.y : slot;
       // A frame whose top is a whole frame height above `y` ends above it: skip those.
       for (let i = firstBelow(byTop, y - tallest); i < byTop.length; i++) {
         const other = byTop[i]!;
