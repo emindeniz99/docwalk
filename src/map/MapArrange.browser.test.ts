@@ -94,13 +94,15 @@ async function mount({
   size = PANE,
   follow = false,
   key = layoutKey(),
+  markdown = DOC,
 }: {
   size?: { width: number; height: number };
   follow?: boolean;
   key?: string;
+  markdown?: string;
 } = {}): Promise<Mounted> {
   const container = await mapContainer(size);
-  const root = parseMarkdown(DOC);
+  const root = parseMarkdown(markdown);
   const asked: boolean[] = [];
   function Harness() {
     const [on, setOn] = useState(false);
@@ -494,6 +496,186 @@ describe("dragging a frame (decision 158, Arrange mode)", () => {
     // The frame's own box outside its body: empty map for a mouse (decision 142).
     await drag({ x: alpha.left + 4, y: alpha.top + 4 }, { x: 0, y: -120 });
     expect(cameraOf(m.layer).y).toBeLessThan(camera.y - 100);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+  });
+});
+
+/** Where a frame's top-left corner is on screen, in pane pixels. */
+function cornerOf(m: Mounted, id: string) {
+  const f = frameEl(m.container, id).getBoundingClientRect();
+  const p = m.pane.getBoundingClientRect();
+  return { x: f.left - p.left - m.pane.clientLeft, y: f.top - p.top - m.pane.clientTop };
+}
+
+const inPane = (m: Mounted, at: { x: number; y: number }) =>
+  at.x >= 0 && at.y >= 0 && at.x <= m.pane.clientWidth && at.y <= m.pane.clientHeight;
+
+/** Every `put` into IndexedDB from now on, the layout store's included. */
+const countPuts = () => vi.spyOn(IDBObjectStore.prototype, "put");
+
+describe("moving a frame with the keys (decision 158, Keys; WCAG 2.5.7)", () => {
+  test("while arranging, ArrowRight moves the current frame 64 units right and does not change the current frame", async () => {
+    const m = await mount();
+    await arrange(true);
+    const camera = cameraOf(m.layer);
+    expect(await press("{ArrowRight}"), "the key is the mode's").toBe(true);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: FRAME_GAP, y: 0 });
+    expect(currentIds(m.container)).toEqual(["alpha"]);
+    // Its corner is still in the pane: the camera stays.
+    expect(same(cameraOf(m.layer), camera)).toBe(true);
+    await press("{ArrowDown}{ArrowDown}{ArrowLeft}");
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 2 * FRAME_GAP });
+    await press("{ArrowUp}{ArrowUp}{ArrowUp}");
+    expect(placeOn(m.container, "alpha"), "the origin holds").toEqual({ x: 0, y: 0 });
+  });
+
+  test("PageDown makes the next frame current and ArrowDown then moves that one", async () => {
+    const m = await mount();
+    await arrange(true);
+    const alpha = placeOn(m.container, "alpha");
+    const beta = placeOn(m.container, "beta");
+    await press("{PageDown}");
+    expect(currentIds(m.container)).toEqual(["beta"]);
+    await press("{ArrowDown}");
+    expect(placeOn(m.container, "beta")).toEqual({ x: beta.x, y: beta.y + FRAME_GAP });
+    expect(placeOn(m.container, "alpha")).toEqual(alpha);
+    // Home, End and Space still walk the route.
+    await press("{End}");
+    expect(currentIds(m.container)).toEqual(["gamma"]);
+    await press("{Home}");
+    expect(currentIds(m.container)).toEqual(["alpha"]);
+    await press(" ");
+    expect(currentIds(m.container)).toEqual(["beta"]);
+    expect(m.pane.hasAttribute("data-arrange")).toBe(true);
+  });
+
+  test("a frame moved past the pane's edge keeps its top-left in the pane", async () => {
+    const m = await mount();
+    await arrange(true);
+    let moves = 0;
+    for (let i = 1; i <= 24; i++) {
+      const before = cameraOf(m.layer);
+      await press("{ArrowRight}");
+      expect(placeOn(m.container, "alpha").x).toBe(i * FRAME_GAP);
+      const corner = cornerOf(m, "alpha");
+      expect(inPane(m, corner), `press ${i}: corner at ${JSON.stringify(corner)}`).toBe(true);
+      if (!same(cameraOf(m.layer), before)) moves++;
+    }
+    expect(moves, "the camera followed only when the corner would have left").toBeGreaterThan(0);
+    expect(moves).toBeLessThan(24);
+  });
+
+  test("a reader who scrolled inside a tall frame does not jump when it moves", async () => {
+    // The corner is above the pane already; a move that does not take it out keeps the camera.
+    const tall = ["## Alpha", "", para("Alpha", 60), "", "## Beta", "", para("Beta", 2), ""].join(
+      "\n",
+    );
+    const m = await mount({ markdown: tall });
+    await arrange(true);
+    const at = {
+      x: m.pane.getBoundingClientRect().left + 300,
+      y: m.pane.getBoundingClientRect().top + 300,
+    };
+    const target = document.elementFromPoint(at.x, at.y)!;
+    target.dispatchEvent(
+      new WheelEvent("wheel", {
+        clientX: at.x,
+        clientY: at.y,
+        deltaY: 900,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await frames(2);
+    expect(cornerOf(m, "alpha").y, "scrolled into the frame").toBeLessThan(0);
+    m.pane.focus();
+    const camera = cameraOf(m.layer);
+    await press("{ArrowRight}");
+    expect(placeOn(m.container, "alpha")).toEqual({ x: FRAME_GAP, y: 0 });
+    expect(same(cameraOf(m.layer), camera)).toBe(true);
+  });
+
+  test("ten quick arrows write the layout once, 500 ms after the last", async () => {
+    const m = await mount();
+    await arrange(true);
+    const puts = countPuts();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      for (let i = 0; i < 10; i++) await press("{ArrowRight}");
+      expect(placeOn(m.container, "alpha")).toEqual({ x: 10 * FRAME_GAP, y: 0 });
+      await frames(3);
+      expect(puts, "nothing while the keys come").not.toHaveBeenCalled();
+      vi.advanceTimersByTime(499);
+      await frames(3);
+      expect(puts).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      await frames(3);
+      expect(puts).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect
+      .poll(() => stored(m.key))
+      .toEqual(new Map([["alpha", { x: 10 * FRAME_GAP, y: 0 }]]));
+  });
+
+  test("a move waiting for its pause is written when the map goes", async () => {
+    const m = await mount();
+    await arrange(true);
+    await press("{ArrowRight}");
+    flushSync(() => reactRoot?.unmount());
+    reactRoot = null;
+    await expect.poll(() => stored(m.key)).toEqual(new Map([["alpha", { x: FRAME_GAP, y: 0 }]]));
+  });
+
+  test("a move waiting for its pause is written on pagehide", async () => {
+    const m = await mount();
+    await arrange(true);
+    const puts = countPuts();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await press("{ArrowRight}");
+      window.dispatchEvent(new PageTransitionEvent("pagehide"));
+      await frames(3);
+      expect(puts).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    await expect.poll(() => stored(m.key)).toEqual(new Map([["alpha", { x: FRAME_GAP, y: 0 }]]));
+  });
+
+  test("with arrange off, the arrows walk the route as before", async () => {
+    // Decision 145's keys: the mode alone gives the arrows to the frame.
+    const m = await mount();
+    await arrange(true);
+    await arrange(false);
+    m.pane.focus();
+    await press("{ArrowRight}");
+    expect(currentIds(m.container)).toEqual(["beta"]);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+    expect(await stored(m.key)).toEqual(new Map());
+  });
+
+  test("an arrow on a box that scrolls that way scrolls it, as on the route", async () => {
+    const wide = [
+      "## Alpha",
+      "",
+      "```ts",
+      `const wide = "${"x".repeat(400)}";`,
+      "```",
+      "",
+      "## Beta",
+      "",
+      "b",
+      "",
+    ].join("\n");
+    const m = await mount({ markdown: wide });
+    await arrange(true);
+    const pre = frameEl(m.container, "alpha").querySelector<HTMLElement>("pre")!;
+    await expect.poll(() => pre.scrollWidth > pre.clientWidth).toBe(true);
+    pre.tabIndex = 0;
+    pre.focus();
+    await press("{ArrowRight}");
     expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
   });
 });

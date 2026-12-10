@@ -11,6 +11,7 @@ import {
   mapPlan,
   MAX_PLACE,
   MIN_FRAME_HEIGHT,
+  nudge,
   placeFrames,
 } from "./layout";
 import { FIT_MARGIN, fitFrame } from "./camera";
@@ -563,6 +564,28 @@ describe("placeFrames with stored places (decision 158)", () => {
     const took = performance.now() - start;
     expect(frames).toHaveLength(2000);
     expect(took).toBeLessThan(50);
+  });
+});
+
+describe("nudge: an arrow key's move of a frame (decision 158, Keys)", () => {
+  test("nudge moves 64 units per arrow and stops at 0 and MAX_PLACE", () => {
+    // A frame gap, so a reader who holds an arrow moves a frame by the map's own rhythm.
+    expect(FRAME_GAP).toBe(64);
+    const from = { x: 640, y: 1280 };
+    expect(nudge(from, "ArrowRight")).toEqual({ x: 704, y: 1280 });
+    expect(nudge(from, "ArrowLeft")).toEqual({ x: 576, y: 1280 });
+    expect(nudge(from, "ArrowDown")).toEqual({ x: 640, y: 1344 });
+    expect(nudge(from, "ArrowUp")).toEqual({ x: 640, y: 1216 });
+    // The map's top and left edges hold (the origin stays), and the stored range's end.
+    expect(nudge({ x: 30, y: 0 }, "ArrowLeft")).toEqual({ x: 0, y: 0 });
+    expect(nudge({ x: 0, y: 63 }, "ArrowUp")).toEqual({ x: 0, y: 0 });
+    expect(nudge({ x: MAX_PLACE - 1, y: 0 }, "ArrowRight")).toEqual({ x: MAX_PLACE, y: 0 });
+    expect(nudge({ x: 0, y: MAX_PLACE }, "ArrowDown")).toEqual({ x: 0, y: MAX_PLACE });
+  });
+
+  test("any other key is no move", () => {
+    for (const key of ["PageDown", "Home", " ", "Enter", "0", "a"])
+      expect(nudge({ x: 64, y: 64 }, key), `${key}`).toBeNull();
   });
 });
 
