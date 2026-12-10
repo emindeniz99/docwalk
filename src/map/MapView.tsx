@@ -263,6 +263,19 @@ const RING_PX = 3;
 
 const NEXT_KEYS = new Set(["ArrowRight", "ArrowDown", "PageDown"]);
 const PREVIOUS_KEYS = new Set(["ArrowLeft", "ArrowUp", "PageUp"]);
+/** The route's and the camera's keys: during a frame drag they do nothing (decision 158). */
+const DRAG_HELD_KEYS = new Set([
+  ...NEXT_KEYS,
+  ...PREVIOUS_KEYS,
+  " ",
+  "Home",
+  "End",
+  "0",
+  "Enter",
+  "+",
+  "=",
+  "-",
+]);
 
 /** Which way a key scrolls a focused box: -1 or 1 on one axis, or null for a key that scrolls nothing. */
 function scrollDirection(event: KeyboardEvent): { x: number; y: number } | null {
@@ -922,7 +935,8 @@ function mountMap(
   // The pane takes every wheel event: a plain wheel pans, Ctrl/Cmd + wheel zooms (decision 127).
   const onWheel = (event: WheelEvent) => {
     event.preventDefault();
-    if (!camera) return;
+    // Nothing else moves during a frame drag (decision 158): the frame stays under the pointer.
+    if (!camera || frameDrag) return;
     byHand();
     const at = local(event);
     setCamera(
@@ -1312,16 +1326,23 @@ function mountMap(
 
   /**
    * The keys while arranging (decision 158), with the route keys' exclusions.
-   * Escape puts a dragged frame back and the mode stays, or ends the mode. An
-   * arrow moves the current frame a frame gap, stored after the pause; the
-   * camera follows only when the frame's corner would leave the pane, so a
-   * reader who scrolled inside a tall frame does not jump. Returns whether
-   * the key was the mode's.
+   * During a drag the route's and the camera's keys do nothing. Escape puts a
+   * dragged frame back and the mode stays, or ends the mode. An arrow moves
+   * the current frame a frame gap, stored after the pause; the camera follows
+   * only when the frame's corner would leave the pane, so a reader who
+   * scrolled inside a tall frame does not jump. Returns whether the key was
+   * the mode's.
    */
   const arrangeKey = (event: KeyboardEvent): boolean => {
-    if (!arranging || event.isComposing || event.shiftKey) return false;
+    if (!arranging || event.isComposing) return false;
+    // Nothing else moves during a drag: the route's and the camera's keys are the mode's.
+    if (frameDrag && DRAG_HELD_KEYS.has(event.key)) {
+      event.preventDefault();
+      return true;
+    }
+    if (event.shiftKey) return false;
     const rect = currentFrame === null ? undefined : rects.get(currentFrame);
-    const to = rect && frameDrag === null ? nudge(rect, event.key) : null;
+    const to = rect ? nudge(rect, event.key) : null;
     if (event.key !== "Escape" && to === null) return false;
     const target = event.target instanceof Element ? event.target : pane;
     if (usesKey(target, event, pane)) return false;
