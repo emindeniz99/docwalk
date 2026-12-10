@@ -287,9 +287,39 @@ export function anchorFrame(
 }
 
 /**
- * The camera moved so a frame that stood at `fromY` and now stands at `toY`
- * keeps the place of its top on screen (decision 155). Only `y` changes.
+ * The camera moved so a frame whose top-left corner stood at `from` and now
+ * stands at `to` keeps that corner's place on screen (decisions 155 and 158:
+ * a stored layout can move it sideways too). The scale does not change.
  */
-export function holdTop({ x, y, scale }: Camera, fromY: number, toY: number): Camera {
-  return { x, y: y + (fromY - toY) * scale, scale };
+export function holdCorner({ x, y, scale }: Camera, from: Point, to: Point): Camera {
+  return { x: x + (from.x - to.x) * scale, y: y + (from.y - to.y) * scale, scale };
+}
+
+/**
+ * How far to move one axis so a span starting at `start` CSS px, `length`
+ * long, lies inside the pane's margins; a span longer than that room puts
+ * its start on the margin, so its start and as much of it as fits show.
+ */
+function intoView(start: number, length: number, pane: number): number {
+  const m = margin(pane);
+  const last = Math.max(m, pane - m - length);
+  return Math.min(last, Math.max(m, start)) - start;
+}
+
+/**
+ * The camera panned the least it must so `rect` lies inside the pane with
+ * `FIT_MARGIN` around it (decision 158: a frame moved with the arrow keys
+ * stays in view). A rect larger than the pane on an axis gets its top or
+ * left edge on the margin. The scale stays; the result is clamped.
+ */
+export function keepInView(
+  camera: Camera,
+  rect: Pick<FrameRect, "x" | "y" | "width" | "height">,
+  bounds: Size,
+  pane: Size,
+): Camera {
+  const c = clamp(camera, bounds, pane);
+  const dx = intoView(c.x + rect.x * c.scale, rect.width * c.scale, pane.width);
+  const dy = intoView(c.y + rect.y * c.scale, rect.height * c.scale, pane.height);
+  return clamp({ x: c.x + dx, y: c.y + dy, scale: c.scale }, bounds, pane);
 }

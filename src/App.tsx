@@ -452,6 +452,21 @@ export function App() {
   // The map's laser (decision 149): here, so the palette can switch it and presenting the map
   // can hear its Escape (decision 154); leaving the map switches it off.
   const [mapLaser, setMapLaser] = useState(false);
+  // Arranging the map's frames (decision 158), held here as the laser is. The two end each other:
+  // the one switched on last stays.
+  const [mapArrange, setMapArrange] = useState(false);
+  const switchMapLaser = useCallback((on: boolean) => {
+    setMapLaser(on);
+    if (on) setMapArrange(false);
+  }, []);
+  const switchMapArrange = useCallback((on: boolean) => {
+    setMapArrange(on);
+    if (on) setMapLaser(false);
+  }, []);
+  // How many frames the map shows at a stored place: the palette's reset is offered while any are.
+  const [mapMoved, setMapMoved] = useState(0);
+  // The map's dialog that asks before a reset: the bar's Reset and the palette's open it.
+  const [mapResetOpen, setMapResetOpen] = useState(false);
   // The map's handle: the phone remote's steps (decision 152) and focus for presenting (154).
   const mapRef = useRef<MapHandle>(null);
   const { frame, staged, fill, chrome, present, mapPresented, presentMap, exitMap, leaveMap } =
@@ -494,6 +509,9 @@ export function App() {
   // its frame even when the deck is already on it (decision 148).
   const [mapRequest, setMapRequest] = useState<MapRequest | null>(null);
   if (mapLaser && (view !== "map" || follow)) setMapLaser(false);
+  if (mapArrange && (view !== "map" || follow || mapPresented)) setMapArrange(false);
+  if (mapMoved > 0 && view !== "map") setMapMoved(0);
+  if (mapResetOpen && view !== "map") setMapResetOpen(false);
   const goToAddress = useCallback(
     (address: string, fromMap: boolean) => {
       controller?.goTo(address);
@@ -593,7 +611,11 @@ export function App() {
     boardPage,
     toggleBoard,
     mapLaser,
-    toggleMapLaser: () => setMapLaser((on) => !on),
+    toggleMapLaser: () => switchMapLaser(!mapLaser),
+    mapArrange,
+    switchMapArrange,
+    mapMoved,
+    resetMapLayout: () => setMapResetOpen(true),
     show,
     coarse,
     storedEditor,
@@ -944,9 +966,17 @@ export function App() {
               onFrame={onMapFrame}
               openFrame={linkFrame}
               laser={mapLaser}
-              onLaserChange={setMapLaser}
+              onLaserChange={switchMapLaser}
+              arrange={mapArrange}
+              onArrangeChange={switchMapArrange}
+              onNotice={setNotice}
+              onLayoutChange={setMapMoved}
+              resetOpen={mapResetOpen}
+              onResetOpenChange={setMapResetOpen}
               presenting={{ on: mapPresented, start: () => void presentMap(), stop: exitMap }}
               barStart={outlineBar}
+              layoutKey={comments.documentKey}
+              layoutUnidentified={comments.documentUnidentified}
             />
           </Suspense>
         )}

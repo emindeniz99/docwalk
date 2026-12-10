@@ -172,6 +172,28 @@ async function openMap(page: Page, count = 40) {
   await expect(frames(page).first()).toBeVisible({ timeout: 30_000 });
 }
 
+/**
+ * Every frame place the map has stored, over all documents (decision 158).
+ * Call it only once the map has opened its database: opening a missing one
+ * here would create it without its store.
+ */
+const storedPlaces = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<{ id: string; x: number; y: number }[]>((resolve, reject) => {
+        const open = indexedDB.open("docwalk-map");
+        open.addEventListener("error", () => reject(open.error));
+        open.addEventListener("success", () => {
+          const all = open.result.transaction("layouts").objectStore("layouts").getAll();
+          all.addEventListener("success", () => {
+            open.result.close();
+            const records = all.result as { frames: { id: string; x: number; y: number }[] }[];
+            resolve(records.flatMap((record) => record.frames));
+          });
+        });
+      }),
+  );
+
 const boxOf = async (locator: Locator) => {
   const box = await locator.boundingBox();
   if (!box) throw new Error("not laid out");
@@ -256,6 +278,55 @@ test.describe("on a 390 × 844 phone", () => {
       .poll(async () => (await boxOf(frames(page).first())).y)
       .toBeLessThan(first.y - 100);
     expect(await pageScroll(page)).toEqual({ x: 0, y: 0, sideways: 0, down: 0, pane: 0 });
+  });
+
+  test("one finger drags a frame while arranging, and the bar keeps one row with the outline's button, the title, Arrange and Present (decision 158)", async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    // The bar holds two 44 px squares on a phone; a second row would take the pane's
+    // room. A trusted touch shows the drag survives the browser's own touch handling.
+    test.skip(browserName !== "chromium", "touch drags are sent through CDP in Chromium only");
+    await ready(page, `/?view=map${docLink(SHORT_DOC).slice(1)}`);
+    await expect(frames(page)).toHaveCount(3);
+    await expect(frames(page).first()).toBeVisible({ timeout: 30_000 });
+    const bar = page.locator(".docwalk-map-bar");
+    const outlineButton = bar.getByRole("button", { name: "Outline" });
+    const title = bar.locator(".docwalk-document-bar-section");
+    const arrange = bar.getByRole("button", { name: "Arrange frames" });
+    /** Every control's middle inside the bar, and the bar shorter than two controls. */
+    const oneRow = async (end: Locator) => {
+      const row = await boxOf(bar);
+      const control = await boxOf(outlineButton);
+      expect(row.height, "the bar's height against one control's").toBeLessThan(control.height * 2);
+      for (const item of [outlineButton, title, arrange, end]) {
+        await expect(item).toBeVisible();
+        const box = await boxOf(item);
+        expect(box.y + box.height / 2).toBeGreaterThan(row.y);
+        expect(box.y + box.height / 2).toBeLessThan(row.y + row.height);
+        expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
+      }
+      expect((await boxOf(title)).width, "room for the title").toBeGreaterThan(40);
+    };
+    await expect(title).toHaveText("Round trip");
+    await oneRow(bar.getByRole("button", { name: "Present the map" }));
+
+    await arrange.click();
+    await expect(arrange).toHaveAttribute("aria-pressed", "true");
+    const first = frames(page).first();
+    const second = frames(page).nth(1);
+    const before = await boxOf(first);
+    const below = await boxOf(second);
+    await touchPan(context, page, before.x + before.width / 2, before.y + before.height / 2, 80, 0);
+    // The frame moves with the finger; the camera, and the frame below it, stay.
+    await expect.poll(async () => (await boxOf(first)).x).toBeGreaterThan(before.x + 70);
+    expect(Math.abs((await boxOf(first)).y - before.y)).toBeLessThan(1);
+    expect(await boxOf(second)).toEqual(below);
+    expect(await pageScroll(page)).toEqual({ x: 0, y: 0, sideways: 0, down: 0, pane: 0 });
+    // A frame is moved, so Reset layout stands where Present was.
+    await oneRow(bar.getByRole("button", { name: "Reset layout" }));
+    await expect(bar.getByRole("button", { name: "Present the map" })).toHaveCount(0);
   });
 });
 
@@ -409,6 +480,12 @@ test("axe finds no serious violations in the map view", async ({ page }) => {
   await ready(page);
   await page.getByRole("radio", { name: "Map" }).click();
   await expect(frames(page)).toHaveCount(40);
+  await expectNoSeriousViolations(page);
+  // Arranging frames (decision 158): the pressed toggle and the pane's arrange state.
+  const arrange = page.getByRole("button", { name: "Arrange frames" });
+  await arrange.click();
+  await expect(arrange).toHaveAttribute("aria-pressed", "true");
+  await expect(mapRegion(page)).toHaveAttribute("data-arrange", "");
   await expectNoSeriousViolations(page);
 });
 
@@ -1272,6 +1349,67 @@ test.describe("a follow screen while the presenter is on the map (decision 150)"
     await expect(current(follower)).toHaveAttribute("data-map-frame", "first-point");
     expect(await shown(), "frames the follower showed").not.toContain("other");
   });
+
+  test("a follower of a presenter with a moved frame shows the plain column and lands on the presenter's frame (decision 158)", async ({
+    context,
+  }) => {
+    // Both pages share the browser's storage and open the same text, so the presenter's
+    // layout is stored under the follower's document key too, before the follower's map
+    // opens: the room sends frame ids only, and a follow screen reads no layout.
+    await fakeRelay(context);
+    const presenter = await context.newPage();
+    await ready(presenter, `/?view=map${docLink(SHORT_DOC).slice(1)}`);
+    await expect(frames(presenter)).toHaveCount(3);
+    await expect(frames(presenter).first()).toBeVisible({ timeout: 30_000 });
+    await mapRegion(presenter).focus();
+    await presenter.keyboard.press("End");
+    const moved = (page: Page) => mapRegion(page).locator('[data-map-frame="second-point"]');
+    await expect.poll(() => inPane(presenter, moved(presenter))).toBe(true);
+    await presenter.getByRole("button", { name: "Arrange frames" }).click();
+    const from = await boxOf(moved(presenter));
+    const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+    await presenter.mouse.move(start.x, start.y);
+    await presenter.mouse.down();
+    for (let i = 1; i <= 10; i++) await presenter.mouse.move(start.x + 20 * i, start.y);
+    await presenter.mouse.up();
+    await expect
+      .poll(
+        async () => (await boxOf(moved(presenter))).x - (await boxOf(frames(presenter).first())).x,
+      )
+      .toBeGreaterThan(150);
+    await expect.poll(() => storedPlaces(presenter)).toHaveLength(1);
+    // Escape ends the mode.
+    await presenter.keyboard.press("Escape");
+    await expect(mapRegion(presenter)).not.toHaveAttribute("data-arrange");
+
+    await presenter.getByRole("button", { name: "More actions" }).click();
+    await presenter.getByRole("menuitem", { name: "Remote and followers…" }).click();
+    const dialog = presenter.getByRole("dialog", { name: "Remote control" });
+    await expect(dialog.getByText("Room open")).toBeVisible();
+    const followUrl = await dialog.getByRole("textbox", { name: "Follow along link" }).inputValue();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    const follower = await context.newPage();
+    await ready(follower, followUrl);
+    // Home, then End: the route walks back to the moved frame, and the follower follows.
+    await presenter.bringToFront();
+    await mapRegion(presenter).focus();
+    await presenter.keyboard.press("Home");
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "round-trip");
+    await presenter.keyboard.press("End");
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "second-point");
+
+    await follower.bringToFront();
+    await expect(frames(follower)).toHaveCount(3);
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "second-point");
+    await expect.poll(() => inPane(follower, current(follower))).toBe(true);
+    const top = await boxOf(frames(follower).first());
+    for (const frame of [frames(follower).nth(1), moved(follower)]) {
+      const box = await boxOf(frame);
+      expect(Math.abs(box.x - top.x), "the plain column").toBeLessThan(1);
+      expect(box.y).toBeGreaterThan(top.y + top.height);
+    }
+    await expect(follower.getByRole("button", { name: "Arrange frames" })).toHaveCount(0);
+  });
 });
 
 test.describe("the presenter's marks while a follower shows the map (decision 150)", () => {
@@ -1583,5 +1721,93 @@ test.describe("presenting the map full screen (decision 154)", () => {
     await expect(frames(follower)).toHaveCount(3);
     await expect(current(follower)).toHaveAttribute("data-map-frame", frame!);
     await expect(follower.getByRole("button", { name: "Present the map" })).toHaveCount(0);
+  });
+});
+
+test.describe("arranging frames by hand (decision 158)", () => {
+  // Only where the camera ends matters here, never the move on its way.
+  test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+
+  test("a frame dragged beside the column with the mouse stays there after a reload; Reset layout puts it back, and a reload keeps the column", async ({
+    page,
+  }) => {
+    await ready(page, `/?view=map${docLink(SHORT_DOC).slice(1)}`);
+    await expect(frames(page)).toHaveCount(3);
+    const first = frames(page).first();
+    await expect(first).toBeVisible({ timeout: 30_000 });
+    const other = mapRegion(page).locator('[data-map-frame="first-point"]');
+    const moved = mapRegion(page).locator('[data-map-frame="second-point"]');
+    // Zoomed out as far as the map goes, so a frame's width fits beside the column.
+    const pane = await boxOf(mapRegion(page));
+    await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 400);
+    await page.keyboard.up("Control");
+    await expect.poll(async () => (await boxOf(first)).width).toBeLessThan(pane.width / 2);
+    await afterFrames(page);
+
+    const arrange = page.getByRole("button", { name: "Arrange frames" });
+    await arrange.click();
+    await expect(arrange).toHaveAttribute("aria-pressed", "true");
+    const column = await boxOf(first);
+    const from = await boxOf(moved);
+    const dx = from.width + 40;
+    // The part of the frame inside the pane: zoomed out, its lower half can lie below it.
+    const start = {
+      x: from.x + from.width / 2,
+      y: (from.y + Math.min(from.y + from.height, pane.y + pane.height)) / 2,
+    };
+    expect(start.y, "the press lies on the frame in the pane").toBeGreaterThan(from.y + 10);
+    expect(start.x + dx, "the drop lies in the window").toBeLessThan(1440);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i++) await page.mouse.move(start.x + (dx * i) / 10, start.y);
+    await page.mouse.up();
+    await expect.poll(async () => Math.abs((await boxOf(moved)).x - (from.x + dx))).toBeLessThan(2);
+    const dropped = await boxOf(moved);
+    expect(Math.abs(dropped.y - from.y)).toBeLessThan(2);
+    expect(dropped.x, "beside the column").toBeGreaterThan(column.x + column.width);
+    // A drop writes at once; the reload must not race it.
+    await expect.poll(() => storedPlaces(page)).toHaveLength(1);
+    const [place] = await storedPlaces(page);
+    expect(place?.id).toBe("second-point");
+    expect(place?.x).toBeGreaterThan(1280);
+
+    await page.reload();
+    await expect(frames(page)).toHaveCount(3);
+    await expect(first).toBeVisible({ timeout: 30_000 });
+    await expect(mapRegion(page)).not.toHaveAttribute("data-arrange");
+    // Where it was dropped: beside the column, as far from the first frame, at any scale.
+    const a = await boxOf(first);
+    const scale = a.width / column.width;
+    await expect
+      .poll(async () => Math.abs((await boxOf(moved)).x - a.x - (dropped.x - column.x) * scale))
+      .toBeLessThan(2);
+    const b = await boxOf(moved);
+    expect(b.x).toBeGreaterThan(a.x + a.width);
+    expect(Math.abs(b.y - a.y - (dropped.y - column.y) * scale)).toBeLessThan(2);
+    expect(Math.abs((await boxOf(other)).x - a.x), "the other frames keep the column").toBeLessThan(
+      1,
+    );
+
+    await arrange.click();
+    await page.getByRole("button", { name: "Reset layout" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Reset the map layout?" });
+    await dialog.getByRole("button", { name: "Reset layout" }).click();
+    await expect(dialog).toBeHidden();
+    await expect
+      .poll(async () => Math.abs((await boxOf(moved)).x - (await boxOf(first)).x))
+      .toBeLessThan(1);
+    await expect.poll(() => storedPlaces(page)).toEqual([]);
+
+    await page.reload();
+    await expect(frames(page)).toHaveCount(3);
+    await expect(first).toBeVisible({ timeout: 30_000 });
+    const top = await boxOf(first);
+    for (const frame of [other, moved]) {
+      const box = await boxOf(frame);
+      expect(Math.abs(box.x - top.x), "one column").toBeLessThan(1);
+      expect(box.y).toBeGreaterThan(top.y + top.height);
+    }
   });
 });

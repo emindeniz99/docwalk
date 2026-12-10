@@ -9,7 +9,9 @@ import {
   type FrameRect,
   mapColumns,
   mapPlan,
+  MAX_PLACE,
   MIN_FRAME_HEIGHT,
+  nudge,
   placeFrames,
 } from "./layout";
 import { FIT_MARGIN, fitFrame } from "./camera";
@@ -415,6 +417,196 @@ describe("placeFrames: rectangles from measured heights (decisions 139 and 174)"
   });
 });
 
+const frameList = (...list: string[]) => list.map((id) => ({ id }));
+const at = (x: number, y: number) => ({ x, y });
+
+describe("placeFrames with stored places (decision 158)", () => {
+  const step = MIN_FRAME_HEIGHT + FRAME_GAP;
+
+  test("with no places, placeFrames gives exactly today's column", () => {
+    // Rows 174 and 191: a reader who moved nothing sees the column as it was.
+    const columns = [
+      [{ id: "a" }, { id: "b" }],
+      [{ id: "c", headingOnly: true }, { id: "d" }],
+    ];
+    const heights = new Map([
+      ["a", 1000.2],
+      ["b", 2000],
+      ["c", 180],
+      ["d", 10],
+    ]);
+    const bTop = 1001 + FRAME_GAP;
+    const cTop = bTop + 2000 + COLUMN_GAP;
+    const dTop = cTop + 180 + FRAME_GAP;
+    const column = {
+      frames: [
+        { id: "a", x: 0, y: 0, width: FRAME_WIDTH, height: 1001, column: 0, row: 0 },
+        { id: "b", x: 0, y: bTop, width: FRAME_WIDTH, height: 2000, column: 0, row: 1 },
+        { id: "c", x: 0, y: cTop, width: FRAME_WIDTH, height: 180, column: 1, row: 0 },
+        { id: "d", x: 0, y: dTop, width: FRAME_WIDTH, height: MIN_FRAME_HEIGHT, column: 1, row: 1 },
+      ],
+      bounds: { width: FRAME_WIDTH, height: dTop + MIN_FRAME_HEIGHT },
+    };
+    expect(placeFrames(columns, heights)).toEqual(column);
+    expect(placeFrames(columns, heights, new Map())).toEqual(column);
+    const fixtureColumns = mapColumns(plan(fixture));
+    expect(placeFrames(fixtureColumns, new Map(), new Map())).toEqual(
+      placeFrames(fixtureColumns, new Map()),
+    );
+  });
+
+  test("a moved frame sits at its stored place and its slot stays empty: the frames after it keep their y", () => {
+    // Row 158: a moved frame leaves a hole, so nothing below it jumps up.
+    const columns = [frameList("a", "b", "c")];
+    const { frames } = placeFrames(columns, new Map(), new Map([["b", at(2000, 100)]]));
+    expect(frames.map((f) => [f.id, f.x, f.y])).toEqual([
+      ["a", 0, 0],
+      ["b", 2000, 100],
+      ["c", 0, 2 * step],
+    ]);
+    // Column and row stay the frame's place in the document, not on the map.
+    expect(frames[1]).toMatchObject({ column: 0, row: 1, height: MIN_FRAME_HEIGHT });
+  });
+
+  test("a frame dropped on free space moves no other frame", () => {
+    const columns = [frameList("a", "b"), frameList("c", "d"), frameList("e")];
+    const plain = placeFrames(columns, new Map()).frames;
+    const { frames } = placeFrames(columns, new Map(), new Map([["c", at(FRAME_WIDTH + 1, 0)]]));
+    expect(frames[2]).toMatchObject({ id: "c", x: FRAME_WIDTH + 1, y: 0 });
+    expect(frames.filter((f) => f.id !== "c")).toEqual(plain.filter((f) => f.id !== "c"));
+  });
+
+  test("a later frame that overlaps an earlier one is pushed straight down below it plus FRAME_GAP; its x is unchanged", () => {
+    // Rule 3: no frame covers an earlier one in document order.
+    const columns = [frameList("a"), frameList("b")];
+    const placed = (x: number, y: number) =>
+      placeFrames(columns, new Map(), new Map([["b", at(x, y)]])).frames[1];
+    expect(placed(300, 100)).toMatchObject({ x: 300, y: MIN_FRAME_HEIGHT + FRAME_GAP });
+    expect(placed(0, 0)).toMatchObject({ x: 0, y: MIN_FRAME_HEIGHT + FRAME_GAP });
+    expect(placed(FRAME_WIDTH - 1, MIN_FRAME_HEIGHT - 1), "one unit inside").toMatchObject({
+      x: FRAME_WIDTH - 1,
+      y: MIN_FRAME_HEIGHT + FRAME_GAP,
+    });
+    // Touching edges is no overlap: the frame stays where it was dropped.
+    expect(placed(FRAME_WIDTH, 0), "right edge on right edge").toMatchObject({
+      x: FRAME_WIDTH,
+      y: 0,
+    });
+    expect(placed(0, MIN_FRAME_HEIGHT), "top on bottom").toMatchObject({
+      x: 0,
+      y: MIN_FRAME_HEIGHT,
+    });
+  });
+
+  test("an earlier frame dropped on a later frame's slot pushes that frame down", () => {
+    const { frames } = placeFrames([frameList("a", "b")], new Map(), new Map([["a", at(0, 900)]]));
+    expect(frames.map((f) => f.y)).toEqual([900, 900 + MIN_FRAME_HEIGHT + FRAME_GAP]);
+  });
+
+  test("pushing cascades: a pushed frame pushes the later frames it now overlaps", () => {
+    const { frames } = placeFrames(
+      [frameList("a", "b", "c")],
+      new Map(),
+      new Map([["a", at(0, 1000)]]),
+    );
+    const aBottom = 1000 + MIN_FRAME_HEIGHT;
+    const bTop = aBottom + FRAME_GAP;
+    expect(frames.map((f) => [f.id, f.x, f.y])).toEqual([
+      ["a", 0, 1000],
+      // b's slot (784) overlaps a: b goes below a.
+      ["b", 0, bTop],
+      // c's slot (1568) overlaps a, and below a it overlaps b: c goes below b.
+      ["c", 0, bTop + MIN_FRAME_HEIGHT + FRAME_GAP],
+    ]);
+  });
+
+  test("the stored place does not change when a frame is pushed: shrink the neighbour and the frame returns to its stored place", () => {
+    const columns = [frameList("a"), frameList("b")];
+    const places = new Map([["b", at(0, 1000)]]);
+    const grown = placeFrames(columns, new Map([["a", 2000]]), places).frames[1];
+    expect(grown).toMatchObject({ x: 0, y: 2000 + FRAME_GAP });
+    const shrunk = placeFrames(columns, new Map([["a", 800]]), places).frames[1];
+    expect(shrunk).toMatchObject({ x: 0, y: 1000 });
+    expect(places.get("b")).toEqual(at(0, 1000));
+  });
+
+  test("places outside 0..MAX_PLACE, NaN or fractional are clamped and rounded; an id that is not in the columns is ignored", () => {
+    expect(MAX_PLACE).toBe(2 ** 20);
+    const one = (place: { x: number; y: number }) => {
+      const { x, y } = placeFrames([frameList("a")], new Map(), new Map([["a", place]])).frames[0]!;
+      return { x, y };
+    };
+    expect(one(at(-1, -1e9))).toEqual(at(0, 0));
+    expect(one(at(MAX_PLACE + 1, Number.POSITIVE_INFINITY))).toEqual(at(MAX_PLACE, MAX_PLACE));
+    expect(one(at(Number.NaN, Number.NEGATIVE_INFINITY))).toEqual(at(0, 0));
+    expect(one(at(10.5, 20.4))).toEqual(at(11, 20));
+    expect(one(at(MAX_PLACE, MAX_PLACE))).toEqual(at(MAX_PLACE, MAX_PLACE));
+    expect(one(at(MAX_PLACE - 0.4, 0.4))).toEqual(at(MAX_PLACE, 0));
+    expect(one(at(1, MAX_PLACE - 1))).toEqual(at(1, MAX_PLACE - 1));
+
+    const columns = [frameList("a", "b")];
+    expect(placeFrames(columns, new Map(), new Map([["zz", at(5000, 5000)]]))).toEqual(
+      placeFrames(columns, new Map()),
+    );
+  });
+
+  test("bounds hold every frame, moved ones included, from (0, 0)", () => {
+    const far = placeFrames([frameList("a", "b")], new Map(), new Map([["b", at(5000, 9000)]]));
+    expect(far.bounds).toEqual({ width: 5000 + FRAME_WIDTH, height: 9000 + MIN_FRAME_HEIGHT });
+    // The last frame's empty slot is not part of the box: only frames count.
+    const beside = placeFrames(
+      [frameList("a"), frameList("b")],
+      new Map(),
+      new Map([["b", at(1400, 0)]]),
+    );
+    expect(beside.bounds).toEqual({ width: 1400 + FRAME_WIDTH, height: MIN_FRAME_HEIGHT });
+    // A frame moved away from the origin leaves the box starting at (0, 0).
+    const away = placeFrames([frameList("a")], new Map(), new Map([["a", at(300, 200)]]));
+    expect(away.bounds).toEqual({ width: 300 + FRAME_WIDTH, height: 200 + MIN_FRAME_HEIGHT });
+  });
+
+  test("2,000 frames, half of them stored on one spot, are placed in under 50 ms", () => {
+    // Row 158 risk: overlap resolution runs on every height report while a
+    // document loads, and a pile of frames on one spot is its worst case.
+    const columns = Array.from({ length: 200 }, (_column, c) =>
+      Array.from({ length: 10 }, (_, r) => ({ id: `f${c}-${r}` })),
+    );
+    const places = new Map(
+      columns
+        .flat()
+        .filter((_, i) => i % 2 === 1)
+        .map((f) => [f.id, at(640, 0)]),
+    );
+    const start = performance.now();
+    const { frames } = placeFrames(columns, new Map(), places);
+    const took = performance.now() - start;
+    expect(frames).toHaveLength(2000);
+    expect(took).toBeLessThan(50);
+  });
+});
+
+describe("nudge: an arrow key's move of a frame (decision 158, Keys)", () => {
+  test("nudge moves 64 units per arrow and stops at 0 and MAX_PLACE", () => {
+    // A frame gap, so a reader who holds an arrow moves a frame by the map's own rhythm.
+    expect(FRAME_GAP).toBe(64);
+    const from = { x: 640, y: 1280 };
+    expect(nudge(from, "ArrowRight")).toEqual({ x: 704, y: 1280 });
+    expect(nudge(from, "ArrowLeft")).toEqual({ x: 576, y: 1280 });
+    expect(nudge(from, "ArrowDown")).toEqual({ x: 640, y: 1344 });
+    expect(nudge(from, "ArrowUp")).toEqual({ x: 640, y: 1216 });
+    // The map's top and left edges hold (the origin stays), and the stored range's end.
+    expect(nudge({ x: 30, y: 0 }, "ArrowLeft")).toEqual({ x: 0, y: 0 });
+    expect(nudge({ x: 0, y: 63 }, "ArrowUp")).toEqual({ x: 0, y: 0 });
+    expect(nudge({ x: MAX_PLACE - 1, y: 0 }, "ArrowRight")).toEqual({ x: MAX_PLACE, y: 0 });
+    expect(nudge({ x: 0, y: MAX_PLACE }, "ArrowDown")).toEqual({ x: 0, y: MAX_PLACE });
+  });
+
+  test("any other key is no move", () => {
+    for (const key of ["PageDown", "Home", " ", "Enter", "0", "a"])
+      expect(nudge({ x: 64, y: 64 }, key), `${key}`).toBeNull();
+  });
+});
+
 describe("the whole map is the column at the pane's width, from its top (decisions 174 and 190)", () => {
   test("every frame of the fixture spans the pane's width inside the margin, on one vertical line, the first at the top", () => {
     // The `0` key: one column of 40 frames, a tall narrow map. Fitted to the pane's height it
@@ -478,6 +670,42 @@ const layout = fc
     );
     return { columns, heights };
   });
+
+// A stored place as a record or a drag can deliver it: mostly near the column,
+// so frames land on each other, sometimes past the caps or broken.
+const coordinate = fc.oneof(
+  { weight: 4, arbitrary: fc.integer({ min: 0, max: 6000 }) },
+  { weight: 1, arbitrary: fc.integer({ min: 0, max: MAX_PLACE }) },
+  { weight: 1, arbitrary: fc.double({ min: -1e7, max: 1e7 }) },
+  {
+    weight: 1,
+    arbitrary: fc.constantFrom(-1, MAX_PLACE, MAX_PLACE + 1, Number.NaN, Number.POSITIVE_INFINITY),
+  },
+);
+const storedPlace = fc.record({ x: coordinate, y: coordinate });
+/** What a stored coordinate becomes: whole units in 0..MAX_PLACE, NaN at 0. */
+const clamp = (n: number) =>
+  Number.isNaN(n) ? 0 : Math.round(Math.min(MAX_PLACE, Math.max(0, n)));
+// A layout with stored places for some of its frames, and for ids it does not have.
+const withPlaces = layout.chain(({ columns, heights }) =>
+  fc
+    .tuple(
+      fc.array(fc.option(storedPlace, { nil: undefined }), {
+        minLength: columns.flat().length,
+        maxLength: columns.flat().length,
+      }),
+      fc.array(storedPlace, { maxLength: 2 }),
+    )
+    .map(([own, strangers]) => {
+      const places = new Map<string, { x: number; y: number }>();
+      columns.flat().forEach((f, i) => {
+        const p = own[i];
+        if (p) places.set(f.id, p);
+      });
+      strangers.forEach((p, i) => places.set(`gone-${i}`, p));
+      return { columns, heights, places };
+    }),
+);
 
 const overlap = (a: FrameRect, b: FrameRect) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -603,6 +831,73 @@ describe("properties", () => {
     "the box contains every frame and touches the outermost ones",
     ({ columns, heights }) => {
       const { frames, bounds } = placeFrames(columns, heights);
+      for (const f of frames) {
+        expect(f.x).toBeGreaterThanOrEqual(0);
+        expect(f.y).toBeGreaterThanOrEqual(0);
+        expect(f.x + f.width).toBeLessThanOrEqual(bounds.width);
+        expect(f.y + f.height).toBeLessThanOrEqual(bounds.height);
+      }
+      expect(bounds.width).toBe(Math.max(0, ...frames.map((f) => f.x + f.width)));
+      expect(bounds.height).toBe(Math.max(0, ...frames.map((f) => f.y + f.height)));
+    },
+  );
+
+  fcTest.prop([withPlaces])(
+    "with places, every frame appears exactly once, in document order (decision 158)",
+    ({ columns, heights, places }) => {
+      const { frames } = placeFrames(columns, heights, places);
+      expect(frames.map((f) => f.id)).toEqual(columns.flat().map((f) => f.id));
+      columns.forEach((column, c) => {
+        const ofColumn = frames.filter((f) => f.column === c);
+        expect(ofColumn.map((f) => f.row)).toEqual(column.map((_, r) => r));
+      });
+    },
+  );
+
+  fcTest.prop([withPlaces])(
+    "with places, no two frames overlap (rule 3)",
+    ({ columns, heights, places }) => {
+      const { frames } = placeFrames(columns, heights, places);
+      for (let i = 0; i < frames.length; i++) {
+        for (let j = i + 1; j < frames.length; j++) {
+          expect(overlap(frames[i]!, frames[j]!)).toBe(false);
+        }
+      }
+    },
+  );
+
+  fcTest.prop([withPlaces])(
+    "with places, a frame starts at its clamped place or its slot and only ever moves straight down",
+    ({ columns, heights, places }) => {
+      // The slot is where the frame sits with nothing moved.
+      const slots = placeFrames(columns, heights).frames;
+      placeFrames(columns, heights, places).frames.forEach((f, i) => {
+        const place = places.get(f.id);
+        const x = place ? clamp(place.x) : 0;
+        const y = place ? clamp(place.y) : slots[i]!.y;
+        expect(f.x).toBe(x);
+        expect(f.y).toBeGreaterThanOrEqual(y);
+        expect(f.height).toBe(slots[i]!.height);
+      });
+    },
+  );
+
+  fcTest.prop([withPlaces, fc.nat(), storedPlace])(
+    "a frame's rect depends only on the frames before it and its own place: moving a later frame changes no earlier rect",
+    ({ columns, heights, places }, pick, moved) => {
+      const order = columns.flat();
+      fc.pre(order.length > 0);
+      const k = pick % order.length;
+      const before = placeFrames(columns, heights, places).frames;
+      const after = placeFrames(columns, heights, new Map(places).set(order[k]!.id, moved)).frames;
+      expect(after.slice(0, k)).toEqual(before.slice(0, k));
+    },
+  );
+
+  fcTest.prop([withPlaces])(
+    "with places, the box from (0, 0) contains every frame and touches the outermost ones",
+    ({ columns, heights, places }) => {
+      const { frames, bounds } = placeFrames(columns, heights, places);
       for (const f of frames) {
         expect(f.x).toBeGreaterThanOrEqual(0);
         expect(f.y).toBeGreaterThanOrEqual(0);

@@ -1,7 +1,8 @@
 import { expect, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { type Camera, cameraTransform, fitFrame } from "./camera";
-import { FRAME_WIDTH } from "./layout";
+import { FRAME_WIDTH, type Place } from "./layout";
+import { openLayoutStore } from "./layoutStore";
 
 /**
  * What the map's browser tests share: the helpers whose copies were the same
@@ -188,4 +189,30 @@ export async function press(keys: string): Promise<boolean> {
   }
   await frames(2);
   return prevented;
+}
+
+/**
+ * A document key of its own for a stored map layout (decision 158): the test
+ * files share one origin's IndexedDB, and the map opens the app's own
+ * `docwalk-map` database.
+ */
+export const layoutKey = () => `test:${crypto.randomUUID()}`;
+
+/** Stores `places` under `key` in the app's layout database, as a reader's earlier visit would have. */
+export async function storeLayout(key: string, places: Record<string, Place>): Promise<void> {
+  const store = await openLayoutStore(() => {});
+  const moved = new Map(Object.entries(places));
+  await store.write(key, moved, new Set(moved.keys()));
+}
+
+/** A frame's place on the layer, in map units, as the view wrote it. */
+export const placeOn = (container: HTMLElement, id: string) => {
+  const el = frameEl(container, id);
+  return { x: Number.parseFloat(el.style.left), y: Number.parseFloat(el.style.top) };
+};
+
+/** Waits until the view has drawn frame `id` at `place`. */
+export async function drawnAt(container: HTMLElement, id: string, place: Place): Promise<void> {
+  await expect.poll(() => placeOn(container, id), { timeout: 10_000 }).toEqual(place);
+  await frames(2);
 }
