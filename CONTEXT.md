@@ -89,6 +89,15 @@ the frame inside it, only while the map shows (140, 145, 153). Code:
 **Full mode**: a deployment with the Worker, so `/api` exists: OAuth and
 remote control (37, 38). Opposite: **static mode**.
 
+**Layout**: where the reader put the map's frames by hand, while
+**arranging** them (the "Arrange frames" toggle or the palette, then a drag
+or the arrow keys). Only moved frames have a place; a moved frame leaves its
+slot in the column empty, and a frame that would cover an earlier one sits
+below it. It lives in this browser's IndexedDB (`docwalk-map`) under the
+document key comments use, and never reaches the Markdown, the link, the
+room or an export. Reset layout puts every frame back (158). Code:
+`placeFrames`, `src/map/savedLayout.ts`, `layoutStore.ts`.
+
 **Line mark**: the fill and bar on a code line that the viewer clicked in a
 code focus view. It belongs to the open view: it is never written to the
 Markdown or the address, and it is gone when the view closes (87). The
@@ -263,6 +272,8 @@ Add a row here before introducing a new one.
 | agenda (slide)              | gündem (slaydı)             | "slaydı", as "slayt" softens               |
 | map (the view)              | harita                      | not "kanvas" (sketch), "genel bakış"       |
 | frame (on the map)          | çerçeve                     | one section of the map; not "slayt"        |
+| arrange frames              | çerçeveleri yerleştir       | not "düzenle", which means edit            |
+| layout (of the map)         | yerleşim                    | "sıfırla" resets it                        |
 | task mark                   | görev işareti               | named "tamamlandı", "tamamlanmadı"         |
 | text hit                    | metin eşleşmesi             | the palette's "Slayt metninde" section     |
 | diagram, node               | diyagram, düğüm             |                                            |
