@@ -330,8 +330,13 @@ Later rounds:
   not measured on WebKit. The presenter axe test's 90 s
   budget assumes CI is about twice as slow as a local run; it was not
   measured on CI.
-- Speaker notes (decision 79): a comment-only part after the first slide
-  (between two thematic breaks) still opens a blank slide. Only Print with
+- Speaker notes (decision 79): since 201 (2026-12-10) a part after the first
+  slide that holds only HTML comments opens no slide, and its notes go to the
+  slide before; later parts keep their numbers. A part of `&nbsp;` alone
+  keeps its slide. Saved marks and a board drawn on such a blank slide stay
+  under its old address. Left for the owner: a comment alone under a heading
+  above the slide level makes a title slide of that heading, and under `auto`
+  Pandoc's rule counts a comment as content. Only Print with
   speaker notes carries them out of the app (decision 114); they show
   Markdown as plain text and are not private: the document text carries
   them in every share link and room (decision 121). A print started during a rebuild can miss
@@ -718,12 +723,23 @@ fork, merged with a merge commit.
    (decision 174, "later"). Positions are viewer state kept in the browser,
    never written to the Markdown (rule 1), with a control that resets the
    layout. Needs its own decision row first.
-7. Optional simplifications: the camera's guards against NaN and enormous
-   panes and their tests (about 50 and 285 lines); the diagram reload retry
-   beyond row 146's visible note (needs a row, since 147 and 148 chose it).
-   Done 2026-11-25: the helpers the map's browser tests shared moved into
-   `src/map/testMap.ts` (152 lines fewer; each file's own mount harness stays,
-   their props differ).
+7. Optional simplifications. Still open: the diagram reload retry beyond row
+   146's visible note (needs a row, since 147 and 148 chose it; Chromium keeps
+   a failed module request for the life of the page, so a retry there needs
+   another URL). Done 2026-11-25: the helpers the map's browser tests shared
+   moved into `src/map/testMap.ts` (152 lines fewer; each file's own mount
+   harness stays, their props differ). Done 2026-12-10 on
+   `task/camera-guards`: the camera no longer guards against NaN, infinities
+   or 1e15-sized values, which no caller can send. Panes come from
+   `clientWidth` and `clientHeight`, the map's box from `placeFrames`, and
+   points and deltas from browser events, whose constructors refuse
+   non-finite numbers. The guards real input reaches stay: a pane or map of 0
+   by 0, fingers on one point, `SCALE_FLOOR`, Safari's gesture factor and the
+   NaN pointer `local()` gives. `camera.ts` went from 338 to 295 lines and
+   `camera.test.ts` from 740 to 661 (most of the 285 test lines guarded inputs
+   callers do send); the property tests draw measured values. `route.ts` keeps
+   guards of the same kind (`sound`, `half`, `progress`), and `SCALE_FLOOR`'s
+   comment still describes the side-by-side layout.
 8. Done: the owner accepted rows 139 to 150 on 2026-11-16; 151 refines
    136, 142, 145, 149 and 150.
 9. Done 2026-12-03 on `fix/map-followups` (decisions 176 to 179): what the
@@ -757,9 +773,10 @@ fork, merged with a merge commit.
      names a frame only when it is not the one its section's address opens)
      and the two paths a frame takes out of the map (`onFrame` beside
      `onCurrent`, and the report kept both as state for the link and in a ref
-     for the room). Not done: one Exit button for the slides and the map
-     (`ExitButton` in `src/App.tsx` and `PresentMapButton` in
-     `src/map/MapView.tsx` repeat the tooltip's Escape handling).
+     for the room). Done 2026-12-10 on `task/exit-button`: Exit on the slides
+     and Exit on the presented map share one Escape handler,
+     `useExitEscape` in `src/shell/useExitEscape.ts`; each button keeps its
+     markup and icon form (133, 191), and the app shell stayed at 433.6 kB.
    - Found on the way, fixed since on `fix/palette-o-key` (b34affe): while the
      slides were presented, an O typed in the command palette opened the slide
      overview and never reached the search box ("Show map" read "Shw map").
@@ -933,14 +950,24 @@ smallest first; each needs a failing test before code:
     record, and a link or file that brings the same text again holds it back
     without offering or counting it. A different text is offered as before.
     Without IndexedDB the refusal lasts until the page closes.
-  - Confirmed from the code, not fixed: a stage constructor that throws.
-    `mountView` in `src/deck/focus.ts` makes the page inert and mounts the
-    overlay before it calls `makeStage`, and nothing catches a throw there, so
-    the page stays inert under an overlay with no toolbar and no key handler.
-    The fix (undo both and rethrow) needs a test that makes a real stage
-    throw first.
-  - Not reached: saved marks left out of an export when a slide's text
-    changed after the last rebuild.
+  - Fixed 2026-12-10 on `task/focus-throw`: a stage constructor that throws
+    left the page inert under an overlay with no toolbar and no key handler.
+    `mountView` in `src/deck/focus.ts` now removes the overlay, clears the
+    `inert` it set and rethrows. A code block of 150,000 lines or more makes
+    the real code stage throw in Chromium (each line is one `replaceChildren`
+    argument), and `focus.browser.test.ts` opens a 300,000-line listing. Left:
+    such a listing still cannot open, and the code stage's window listeners
+    stay behind when it throws.
+  - Checked 2026-12-10, not a defect: saved marks and an export after a text
+    change. The export and the annotation layer both fingerprint the pages of
+    the deck on screen (`slideFingerprint`, `src/annotate/markKeys.ts`), never
+    the editor text: before the rebuild both use the old deck, during it
+    Export is disabled, and after it a slide whose text changed shows and
+    exports no marks, as row 105 says. A scratch Chromium probe with the
+    rebuild held by a paused clock confirmed the four cases. Found on the way,
+    not changed: Print with speaker notes reads notes from the editor's
+    latest plan, so in the 250 ms before a rebuild it can print notes the
+    slides do not show yet.
 
 - Left by the fixes of 132: a comment stored before 132 under GitHub's old
   `-1` slug of a second heading with an empty slug, or on a diagram node under
@@ -956,7 +983,14 @@ smallest first; each needs a failing test before code:
   do the same past 105's caps (decision 137). Fixed 2026-12-03: on a layout
   that types `+` or `-` with AltGr the view's zoom keys did nothing, because
   Windows reports AltGr as Ctrl and Alt; a key with the AltGraph state now
-  counts as plain. Not reached in that round: the old `-1` slugs.
+  counts as plain. Checked 2026-12-10, not changed: re-attaching comments
+  stored under the old `-1` slugs by position is not safe. An empty-slug
+  heading added above, or a build before 107 that numbered top-level
+  headings only, puts such a comment on the wrong heading, where today it
+  lists as orphaned and nothing is lost (row 96 refuses the same kind of
+  guess). Two safe steps are the owner's call: re-attach a node comment whose
+  `sig` matches exactly one diagram under the empty-slug headings, or give
+  the orphans a clearer label than "Heading #-1".
 
 Still owed, by hand: the new features on a Mac trackpad, an iPhone and an
 iPad (focus views and their pan and zoom, the tour, the whiteboard and stylus,
@@ -1053,7 +1087,12 @@ then code.
      mark is plain text in the bar, read in order after the counter, and
      out of sight on a narrow landscape bar).
 
-After that round, re-check the survey as its "Re-check" section says.
+The survey was re-checked on 2026-12-10 (`docs/feature-gaps.md`): every
+feature it ranked on 2026-11-06 is built, with the CI check, export page
+numbers and the agenda slide. It ranks the open candidates again, two-column
+layout first, and adds slide tone, advance debounce and deck cycling. The
+owner picks the next round from that list. Found there: Mermaid 12.4.1 fixes
+a hang on self-nested containers, and docwalk pins 12.3.0.
 
 ## Later
 
