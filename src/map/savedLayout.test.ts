@@ -3,7 +3,10 @@ import { MAX_PLACE, placeFrames } from "./layout";
 import {
   MAX_LAYOUT_FRAMES,
   MAX_LAYOUT_KEY_CHARS,
+  type LayoutBackend,
   type LayoutProblem,
+  type LayoutRecord,
+  layoutStore,
   memoryLayoutStore,
   pruneToMap,
   readLayout,
@@ -239,5 +242,67 @@ describe("the memory store", () => {
     expect(onProblem).not.toHaveBeenCalled();
     // The places handed in stay as they were.
     expect(places.get("pushed")).toEqual({ x: 0, y: MAX_PLACE + 5000 });
+  });
+});
+
+/** A backend whose first read of `DOC` fails, as a damaged or locked profile can. */
+function failingOnce() {
+  let failed = false;
+  const stored = new Map<string, LayoutRecord>([
+    [DOC, { doc: DOC, frames: [{ id: "intro", x: 1400, y: 0 }] }],
+  ]);
+  const backend = {
+    persistent: true,
+    get: vi.fn<LayoutBackend["get"]>(async (doc) => {
+      if (doc === DOC && !failed) {
+        failed = true;
+        throw new Error("read failed");
+      }
+      return stored.get(doc);
+    }),
+    put: vi.fn<LayoutBackend["put"]>(async (kept) => {
+      stored.set(kept.doc, kept);
+    }),
+    delete: vi.fn<LayoutBackend["delete"]>(async (doc) => {
+      stored.delete(doc);
+    }),
+  } satisfies LayoutBackend;
+  return { backend, stored };
+}
+
+describe("a read that fails (decision 158, as saved marks: 105)", () => {
+  test("reads as no layout, and for the rest of the page nothing replaces or deletes the record it could not read", async () => {
+    // Writing then would replace places the reader made and never saw.
+    const { backend, stored } = failingOnce();
+    const onProblem = vi.fn<(problem: LayoutProblem) => void>();
+    const store = layoutStore(backend, onProblem);
+    expect(await store.read(DOC)).toEqual(new Map());
+    expect(onProblem).not.toHaveBeenCalled();
+
+    await store.write(DOC, placesOf(2), idsOf(2));
+    await store.write(DOC, placesOf(2), idsOf(2));
+    await store.clear(DOC);
+    expect(backend.put).not.toHaveBeenCalled();
+    expect(backend.delete).not.toHaveBeenCalled();
+    expect(onProblem.mock.calls).toEqual([["failed"]]);
+
+    // A later read that works does not lift it: the page went on without the record.
+    expect(await store.read(DOC)).toEqual(new Map([["intro", { x: 1400, y: 0 }]]));
+    await store.write(DOC, placesOf(2), idsOf(2));
+    expect(backend.put).not.toHaveBeenCalled();
+    expect(stored.get(DOC)?.frames).toEqual([{ id: "intro", x: 1400, y: 0 }]);
+    expect(onProblem).toHaveBeenCalledTimes(1);
+  });
+
+  test("another document still saves, and a layout too large there is still `full`", async () => {
+    const { backend } = failingOnce();
+    const onProblem = vi.fn<(problem: LayoutProblem) => void>();
+    const store = layoutStore(backend, onProblem);
+    await store.read(DOC);
+    await store.write("sha256:other", placesOf(2), idsOf(2));
+    expect(backend.put).toHaveBeenCalledOnce();
+    await store.write(DOC, placesOf(2), idsOf(2));
+    await store.write("sha256:other", placesOf(501), idsOf(501));
+    expect(onProblem.mock.calls).toEqual([["failed"], ["full"]]);
   });
 });
