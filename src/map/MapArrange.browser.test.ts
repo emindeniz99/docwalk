@@ -833,6 +833,9 @@ describe("reset (decision 158, Reset)", () => {
     await expect.poll(dialog).not.toBeNull();
     await userEvent.click(dialogButton("Reset layout")!);
     await expect.poll(dialog).toBeNull();
+    await frames(2);
+    // The Reset button that opened the dialog has gone: focus is not left on <body>.
+    expect(document.activeElement, "focus on the pane").toBe(m.pane);
     for (const [id, place] of column) expect(placeOn(m.container, id), `${id}`).toEqual(place);
     await expect.poll(() => stored(m.key)).toEqual(new Map());
     expect(currentIds(m.container)).toEqual(["beta"]);
@@ -840,6 +843,33 @@ describe("reset (decision 158, Reset)", () => {
     expect(statusOf(m.pane)).toBe("Map layout reset.");
     expect(m.moved.at(-1)).toBe(0);
     expect(buttonNamed(m.container, "Present the map"), "nothing left to reset").toBeDefined();
+  });
+
+  test("after a confirmed reset the keys stay on the map: an arrow moves the current frame again", async () => {
+    const m = await mount();
+    await arrange(true);
+    await press("{ArrowRight}");
+    await userEvent.click(buttonNamed(m.container, "Reset layout")!);
+    await expect.poll(dialog).not.toBeNull();
+    await userEvent.click(dialogButton("Reset layout")!);
+    await expect.poll(dialog).toBeNull();
+    await frames(3);
+    expect(document.activeElement, "focus on the pane").toBe(m.pane);
+    await press("{ArrowRight}");
+    expect(placeOn(m.container, "alpha")).toEqual({ x: FRAME_GAP, y: 0 });
+  });
+
+  test("Cancel gives focus back to the bar's Reset layout", async () => {
+    const m = await mount();
+    await arrange(true);
+    await press("{ArrowRight}");
+    const reset = buttonNamed(m.container, "Reset layout")!;
+    await userEvent.click(reset);
+    await expect.poll(dialog).not.toBeNull();
+    await userEvent.click(dialogButton("Cancel")!);
+    await expect.poll(dialog).toBeNull();
+    await frames(3);
+    expect(document.activeElement, "focus on the button that opened it").toBe(reset);
   });
 
   test("the app's resetOpen opens the same dialog, also with the mode off", async () => {

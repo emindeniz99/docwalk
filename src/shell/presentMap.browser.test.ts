@@ -393,6 +393,12 @@ describe("arranging frames (decision 158)", () => {
 
 const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
 
+/** The bar's "Reset layout", which stands in place of "Present the map" while arranging. */
+const barReset = () =>
+  [...document.querySelectorAll<HTMLElement>(".docwalk-map-view button")].find(
+    (b) => b.textContent === "Reset layout",
+  );
+
 /** Deletes the app's own layout database, shared by every test file of this run. */
 const forgetLayouts = () =>
   new Promise((resolve) => {
@@ -443,6 +449,28 @@ describe("resetting the map layout (decision 158)", () => {
     expect(new Set(lefts), "every frame back in the column").toEqual(new Set(["0px"]));
     pane()!.focus();
     expect(await paletteItems("reset map"), "nothing left to reset").toEqual([]);
+  });
+
+  test("after the bar's Reset layout is confirmed, focus is on the pane and the arrows move the frame", async () => {
+    // The button that opened the dialog goes with the moved frames; focus must not fall to <body>.
+    stubFullscreen();
+    const el = await mountApp();
+    await openMap(el);
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(() => document.activeElement).toBe(pane());
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.poll(barReset).toBeDefined();
+    await userEvent.click(barReset()!);
+    await expect.poll(dialog).not.toBeNull();
+    await userEvent.click(
+      [...dialog()!.querySelectorAll<HTMLElement>("button")].find(
+        (b) => b.textContent === "Reset layout",
+      )!,
+    );
+    await expect.poll(dialog).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(pane());
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.poll(barReset, { message: "the arrow moved a frame again" }).toBeDefined();
   });
 
   test("the palette offers no 'Reset map layout…' while the map is presented, where the bar is hidden", async () => {
