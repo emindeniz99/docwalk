@@ -282,8 +282,14 @@ export function useRemoteHost({
   const levelRef = useRef(level);
   const mapViewRef = useRef(mapView);
   const mapFrameRef = useRef(mapFrame);
-  /** The frame the last state begun named, so a frame the deck's change already sent is not sent again. */
-  const sentFrameRef = useRef<string | null>(null);
+  /**
+   * The frame and the map's title the last state begun named, so what the deck's change
+   * already sent is not sent again, and a title that comes after its frame still goes out.
+   */
+  const sentMapRef = useRef<{ frame: string | null; title: string | null }>({
+    frame: null,
+    title: null,
+  });
   /** True while a remote's step or goto is applied: its one state goes out after the map and the deck have both moved. */
   const quietRef = useRef(false);
   const markdownRef = useRef(markdown);
@@ -321,7 +327,7 @@ export function useRemoteHost({
     const map = mapViewRef.current ? callbacks.current.mapNow?.() : undefined;
     // The report as it is now wins, a null too: the prop may still hold the frame just left.
     const frame = !mapViewRef.current ? null : map ? map.frame : mapFrameRef.current;
-    sentFrameRef.current = frame;
+    sentMapRef.current = { frame, title: map?.title ?? null };
     const state: Extract<RemoteMessage, { type: "state" }> = {
       type: "state",
       current: slide.address,
@@ -608,12 +614,17 @@ export function useRemoteHost({
     });
   }, [ready, controller, docLink, mapView, sendState]);
 
-  // Another frame of the map may change no slide and still sends a state (decision 153).
-  // A frame that came with a slide change went out in that change's state already.
+  // Another frame of the map may change no slide and still sends a state (decision 153), and
+  // so does a report that keeps the frame and brings its title (decisions 159 and 179). What
+  // came with a slide change went out in that change's state already. Checked after every
+  // render: `mapNow` reads a report the props may not show, such as a title alone.
   useEffect(() => {
     mapFrameRef.current = mapFrame;
-    if (ready && mapView && mapFrame !== sentFrameRef.current) void sendState();
-  }, [ready, mapView, mapFrame, sendState]);
+    if (!ready || !mapView) return;
+    const now = callbacks.current.mapNow?.() ?? { frame: mapFrame, title: null };
+    const sent = sentMapRef.current;
+    if (now.frame !== sent.frame || now.title !== sent.title) void sendState();
+  });
 
   // A change of the countdown reaches the phones at once, also the one that ends it.
   useEffect(() => {
