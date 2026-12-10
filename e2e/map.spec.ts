@@ -908,6 +908,27 @@ async function countSends(page: Page) {
 /** Calls to `WebSocket.prototype.send` on the page since it loaded. */
 const sent = (page: Page) => page.evaluate(() => Number(Reflect.get(window, "__docwalkSent")));
 
+/**
+ * The page's send count once it has stood still for 2.5 s, past the hello answers'
+ * 250 ms window (103) and the mirror's resync gap, so a count taken from here on
+ * holds only what the test does next.
+ */
+async function settledSends(page: Page) {
+  let last = -1;
+  let since = 0;
+  await expect
+    .poll(
+      async () => {
+        const n = await sent(page);
+        if (n !== last) [last, since] = [n, Date.now()];
+        return Date.now() - since;
+      },
+      { intervals: [500], timeout: 30_000 },
+    )
+    .toBeGreaterThanOrEqual(2500);
+  return last;
+}
+
 /** Opens the presenter's room dialog and returns its follow and phone links. */
 async function roomLinks(presenter: Page) {
   await presenter.getByRole("button", { name: "More actions" }).click();
@@ -1192,12 +1213,19 @@ test.describe("a follow screen while the presenter is on the map (decision 150)"
     const { presenter, follower, remoteUrl, shown } = await followedOnDetail(context);
     const remote = await phoneRemote(context, remoteUrl);
     const release = await reloadWithMapHeld(presenter, follower);
+    const before = await settledSends(presenter);
 
     await remote.getByRole("button", { name: "Next" }).click();
     await expect(remote.getByRole("heading", { level: 1 })).toHaveText("Second point");
     await follower.bringToFront();
     await expect(current(follower)).toHaveAttribute("data-map-frame", "second-point");
     await expect(frames(presenter), "the map has not drawn yet").toHaveCount(0);
+    // One press, one state (decisions 152 and 179): a stand-in read from the deck as it
+    // was before the step sent a second state to take the frame back. The page sends
+    // frames: a state goes out under the view key and under the control key, and the
+    // slide change clears the mirror's marks in one frame more (`transmit` in client.ts),
+    // so one state is 3 sends here and a second state would make 5.
+    expect((await settledSends(presenter)) - before, "one state (2 frames) and one clear").toBe(3);
     release();
 
     await expect(frames(presenter)).toHaveCount(4, { timeout: 30_000 });
