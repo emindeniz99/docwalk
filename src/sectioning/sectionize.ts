@@ -307,15 +307,26 @@ export function sectionize(
     appendContent(node);
   }
 
+  // A later part that holds only comments shows nothing either, so its nodes
+  // join the section before it, notes and all (decision 201). Ids were given
+  // above, so the parts after it keep their numbers and their links.
+  const joined: Section[] = [];
+  for (const section of sections) {
+    const before = joined.at(-1);
+    if (before && section.heading === null && onlyComments(section.nodes)) {
+      before.nodes.push(...section.nodes);
+    } else joined.push(section);
+  }
+
   // A comment above the first heading (a linter directive, a note for the
   // cover) shows nothing, so the parts at the start that hold only comments
   // open no slide (decision 107).
   let lead = 0;
-  while (sections[lead]?.heading === null && onlyComments(sections[lead]!.nodes)) lead++;
-  const leadingComments = sections.slice(0, lead).flatMap((s) => s.nodes);
+  while (joined[lead]?.heading === null && onlyComments(joined[lead]!.nodes)) lead++;
+  const leadingComments = joined.slice(0, lead).flatMap((s) => s.nodes);
   // A title-level heading with no content of its own is a breadcrumb only,
   // unless the caller asks for it (the map, decision 141).
-  const kept = sections
+  const kept = joined
     .slice(lead)
     .filter((s) => emptyTitles || s.kind !== "title" || s.nodes.length > 0);
   return { levels, titleHeading, sections: kept, headingIds: slugs, definitions, leadingComments };
