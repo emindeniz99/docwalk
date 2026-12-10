@@ -40,6 +40,18 @@ describe("the Turkish catalogue follows CONTEXT.md", () => {
     ).toEqual([]);
   });
 
+  test('arranging the map\'s frames is "yerleştir" and its layout "yerleşim", never "düzenle"', () => {
+    // "Düzenle" is the editor's word (edit): "Çerçeveleri düzenle" would read as
+    // editing the frames' text, and the map never changes the Markdown (rule 1).
+    const arrange = keysWhere((_, english) => /arrang/i.test(english));
+    const layout = keysWhere((_, english) => /\blayout\b/i.test(english));
+    expect(arrange.length, "the catalogue names arranging").toBeGreaterThan(0);
+    expect(layout.length, "the catalogue names the layout").toBeGreaterThan(0);
+    expect(arrange.filter((key) => !/yerleştir/i.test(tr[key] ?? ""))).toEqual([]);
+    expect(layout.filter((key) => !/yerleşim/i.test(tr[key] ?? ""))).toEqual([]);
+    expect([...arrange, ...layout].filter((key) => /düzenle/i.test(tr[key] ?? ""))).toEqual([]);
+  });
+
   test('"slayt" softens to "slayd" before a vowel', () => {
     // The catalogue writes "slaydı" and "Slayda"; one "Slaytın" reads as a typo.
     expect(keysWhere((turkish) => /slayt[aeıioöuü]/i.test(turkish))).toEqual([]);
