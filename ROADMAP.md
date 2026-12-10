@@ -731,10 +731,31 @@ fork, merged with a merge commit.
    for `"map"` and slides for any other, keeps following, and the follow bar
    shows a fixed note, wrapped on a phone, that a reload shows the newer
    view.
-6. Later, after the new layout: moving frames by hand, as in Apple Freeform
-   (decision 174, "later"). Positions are viewer state kept in the browser,
-   never written to the Markdown (rule 1), with a control that resets the
-   layout. Needs its own decision row first.
+6. Done 2026-12-10 on `claude/map-move-frames` (decision 158, the lead's reading;
+   waits for the owner): moving frames by hand, as in Apple Freeform. An
+   "Arrange frames" toggle in the map's bar and the palette; a mouse, pen or
+   one finger drags a frame past the tap slop, and the arrow keys move the
+   current frame by one frame gap (WCAG 2.5.7), stored after a 500 ms pause.
+   A frame dropped over an earlier one is pushed down; nothing else moves
+   during a drag. Places are viewer state per document in IndexedDB
+   (`docwalk-map`, at most 500), never in the Markdown, the link or the room:
+   followers, links and exports see the plain column, and 153 is unchanged.
+   "Reset layout" in the bar, or "Reset map layout…" in the palette, asks in
+   a dialog first. A move made before the stored layout's read lands merges
+   with it; reads, writes and deletes of one document run in order, across a
+   gap in the document key too. `0` fits the box around every frame. The app
+   shell grew by 0.4 kB gzip (433.8 to 434.2 kB). Questions for the owner:
+   a mode or always-on dragging from a heading (145); `0` fitting the whole
+   box or 190's column width; the slot a moved frame leaves staying empty or
+   closing up; frames only right of and below the origin; followers never
+   seeing a layout; a dialog before reset or an Undo notice; the words
+   ("Çerçeveleri yerleştir", "Yerleşimi sıfırla"); a Shift + arrow step;
+   a layout following a workspace rename or travelling in the zip export.
+   Left: a reset confirmed while one document gives way to another clears
+   the frames on screen but keeps the first document's record, and arrange
+   mode does not block a long press's context menu as the laser does. Not
+   verified: real touch and pen devices (synthetic PointerEvents skip
+   `touch-action`), Firefox and WebKit beyond CI.
 7. Optional simplifications. Still open: the diagram reload retry beyond row
    146's visible note (needs a row, since 147 and 148 chose it; Chromium keeps
    a failed module request for the life of the page, so a retry there needs
@@ -749,7 +770,8 @@ fork, merged with a merge commit.
    by 0, fingers on one point, `SCALE_FLOOR`, Safari's gesture factor and the
    NaN pointer `local()` gives. `camera.ts` went from 338 to 295 lines and
    `camera.test.ts` from 740 to 661 (most of the 285 test lines guarded inputs
-   callers do send); the property tests draw measured values. `route.ts` keeps
+   callers do send); the property tests draw measured values. 158's camera
+   helpers added 30 and 67 lines to them since. `route.ts` keeps
    guards of the same kind (`sound`, `half`, `progress`), and `SCALE_FLOOR`'s
    comment still describes the side-by-side layout.
 8. Done: the owner accepted rows 139 to 150 on 2026-11-16; 151 refines
@@ -780,7 +802,7 @@ fork, merged with a merge commit.
      pattern in `remote/crypto.ts`, and the laser constants' test-only
      re-exports. `src/map/testMap.ts` is out of the app's tsconfig and the
      Stryker run; the production build never held it.
-   - Left, in the map: moving frames by hand (item 6). The owner's call,
+   - Left, in the map: moving frames by hand (item 6, done since with 158). The owner's call,
      since either changes 153: the head-frame special case (a link or a state
      names a frame only when it is not the one its section's address opens)
      and the two paths a frame takes out of the map (`onFrame` beside
