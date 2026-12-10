@@ -66,6 +66,11 @@ export function readInitialSections(): string[] | null {
   return currentState()?.sections ?? null;
 }
 
+/** The section of the slide address the page was opened with, or `null`; a link's frame lies in it (decision 153). */
+export function readInitialSection(): string | null {
+  return currentState()?.address?.split("/")[0] ?? null;
+}
+
 /** Rewrites the current history entry; a slide change must not add one. */
 function replaceUrl(state: Partial<ViewerUrlState>): void {
   guarded(() => {

@@ -73,7 +73,7 @@ import { usePhonePane } from "./shell/usePhonePane";
 import { useAgendaSlide, useSectionProgress } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
 import type { View } from "./shell/view";
-import { readInitialSections, useUrlSync } from "./url/useUrlSync";
+import { readInitialSection, readInitialSections, useUrlSync } from "./url/useUrlSync";
 import { m } from "./paraglide/messages.js";
 import { FilesPanel } from "./workspace/FilesPanel";
 import { useWorkspace } from "./workspace/useWorkspace";
@@ -370,10 +370,36 @@ export function App() {
     mapNowRef.current = { frame: roomFrame(report), title: report.title || null };
     setMapFrame(report);
   }, []);
-  const mapNow = useCallback(() => mapNowRef.current, []);
   useEffect(() => {
     if (view !== "map") mapNowRef.current = NO_FRAME;
   }, [view]);
+  // Until the map reports, the link's frame stands in for the report in the room's state, while
+  // the deck is on the link's section and the deck plan places the frame in it: a presenter
+  // reloaded on a ### frame may open the room before the map has drawn, and a state without the
+  // frame sends followers to the column's head (decision 159). The plan places a frame there when
+  // it is the anchor of a heading among the section's nodes, which leave out the section's head.
+  const [linkSection] = useState(readInitialSection);
+  const linkFramePlaced = useMemo(() => {
+    const section = selection.plan.sections.find((s) => s.id === linkSection);
+    return (
+      section?.nodes.some(
+        (node) => node.type === "heading" && selection.plan.headingIds.get(node) === linkFrame,
+      ) === true
+    );
+  }, [selection.plan, linkSection, linkFrame]);
+  const linkStandIn = useCallback(
+    (section: string | undefined) =>
+      linkFramePlaced && section === linkSection ? linkFrame : null,
+    [linkFramePlaced, linkSection, linkFrame],
+  );
+  // The deck's section as it is now: a remote's step can move it in the task that sends the state.
+  const mapNow = useCallback(
+    () =>
+      mapNowRef.current === NO_FRAME
+        ? { frame: linkStandIn(controller?.current()?.sectionId), title: null }
+        : mapNowRef.current,
+    [linkStandIn, controller],
+  );
 
   useUrlSync({
     // A follower shows the presenter's slide (RemoteFollower), never one the URL or a rebuild remembers.
@@ -1094,7 +1120,13 @@ export function App() {
             mirror={mirrorFeed}
             countdown={presenterCountdown}
             mapView={view === "map"}
-            mapFrame={view === "map" ? roomFrame(mapFrame) : null}
+            mapFrame={
+              view !== "map"
+                ? null
+                : mapFrame === null
+                  ? linkStandIn(current?.sectionId)
+                  : roomFrame(mapFrame)
+            }
             mapNow={mapNow}
             onMapStep={onMapStep}
             onMapGoTo={onMapGoTo}
