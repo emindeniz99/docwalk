@@ -493,6 +493,45 @@ describe("resetting the map layout (decision 158)", () => {
   });
 });
 
+/** The map arranged with one frame moved and the bar's Reset layout focused. */
+async function onBarReset() {
+  stubFullscreen();
+  const el = await mountApp();
+  await openMap(el);
+  await userEvent.click(arrangeToggle()!);
+  await expect.poll(() => document.activeElement).toBe(pane());
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.poll(barReset).toBeDefined();
+  barReset()!.focus();
+  return el;
+}
+
+describe("ending arranging while the bar's Reset layout has focus (decision 158)", () => {
+  // The button exists only while arranging with a moved frame: it goes with the mode.
+  beforeEach(forgetLayouts);
+  afterEach(forgetLayouts);
+
+  for (const command of ["Stop arranging frames", "Turn on laser"])
+    test(`"${command}" from the palette gives focus to the pane, so the map's keys still work`, async () => {
+      await onBarReset();
+      await paletteItems(command);
+      await userEvent.click(menuItem(command)!);
+      await expect.poll(arranging).toBe(false);
+      await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
+      await expect.poll(() => document.activeElement).toBe(pane());
+    });
+
+  test("focus somewhere else stays there when the palette ends arranging", async () => {
+    const el = await onBarReset();
+    viewChoice(el, "Map").focus();
+    await paletteItems("Stop arranging frames");
+    await userEvent.click(menuItem("Stop arranging frames")!);
+    await expect.poll(arranging).toBe(false);
+    await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(viewChoice(el, "Map"));
+  });
+});
+
 describe("when full screen is refused (iOS, an iframe)", () => {
   test("with the laser on and Exit's tooltip open, Escape still goes to the laser", async () => {
     // The tooltip takes the key before the pane does; the map must not end the presenting
