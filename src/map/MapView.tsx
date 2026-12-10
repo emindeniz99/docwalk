@@ -46,9 +46,11 @@ import {
   type MapFrame,
   type MapPlacement,
   MIN_FRAME_HEIGHT,
+  type Place,
   placeFrames,
 } from "./layout";
 import { createMapLaser, type MapLaser } from "./laser";
+import { openLayoutStore } from "./layoutStore";
 import "./map.css";
 import {
   ease,
@@ -64,6 +66,7 @@ import {
   tween,
   zoomStep,
 } from "./route";
+import { type LayoutStore, memoryLayoutStore } from "./savedLayout";
 
 /** A deck section as the map reads it: its id and where it starts in the source. */
 type DeckSection = Pick<Section, "id" | "line">;
@@ -188,6 +191,14 @@ export interface MapViewProps {
    * a narrow screen has one bar above the map, not two (decision 178).
    */
   barStart?: ReactNode;
+  /**
+   * The document key the map's stored layout lives under (decision 158): the
+   * comments' key, as saved marks use it. Null while it is not known. A
+   * follow screen's map draws no stored layout and is given none.
+   */
+  layoutKey?: string | null;
+  /** The document has no lasting identity: places last for the page (decision 158, as 105). */
+  layoutUnidentified?: boolean;
 }
 
 interface Point {
@@ -343,6 +354,11 @@ interface MapController {
   setCurrent: (sectionId: string | null, presenterFrame?: string | null) => void;
   /** The frame the link opened the page on, or null (decision 153). */
   setOpenFrame: (frame: string | null) => void;
+  /**
+   * The places of the frames the reader moved (decision 158): the frames are
+   * placed again, and the frame being read keeps its corner on screen (155).
+   */
+  setLayout: (places: ReadonlyMap<string, Place>) => void;
   /** Stops everything and empties the layer. */
   dispose: () => void;
 }
@@ -444,6 +460,8 @@ function mountMap(
   let paneSize: Size = { width: pane.clientWidth, height: pane.clientHeight };
   let columns: MapFrame[][] = [];
   let heights = new Map<string, number>();
+  /** Where the reader moved frames, by id (decision 158); the others keep their slot. */
+  let places: ReadonlyMap<string, Place> = new Map();
   let placement: MapPlacement = placeFrames([], heights);
   let rects = new Map<string, FrameRect>();
   let handle: MapFrames | null = null;
@@ -751,7 +769,7 @@ function mountMap(
 
   const place = () => {
     const before = placement.frames;
-    placement = placeFrames(columns, heights);
+    placement = placeFrames(columns, heights, places);
     const was = new Map(before.map((rect) => [rect.id, rect]));
     rects = new Map(placement.frames.map((rect) => [rect.id, rect]));
     if (camera) {
@@ -1354,6 +1372,11 @@ function mountMap(
     setOpenFrame(frame) {
       openFrame = frame;
     },
+    setLayout(next) {
+      places = next;
+      // Before the first render the render's own placement reads them.
+      if (handle) place();
+    },
     dispose() {
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
@@ -1388,6 +1411,13 @@ function mountMap(
     },
   };
 }
+
+/**
+ * What the layout store reports when it does not save a layout. The map does
+ * not write a layout yet (decision 158's arranging comes later), so nothing
+ * is reported.
+ */
+const unsaved = () => {};
 
 /** No deck sections yet: one array, so the effect that hands them over runs only on a change. */
 const NO_SECTIONS: readonly DeckSection[] = [];
@@ -1454,6 +1484,8 @@ export default function MapView({
   follow = false,
   presenting,
   barStart,
+  layoutKey = null,
+  layoutUnidentified = false,
 }: MapViewProps) {
   const plan = useMemo(() => mapPlan(root), [root]);
   const loadRemoteImages = useLoadRemoteImages();
@@ -1520,6 +1552,30 @@ export default function MapView({
     handledSeq.current = request.seq;
     controller.current?.request(request.sectionId);
   }, [request]);
+  // The stored layout (decision 158): read when the document key is known, never on a follow
+  // screen. The map's chunk opens the store itself, so nothing of it reaches the first load.
+  const layoutStore = useRef<Promise<LayoutStore> | null>(null);
+  const pageLayouts = useRef<LayoutStore | null>(null);
+  const layoutRead = useRef<string | null>(null);
+  useEffect(() => {
+    if (follow || layoutKey === null) return;
+    // Another document's places must not land on this one's frames while its own are read.
+    if (layoutRead.current !== null && layoutRead.current !== layoutKey)
+      controller.current?.setLayout(new Map());
+    layoutRead.current = layoutKey;
+    const store = layoutUnidentified
+      ? Promise.resolve((pageLayouts.current ??= memoryLayoutStore(unsaved)))
+      : (layoutStore.current ??= openLayoutStore(unsaved));
+    let live = true;
+    void store
+      .then((s) => s.read(layoutKey))
+      .then((places) => {
+        if (live) controller.current?.setLayout(places);
+      });
+    return () => {
+      live = false;
+    };
+  }, [follow, layoutKey, layoutUnidentified]);
   useEffect(() => {
     controller.current?.render(plan, loadRemoteImages);
     // `locale` is read through Paraglide while rendering; it is here to re-render on a switch.

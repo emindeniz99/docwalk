@@ -921,6 +921,8 @@ export function App() {
               onLaserChange={setMapLaser}
               presenting={{ on: mapPresented, start: () => void presentMap(), stop: exitMap }}
               barStart={outlineBar}
+              layoutKey={comments.documentKey}
+              layoutUnidentified={comments.documentUnidentified}
             />
           </Suspense>
         )}
