@@ -73,7 +73,8 @@ export interface LayoutBackend {
 /**
  * Why a layout is not saved; the places stay for the page (decision 158, as
  * saved marks' problems in 105): `full`, past a cap, or `failed`, when the
- * document's record could not be read.
+ * document's record could not be read or the browser refused a write or a
+ * delete.
  */
 export type LayoutProblem = "full" | "failed";
 
@@ -92,15 +93,19 @@ export interface LayoutStore {
    * can carry is skipped and the others are saved; past the frame or key cap
    * nothing is written. Either reports `full`, once per document. After a
    * failed read of `doc` nothing is written and the first write reports
-   * `failed`. The empty key is no document: nothing is written and nothing
-   * said.
+   * `failed`; a write the browser refuses reports `failed` too, once per
+   * document, and never rejects. The empty key is no document: nothing is
+   * written and nothing said.
    */
   write(
     doc: string,
     places: ReadonlyMap<string, Place>,
     mapIds: ReadonlySet<string>,
   ): Promise<void>;
-  /** Deletes the record of `doc`; after a failed read it does not, and reports `failed`. */
+  /**
+   * Deletes the record of `doc`; after a failed read it does not, and reports
+   * `failed`, as it does when the browser refuses the delete. It never rejects.
+   */
   clear(doc: string): Promise<void>;
 }
 
@@ -147,14 +152,22 @@ export function layoutStore(
         return;
       }
       if (frames.length < moved.length) tell("full", doc);
-      await backend.put(record);
+      try {
+        await backend.put(record);
+      } catch {
+        tell("failed", doc);
+      }
     },
     clear: async (doc) => {
       if (unread.has(doc)) {
         tell("failed", doc);
         return;
       }
-      await backend.delete(doc);
+      try {
+        await backend.delete(doc);
+      } catch {
+        tell("failed", doc);
+      }
     },
   };
 }

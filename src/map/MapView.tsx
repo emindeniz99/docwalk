@@ -1829,9 +1829,8 @@ export default function MapView({
       at.changed = true;
       const write = () => {
         pendingLayout.current = null;
-        void at.store
-          .then((store) => store.write(at.key, places, ids))
-          .catch(() => onLayoutProblem("failed"));
+        // The store tells of a refused write itself, once per document.
+        void at.store.then((store) => store.write(at.key, places, ids));
       };
       if (pendingLayout.current) clearTimeout(pendingLayout.current.timer);
       if (soon)
@@ -1841,7 +1840,7 @@ export default function MapView({
         };
       else write();
     },
-    [onLayoutProblem],
+    [],
   );
   /** Confirmed in the dialog: every frame back in the column, and the record deleted (decision 158). */
   const resetLayout = () => {
@@ -1854,7 +1853,7 @@ export default function MapView({
     const at = layoutAt.current;
     if (!at) return;
     at.changed = true;
-    void at.store.then((store) => store.clear(at.key)).catch(() => onLayoutProblem("failed"));
+    void at.store.then((store) => store.clear(at.key));
   };
   // A follower's roam (decision 150): the controller decides it, this shows the button.
   const [roaming, setRoaming] = useState(false);
