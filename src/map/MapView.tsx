@@ -1556,12 +1556,16 @@ function mountMap(
       pane.focus({ preventScroll: true });
     },
     request(sectionId) {
+      // Nothing else moves during a drag (decision 158): the frame goes back first.
+      cancelFrameDrag();
       deckCurrent = sectionId;
       // Not opened yet: the opening view goes to `deckCurrent`.
       const id = camera ? frameForSection(mapSections, deckSections, sectionId) : null;
       if (id !== null) goToFrame(id, { report: false });
     },
     step(direction) {
+      // Nothing else moves during a drag (decision 158): the frame goes back first.
+      cancelFrameDrag();
       if (!camera || order.length === 0) return false;
       const to =
         direction === 1 ? nextFrame(order, currentFrame) : previousFrame(order, currentFrame);
