@@ -9,7 +9,8 @@ import {
   fitFrame,
   fitScale,
   framesNear,
-  holdTop,
+  holdCorner,
+  keepInView,
   MAX_SCALE,
   minScale,
   OVERLAP,
@@ -379,10 +380,15 @@ describe("framesNear: which frames Mermaid may draw", () => {
   });
 });
 
+/** A frame's top-left corner at map y `y`, in the column. */
+const columnAt = (y: number) => ({ x: 0, y });
+/** A frame's rectangle at (x, y). */
+const frame = (x: number, y: number, height = 720) => ({ x, y, width: FRAME_WIDTH, height });
+
 /** A camera with the map point (0, `top`) at the pane's top-left corner, at scale 1. */
 const viewAt = (top: number): Camera => ({ x: 0, y: -top, scale: 1 });
 
-describe("anchorFrame and holdTop: what stays in place when a height changes (decision 155)", () => {
+describe("anchorFrame and holdCorner: what stays in place when a height or a layout changes (decisions 155 and 158)", () => {
   // Five frames of 720 units in one column, tops at 0, 784, 1568, 2352, 3136 (one group each frame gap).
   const rects: FrameRect[] = placeFrames(
     [[...Array(5).keys()].map((i) => ({ id: `f${i}` }))],
@@ -416,16 +422,77 @@ describe("anchorFrame and holdTop: what stays in place when a height changes (de
     expect(anchorFrame(rects, viewAt(0), PANE, "gone")).toBe("f0");
   });
 
-  test("holdTop moves the camera by the anchor's change in y, scaled, and nothing else", () => {
-    expect(holdTop({ x: 5, y: 10, scale: 0.5 }, 800, 1000)).toEqual({ x: 5, y: -90, scale: 0.5 });
-    expect(holdTop({ x: 5, y: 10, scale: 0.5 }, 1000, 800)).toEqual({ x: 5, y: 110, scale: 0.5 });
-    expect(holdTop(viewAt(100), 300, 300)).toEqual(viewAt(100));
+  test("holdCorner moves the camera by the anchor's change in y, scaled, and keeps x when x did not change", () => {
+    expect(holdCorner({ x: 5, y: 10, scale: 0.5 }, columnAt(800), columnAt(1000))).toEqual({
+      x: 5,
+      y: -90,
+      scale: 0.5,
+    });
+    expect(holdCorner({ x: 5, y: 10, scale: 0.5 }, columnAt(1000), columnAt(800))).toEqual({
+      x: 5,
+      y: 110,
+      scale: 0.5,
+    });
+    expect(holdCorner(viewAt(100), columnAt(300), columnAt(300))).toEqual(viewAt(100));
   });
 
-  test("the anchor's top is on the same pixel before and after", () => {
+  test("holdCorner keeps a frame's top-left on screen when it moves on x and y", () => {
+    // Row 158: a layout read after opening can move the frame being read sideways too.
     const camera: Camera = { x: 12, y: -300, scale: 0.8 };
-    const next = holdTop(camera, 784, 1584);
+    const next = holdCorner(camera, { x: 0, y: 784 }, { x: 1400, y: 1584 });
+    expect(1400 * next.scale + next.x).toBeCloseTo(camera.x, 9);
     expect(1584 * next.scale + next.y).toBeCloseTo(784 * camera.scale + camera.y, 9);
+    expect(next.scale).toBe(camera.scale);
+  });
+});
+
+describe("keepInView: the current frame stays in the pane while it moves (decision 158)", () => {
+  // At scale 0.5 a frame is 640 by 360 px; the pane is 1000 by 800, its inner box 24..976 by 24..776.
+  const camera: Camera = { x: -100, y: -200, scale: 0.5 };
+
+  test("keepInView does not move a camera that already shows the rect", () => {
+    expect(keepInView(camera, frame(400, 600), BIG, PANE)).toEqual(camera);
+    // Its edges on the margin still count as shown.
+    expect(keepInView(camera, frame(248, 448), BIG, PANE)).toEqual(camera);
+    expect(keepInView(camera, frame(872, 1232), BIG, PANE)).toEqual(camera);
+  });
+
+  test("a rect past the right edge pans left just enough", () => {
+    // Its right edge would be at -100 + (2000 + 1280) * 0.5 = 1540 px: 564 px past 976.
+    expect(keepInView(camera, frame(2000, 600), BIG, PANE)).toEqual({ ...camera, x: -664 });
+  });
+
+  test("a rect past the left edge pans right just enough", () => {
+    expect(keepInView(camera, frame(0, 600), BIG, PANE)).toEqual({ ...camera, x: 24 });
+  });
+
+  test("past the top pans down, and past the bottom pans up, just enough", () => {
+    expect(keepInView(camera, frame(400, 0), BIG, PANE)).toEqual({ ...camera, y: 24 });
+    // Its bottom would be at -200 + (2000 + 720) * 0.5 = 1160 px: 384 px past 776.
+    expect(keepInView(camera, frame(400, 2000), BIG, PANE)).toEqual({ ...camera, y: -584 });
+  });
+
+  test("a rect larger than the pane shows its top-left corner at the margin, and as much of it as fits", () => {
+    const tall = frame(400, 600, 4000);
+    // 2000 px tall at this scale: its top goes to the margin, however far down it was seen.
+    expect(keepInView(camera, tall, BIG, PANE)).toEqual({ ...camera, y: 24 - 300 });
+    const seenInside = { ...camera, y: -1000 };
+    expect(keepInView(seenInside, tall, BIG, PANE)).toEqual({ ...camera, y: 24 - 300 });
+    const wide = keepInView({ x: 0, y: 0, scale: 1 }, frame(100, 0), BIG, PANE);
+    expect(wide).toEqual({ x: 24 - 100, y: 24, scale: 1 });
+  });
+
+  test("the result is clamped", () => {
+    // A rect outside a small map's box: the camera stops where the overlap rule holds.
+    const small: Size = { width: FRAME_WIDTH, height: 720 };
+    const start = fitFrame(frame(0, 0), small, PANE);
+    const next = keepInView(start, frame(50_000, 50_000), small, PANE);
+    expect(clamp(next, small, PANE)).toEqual(next);
+    expect(next.scale).toBe(start.scale);
+    // A camera handed in outside the limits comes back inside them.
+    const lost = keepInView({ x: 1e6, y: 1e6, scale: 50 }, frame(400, 600), BIG, PANE);
+    expect(clamp(lost, BIG, PANE)).toEqual(lost);
+    expect(lost.scale).toBe(MAX_SCALE);
   });
 });
 
