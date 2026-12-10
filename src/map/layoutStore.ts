@@ -90,7 +90,8 @@ function idbBackend(db: IDBDatabase): LayoutBackend {
 
 /**
  * Opens the IndexedDB layout store, or a memory store when IndexedDB is
- * unavailable. `onProblem` hears of a layout too large to save.
+ * unavailable. `onProblem` hears of a layout it does not save, as in
+ * `layoutStore`.
  */
 export async function openLayoutStore(
   onProblem: (problem: LayoutProblem) => void,
