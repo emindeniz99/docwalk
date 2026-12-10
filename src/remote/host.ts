@@ -66,6 +66,10 @@ const RESYNC_DELAY_MS = 150;
  */
 const HELLO_STATE_GAP_MS = 250;
 
+/** The title a state carries: on the map the frame's, a ### frame's too, else the slide's (decision 179). */
+const stateTitle = (mapTitle: string | null | undefined, slide: { title: string }) =>
+  (mapTitle || slide.title).slice(0, MAX_TITLE_CHARS);
+
 interface RemoteHostOptions {
   controller: DeckController | null;
   /**
@@ -283,7 +287,7 @@ export function useRemoteHost({
   const mapViewRef = useRef(mapView);
   const mapFrameRef = useRef(mapFrame);
   /**
-   * The frame and the map's title the last state begun named, so what the deck's change
+   * The frame and the title the last state begun carried, so what the deck's change
    * already sent is not sent again, and a title that comes after its frame still goes out.
    */
   const sentMapRef = useRef<{ frame: string | null; title: string | null }>({
@@ -327,14 +331,14 @@ export function useRemoteHost({
     const map = mapViewRef.current ? callbacks.current.mapNow?.() : undefined;
     // The report as it is now wins, a null too: the prop may still hold the frame just left.
     const frame = !mapViewRef.current ? null : map ? map.frame : mapFrameRef.current;
-    sentMapRef.current = { frame, title: map?.title ?? null };
+    const title = stateTitle(map?.title, slide);
+    sentMapRef.current = { frame, title };
     const state: Extract<RemoteMessage, { type: "state" }> = {
       type: "state",
       current: slide.address,
       index: slide.index,
       total: deck.slides().length,
-      // On the map the phone reads the frame's title, a ### frame's too (decision 179).
-      title: (map?.title || slide.title).slice(0, MAX_TITLE_CHARS),
+      title,
       docLink: link ?? null,
       docLinkTooLong: link === null,
       level: typeof lvl === "object" ? [...lvl] : lvl,
@@ -620,10 +624,12 @@ export function useRemoteHost({
   // render: `mapNow` reads a report the props may not show, such as a title alone.
   useEffect(() => {
     mapFrameRef.current = mapFrame;
-    if (!ready || !mapView) return;
+    const slide = controllerRef.current?.current();
+    if (!ready || !mapView || !slide) return;
     const now = callbacks.current.mapNow?.() ?? { frame: mapFrame, title: null };
     const sent = sentMapRef.current;
-    if (now.frame !== sent.frame || now.title !== sent.title) void sendState();
+    // Compared as the state carries it: a frame's title equal to the slide's changes nothing.
+    if (now.frame !== sent.frame || stateTitle(now.title, slide) !== sent.title) void sendState();
   });
 
   // A change of the countdown reaches the phones at once, also the one that ends it.
