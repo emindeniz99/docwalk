@@ -16,6 +16,7 @@ const WCAG_22_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 // The chunk that holds MapView. Anchored on "/assets/MapView-" so it never
 // matches an unrelated chunk such as emojiMap or a Mermaid treemap.
 const MAP_CHUNK = /\/assets\/MapView-[^/]+\.js$/;
+const MAP_STYLESHEET = /\/assets\/MapView-[^/]+\.css$/;
 
 const app = (page: Page) => page.locator(".docwalk-app");
 const mapRegion = (page: Page, name = "Map") => page.getByRole("region", { name, exact: true });
@@ -1011,7 +1012,14 @@ async function reloadWithMapHeld(presenter: Page, follower: Page) {
   const sentBefore = await sent(follower);
   const frame = new URL(presenter.url()).searchParams.get("frame");
   const { promise: held, resolve: release } = Promise.withResolvers<void>();
-  await presenter.route(MAP_CHUNK, async (route) => {
+  // On a reload WebKit takes the page's scripts from its memory cache and asks no route,
+  // whatever the cache headers and Playwright's cache switch say, so a route on the chunk
+  // holds nothing there. The map's stylesheet still goes to the network, and Vite's
+  // preload helper imports the chunk only once that stylesheet has loaded. Firefox's
+  // `document.fonts.ready` waits for a pending stylesheet and the deck measures after it
+  // (rule 4), so Chromium and Firefox keep the hold on the chunk.
+  const webkit = presenter.context().browser()?.browserType().name() === "webkit";
+  await presenter.route(webkit ? MAP_STYLESHEET : MAP_CHUNK, async (route) => {
     await held;
     await route.continue();
   });
