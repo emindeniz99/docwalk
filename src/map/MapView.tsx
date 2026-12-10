@@ -19,6 +19,7 @@ import { useLocale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
 import { useLoadRemoteImages } from "../render/remoteImages";
 import { QuietTooltipTrigger } from "../shell/QuietTooltipTrigger";
+import { useExitEscape } from "../shell/useExitEscape";
 import type { Section, SectionPlan } from "../sectioning/sectionize";
 import {
   type Camera,
@@ -1407,27 +1408,10 @@ function PresentMapButton({
   laserOff,
 }: MapPresenting & { laser: boolean; laserOff: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
-  const leave = useEffectEvent(() => (laser ? laserOff() : stop()));
-  // An open tooltip closes on Escape from a capture listener on document and stops the key
-  // there, so neither the app's Escape nor the pane's laser ever sees it. A listener on the
-  // same node still runs: while Exit's tooltip is open that Escape leaves here, as on the
-  // slides (ExitButton, App.tsx), unless the laser is on: that Escape is the laser's
-  // (decisions 149 and 154), and the map stays presented. The same holds for an Escape
-  // pressed on Exit itself, which sits outside the pane and its laser key.
-  useEffect(() => {
-    if (!on) return;
-    const onKey = (event: KeyboardEvent) => {
-      const tooltipOpen = button.current?.hasAttribute("aria-describedby") ?? false;
-      const onExit = event.target === button.current;
-      if (event.key !== "Escape" || event.defaultPrevented || !(tooltipOpen || onExit)) return;
-      // Handled here, once: the laser going off re-renders at once, and a key left to go on would
-      // find the pane's laser already off and the app's Escape ending the presenting too.
-      event.stopPropagation();
-      leave();
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [on]);
+  // Escape with Exit's tooltip open, as on the slides, or on Exit itself (outside the pane and
+  // its laser key) leaves the presented map, unless the laser is on: that Escape is the laser's
+  // (decisions 149 and 154), and the map stays presented.
+  useExitEscape(button, on, () => (laser ? laserOff() : stop()), { onButton: true });
   if (!on)
     return (
       <Button className="docwalk-button docwalk-map-present" data-variant="primary" onPress={start}>

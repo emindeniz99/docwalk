@@ -21,7 +21,6 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -67,6 +66,7 @@ import { useTheme } from "./shell/theme";
 import { useAppKeys } from "./shell/useAppKeys";
 import { useBlockSizeProperty } from "./shell/useBlockSizeProperty";
 import { useDocument } from "./shell/useDocument";
+import { useExitEscape } from "./shell/useExitEscape";
 import { useLazyDialog } from "./shell/useLazyDialog";
 import { useMediaQuery } from "./shell/useMediaQuery";
 import { usePhonePane } from "./shell/usePhonePane";
@@ -161,22 +161,9 @@ function ExitButton({ onPress }: { onPress: () => void }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  // An open tooltip closes on Escape from a capture listener on document and
-  // stops the key there, so the app's Escape out of presenting never sees it.
-  // A listener on the same node still runs: while Exit's tooltip is open, that
-  // Escape exits here. A key a drawing tool or the whiteboard claimed first
-  // (window capture, decision 110) arrives marked handled and is left alone.
-  const exit = useEffectEvent(onPress);
+  // While Exit's tooltip is open, which needs the icon, Escape exits here.
   const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!iconOnly) return;
-    const onKey = (event: KeyboardEvent) => {
-      const tooltipOpen = button.current?.hasAttribute("aria-describedby") ?? false;
-      if (event.key === "Escape" && !event.defaultPrevented && tooltipOpen) exit();
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [iconOnly]);
+  useExitEscape(button, iconOnly, onPress);
   return (
     <QuietTooltipTrigger delay={500} isDisabled={!iconOnly}>
       <Button ref={button} className="docwalk-button docwalk-exit" onPress={onPress}>
