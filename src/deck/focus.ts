@@ -141,7 +141,16 @@ function mountView(
   for (const el of madeInert) el.inert = true;
   document.body.append(overlay);
 
-  const view = makeStage(stage, () => close(true));
+  let view: Stage;
+  try {
+    view = makeStage(stage, () => close(true));
+  } catch (error) {
+    // No view, so nothing will ever close it: without this the page stays inert under
+    // an overlay with no toolbar and no keys. The caller still gets the error.
+    overlay.remove();
+    for (const el of madeInert) el.inert = false;
+    throw error;
+  }
 
   const button: AddButton = (text, title, action) => {
     const b = document.createElement("button");
