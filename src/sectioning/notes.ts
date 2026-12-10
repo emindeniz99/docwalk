@@ -55,6 +55,13 @@ interface Found {
   onlyComments: boolean;
 }
 
+/**
+ * Something other than Markdown's whitespace (space, tab, CR, LF). `trim()`
+ * would also drop a no-break space or U+3000, which GitHub renders: `&nbsp;`
+ * between two breaks is the usual blank slide (decision 201).
+ */
+const SHOWN = /[^ \t\r\n]/;
+
 function scan(nodes: readonly RootContent[]): Found {
   const root: Root = { type: "root", children: nodes as RootContent[] };
   const notes: string[] = [];
@@ -62,13 +69,13 @@ function scan(nodes: readonly RootContent[]): Found {
   visit(root, (node) => {
     if (node.type === "html") {
       const { texts, rest } = comments((node as Html).value);
-      if (rest.trim() !== "") commentsOnly = false;
+      if (SHOWN.test(rest)) commentsOnly = false;
       for (const raw of texts) {
         const text = raw.trim();
         if (text !== "" && !isToolDirective(text)) notes.push(text);
       }
     } else if (node.type === "text") {
-      if (node.value.trim() !== "") commentsOnly = false;
+      if (SHOWN.test(node.value)) commentsOnly = false;
     } else if (node.type !== "root" && node.type !== "paragraph") {
       commentsOnly = false;
     }
