@@ -28,11 +28,14 @@ import {
   para,
   PANE,
   paneSize,
+  drawnAt,
+  layoutKey,
   placedMap,
   press,
   reduceMotion,
   same,
   statusOf,
+  storeLayout,
 } from "./testMap";
 
 // The frames each `drawDiagrams` call names: what the view asks Mermaid to draw, counted where
@@ -168,6 +171,8 @@ interface Options {
   laser?: boolean;
   /** The frame a link opened the page on (`?frame=`), which App hands the map (decision 153). */
   openFrame?: string | null;
+  /** The document key the map reads its stored layout under (decision 158). */
+  layoutKey?: string | null;
 }
 
 /** MapView with the deck's sections at `auto`, once its first placement is shown. */
@@ -180,6 +185,7 @@ async function mountRoute(
     level = "auto",
     laser = false,
     openFrame = null,
+    layoutKey: key = null,
   }: Options = {},
 ): Promise<Mounted> {
   const container = await mapContainer(size);
@@ -212,6 +218,7 @@ async function mountRoute(
       request,
       laser,
       openFrame,
+      layoutKey: key,
       onFrame: (report: { frame: string; head: boolean; title: string }) => {
         reports.push({ frame: report.frame, head: report.head });
         titles.push(report.title);
@@ -1543,4 +1550,61 @@ describe("a step from the phone remote (decision 152)", () => {
       expect(document.querySelector(".docwalk-focus")?.getAttribute("data-kind")).toBe("diagram");
     },
   );
+});
+
+/** Gamma beside the column's top and alpha-two far to the right: their places are out of document order. */
+async function moved(options: Options = {}) {
+  const key = layoutKey();
+  await storeLayout(key, { gamma: { x: 1500, y: 0 }, "alpha-two": { x: 3000, y: 0 } });
+  const m = await mountRoute(ROUTE, { ...options, layoutKey: key });
+  await drawnAt(m.container, "alpha-two", { x: 3000, y: 0 });
+  return m;
+}
+
+describe("the route with a stored layout (decisions 145 and 158)", () => {
+  beforeEach(reduceMotion);
+
+  test("with frames moved out of order, Right and Left still walk document order and the status still says 'n of N'", async () => {
+    const m = await moved();
+    m.pane.focus();
+    const seen = [currentIds(m.container)[0]];
+    const said: (string | null)[] = [];
+    for (let i = 1; i < ROUTE_IDS.length; i++) {
+      await press("{ArrowRight}");
+      seen.push(currentIds(m.container)[0]);
+      said.push(statusOf(m.pane));
+    }
+    expect(seen).toEqual(ROUTE_IDS);
+    expect(said[1]).toBe("Alpha two, 3 of 6");
+    expect(said[3]).toBe("Gamma, 5 of 6");
+    await press("{ArrowLeft}");
+    expect(currentIds(m.container)).toEqual(["gamma"]);
+    expectAt(m, fittedTo(m, "gamma"));
+    await press("{ArrowLeft}");
+    expect(currentIds(m.container)).toEqual(["beta"]);
+  });
+
+  test("`0` with a layout two frames wide shows the box's full width from its top", async () => {
+    // Row 158 on 190: `0` fits the width of the box around every frame.
+    const m = await moved({ current: "beta" });
+    m.pane.focus();
+    expect(boundsOf(m.layer).width).toBe(3000 + FRAME_WIDTH);
+    expect(await press("0")).toBe(true);
+    expectAt(
+      m,
+      fitFrame({ x: 0, y: 0, width: 3000 + FRAME_WIDTH }, boundsOf(m.layer), paneSize(m.pane)),
+    );
+    const p = m.pane.getBoundingClientRect();
+    const right = frameEl(m.container, "alpha-two").getBoundingClientRect();
+    expect(Math.abs(right.right - (p.right - 24))).toBeLessThan(1);
+  });
+
+  test("the frames' DOM order is document order whatever their places", async () => {
+    // Tab and a screen reader read the document in order (145).
+    const m = await moved();
+    const order = [...m.container.querySelectorAll<HTMLElement>("[data-map-frame]")].map(
+      (el) => el.dataset["mapFrame"],
+    );
+    expect(order).toEqual(ROUTE_IDS);
+  });
 });

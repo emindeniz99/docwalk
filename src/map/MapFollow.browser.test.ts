@@ -16,7 +16,9 @@ import {
   expectAt,
   fittedTo,
   frameEl,
+  drawnAt,
   frames,
+  layoutKey,
   mapContainer,
   para,
   PANE,
@@ -24,7 +26,9 @@ import {
   press,
   reduceMotion,
   same,
+  placeOn,
   statusOf,
+  storeLayout,
 } from "./testMap";
 
 /**
@@ -118,12 +122,15 @@ async function mount({
   follow = true,
   size = PANE,
   doc = DOC,
+  layoutKey: key = null,
 }: {
   current?: string;
   frame?: string | null;
   follow?: boolean;
   size?: { width: number; height: number };
   doc?: string;
+  /** A document key with a stored layout (decision 158), which App gives only the presenter's map. */
+  layoutKey?: string | null;
 } = {}) {
   const container = await mapContainer(size);
   const calls: string[] = [];
@@ -148,6 +155,7 @@ async function mount({
       deckSections: deckPlan.sections,
       deckLevels: deckPlan.levels,
       follow,
+      layoutKey: key,
       onCurrent: (id: string) => calls.push(id),
       laser: false,
       onLaserChange: (on: boolean) => asked.push(on),
@@ -638,5 +646,35 @@ describe("after the review of row 150", () => {
     await frames(2);
     expect(backButton(m.pane)).toBeNull();
     expectAt(m, fittedTo(m, "beta"));
+  });
+});
+
+describe("a stored layout on a follow screen (decision 158, This viewer's only)", () => {
+  beforeEach(reduceMotion);
+
+  const IDS = ["alpha", "alpha-one", "alpha-two", "beta", "gamma"];
+
+  test("a follow screen's map ignores a stored layout for the same document key", async () => {
+    const key = layoutKey();
+    await storeLayout(key, { "alpha-one": { x: 1500, y: 0 }, beta: { x: 3000, y: 0 } });
+    // The presenter's own map under that key draws the layout: the record is there to read.
+    const own = await mount({ follow: false, layoutKey: key });
+    await drawnAt(own.container, "beta", { x: 3000, y: 0 });
+    reactRoot?.unmount();
+    document.body.replaceChildren();
+    const m = await mount({ layoutKey: key });
+    // As long as the presenter's map took to draw it, and then some.
+    await frames(30);
+    for (const id of IDS) expect(placeOn(m.container, id).x, `${id}`).toBe(0);
+  });
+
+  test("lands on the presenter's frame by id in the plain column", async () => {
+    const key = layoutKey();
+    await storeLayout(key, { "alpha-one": { x: 1500, y: 0 } });
+    const m = await mount({ current: "alpha", frame: "alpha-one", layoutKey: key });
+    await frames(30);
+    expect(currentIds(m.container)).toEqual(["alpha-one"]);
+    expect(placeOn(m.container, "alpha-one").x).toBe(0);
+    expectAt(m, fittedTo(m, "alpha-one"));
   });
 });
