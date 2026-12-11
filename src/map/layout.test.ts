@@ -121,7 +121,7 @@ describe("mapPlan: the map sections one level deeper than the deck (decision 140
     expect(columnIds(p)).toEqual([["a-part-2"]]);
   });
 
-  test("a part that holds only comments opens no frame; its comment joins the frame before (decision 201)", () => {
+  test("a part that holds only comments opens no frame; its comment joins the frame before (decision 202)", () => {
     // The deck's part and the map's part are different parts, and neither shows.
     const root = parseMarkdown(
       "## A\n\na\n\n### X\n\nx\n\n---\n\n<!-- c -->\n\n---\n\ny\n\n## B\n\nb\n",

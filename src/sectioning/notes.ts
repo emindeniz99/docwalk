@@ -58,7 +58,7 @@ interface Found {
 /**
  * Something other than Markdown's whitespace (space, tab, CR, LF). `trim()`
  * would also drop a no-break space or U+3000, which GitHub renders: `&nbsp;`
- * between two breaks is the usual blank slide (decision 201).
+ * between two breaks is the usual blank slide (decision 202).
  */
 const SHOWN = /[^ \t\r\n]/;
 
@@ -93,7 +93,7 @@ export function onlyComments(nodes: readonly RootContent[]): boolean {
  * the section whose nodes hold it. The comments that open the document open
  * no slide (decision 107), so their notes go to the first slide, and a
  * note above the cover reaches the cover. A later part with nothing but
- * comments is already in the section before it (decision 201).
+ * comments is already in the section before it (decision 202).
  */
 export function speakerNotes(plan: SectionPlan): Map<string, string[]> {
   const result = new Map<string, string[]>();

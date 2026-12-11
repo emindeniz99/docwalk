@@ -140,7 +140,7 @@ test("a comment between two thematic breaks opens no slide, and its note shows o
   page,
   context,
 }) => {
-  // Decision 201: GitHub shows nothing between the two rules, and the deck
+  // Decision 202: GitHub shows nothing between the two rules, and the deck
   // showed "Opening · continued" over nothing, with the note on the next slide.
   test.setTimeout(90_000);
   const between = "Pause here for questions.";

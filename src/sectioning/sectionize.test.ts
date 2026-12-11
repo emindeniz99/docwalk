@@ -106,7 +106,7 @@ describe("thematic breaks", () => {
   });
 });
 
-describe("a part that holds only comments opens no slide (decision 201)", () => {
+describe("a part that holds only comments opens no slide (decision 202)", () => {
   // GitHub shows nothing between the two rules; the deck showed "A · continued" over nothing.
 
   test("between two breaks: its comment joins the section before, and the next part keeps its number", () => {
@@ -428,7 +428,7 @@ const block = fc.oneof(
   fc.constantFrom("## 🚀", "### ???", "Text with a note.[^a]", "[^a]: The note.", "[r]: /x"),
   fc.constantFrom("<!-- A speaker note. -->", "<!-- markdownlint-disable MD041 -->"),
   fc.constantFrom("> ### Heading 3", "- ## Heading 2", "[^b]: Note.\n\n    ## Heading 2"),
-  // Blank to `trim()`, but paragraphs GitHub renders: the usual blank slide (decision 201).
+  // Blank to `trim()`, but paragraphs GitHub renders: the usual blank slide (decision 202).
   fc.constantFrom("&nbsp;", "　"),
 );
 const doc = fc.array(block, { minLength: 0, maxLength: 25 }).map((blocks) => blocks.join("\n\n"));
@@ -472,7 +472,7 @@ describe("properties", () => {
   });
 
   fcTest.prop([doc, option])(
-    "no section without a heading holds comments alone, anywhere in the deck (decisions 107 and 201)",
+    "no section without a heading holds comments alone, anywhere in the deck (decisions 107 and 202)",
     (md, opt) => {
       // Such a slide shows nothing, or only the title of the section it continues.
       for (const s of plan(md, opt).sections) {
@@ -482,7 +482,7 @@ describe("properties", () => {
   );
 
   fcTest.prop([doc, option])(
-    "only comments join an earlier section across a thematic break (decision 201)",
+    "only comments join an earlier section across a thematic break (decision 202)",
     (md, opt) => {
       // Anything else after a break is something GitHub shows, so it opens its own slide.
       const root = parseMarkdown(md);

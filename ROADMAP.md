@@ -330,7 +330,7 @@ Later rounds:
   not measured on WebKit. The presenter axe test's 90 s
   budget assumes CI is about twice as slow as a local run; it was not
   measured on CI.
-- Speaker notes (decision 79): since 201 (2026-12-10) a part after the first
+- Speaker notes (decision 79): since 202 (2026-12-10) a part after the first
   slide that holds only HTML comments opens no slide, and its notes go to the
   slide before; later parts keep their numbers. A part of `&nbsp;` alone
   keeps its slide. Saved marks and a board drawn on such a blank slide stay

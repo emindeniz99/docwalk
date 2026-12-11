@@ -308,7 +308,7 @@ export function sectionize(
   }
 
   // A later part that holds only comments shows nothing either, so its nodes
-  // join the section before it, notes and all (decision 201). Ids were given
+  // join the section before it, notes and all (decision 202). Ids were given
   // above, so the parts after it keep their numbers and their links.
   const joined: Section[] = [];
   for (const section of sections) {
