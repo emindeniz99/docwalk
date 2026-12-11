@@ -16,6 +16,7 @@ const WCAG_22_AA = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 // The chunk that holds MapView. Anchored on "/assets/MapView-" so it never
 // matches an unrelated chunk such as emojiMap or a Mermaid treemap.
 const MAP_CHUNK = /\/assets\/MapView-[^/]+\.js$/;
+const MAP_STYLESHEET = /\/assets\/MapView-[^/]+\.css$/;
 
 const app = (page: Page) => page.locator(".docwalk-app");
 const mapRegion = (page: Page, name = "Map") => page.getByRole("region", { name, exact: true });
@@ -171,6 +172,28 @@ async function openMap(page: Page, count = 40) {
   await expect(frames(page).first()).toBeVisible({ timeout: 30_000 });
 }
 
+/**
+ * Every frame place the map has stored, over all documents (decision 158).
+ * Call it only once the map has opened its database: opening a missing one
+ * here would create it without its store.
+ */
+const storedPlaces = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<{ id: string; x: number; y: number }[]>((resolve, reject) => {
+        const open = indexedDB.open("docwalk-map");
+        open.addEventListener("error", () => reject(open.error));
+        open.addEventListener("success", () => {
+          const all = open.result.transaction("layouts").objectStore("layouts").getAll();
+          all.addEventListener("success", () => {
+            open.result.close();
+            const records = all.result as { frames: { id: string; x: number; y: number }[] }[];
+            resolve(records.flatMap((record) => record.frames));
+          });
+        });
+      }),
+  );
+
 const boxOf = async (locator: Locator) => {
   const box = await locator.boundingBox();
   if (!box) throw new Error("not laid out");
@@ -255,6 +278,55 @@ test.describe("on a 390 × 844 phone", () => {
       .poll(async () => (await boxOf(frames(page).first())).y)
       .toBeLessThan(first.y - 100);
     expect(await pageScroll(page)).toEqual({ x: 0, y: 0, sideways: 0, down: 0, pane: 0 });
+  });
+
+  test("one finger drags a frame while arranging, and the bar keeps one row with the outline's button, the title, Arrange and Present (decision 158)", async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    // The bar holds two 44 px squares on a phone; a second row would take the pane's
+    // room. A trusted touch shows the drag survives the browser's own touch handling.
+    test.skip(browserName !== "chromium", "touch drags are sent through CDP in Chromium only");
+    await ready(page, `/?view=map${docLink(SHORT_DOC).slice(1)}`);
+    await expect(frames(page)).toHaveCount(3);
+    await expect(frames(page).first()).toBeVisible({ timeout: 30_000 });
+    const bar = page.locator(".docwalk-map-bar");
+    const outlineButton = bar.getByRole("button", { name: "Outline" });
+    const title = bar.locator(".docwalk-document-bar-section");
+    const arrange = bar.getByRole("button", { name: "Arrange frames" });
+    /** Every control's middle inside the bar, and the bar shorter than two controls. */
+    const oneRow = async (end: Locator) => {
+      const row = await boxOf(bar);
+      const control = await boxOf(outlineButton);
+      expect(row.height, "the bar's height against one control's").toBeLessThan(control.height * 2);
+      for (const item of [outlineButton, title, arrange, end]) {
+        await expect(item).toBeVisible();
+        const box = await boxOf(item);
+        expect(box.y + box.height / 2).toBeGreaterThan(row.y);
+        expect(box.y + box.height / 2).toBeLessThan(row.y + row.height);
+        expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
+      }
+      expect((await boxOf(title)).width, "room for the title").toBeGreaterThan(40);
+    };
+    await expect(title).toHaveText("Round trip");
+    await oneRow(bar.getByRole("button", { name: "Present the map" }));
+
+    await arrange.click();
+    await expect(arrange).toHaveAttribute("aria-pressed", "true");
+    const first = frames(page).first();
+    const second = frames(page).nth(1);
+    const before = await boxOf(first);
+    const below = await boxOf(second);
+    await touchPan(context, page, before.x + before.width / 2, before.y + before.height / 2, 80, 0);
+    // The frame moves with the finger; the camera, and the frame below it, stay.
+    await expect.poll(async () => (await boxOf(first)).x).toBeGreaterThan(before.x + 70);
+    expect(Math.abs((await boxOf(first)).y - before.y)).toBeLessThan(1);
+    expect(await boxOf(second)).toEqual(below);
+    expect(await pageScroll(page)).toEqual({ x: 0, y: 0, sideways: 0, down: 0, pane: 0 });
+    // A frame is moved, so Reset layout stands where Present was.
+    await oneRow(bar.getByRole("button", { name: "Reset layout" }));
+    await expect(bar.getByRole("button", { name: "Present the map" })).toHaveCount(0);
   });
 });
 
@@ -408,6 +480,12 @@ test("axe finds no serious violations in the map view", async ({ page }) => {
   await ready(page);
   await page.getByRole("radio", { name: "Map" }).click();
   await expect(frames(page)).toHaveCount(40);
+  await expectNoSeriousViolations(page);
+  // Arranging frames (decision 158): the pressed toggle and the pane's arrange state.
+  const arrange = page.getByRole("button", { name: "Arrange frames" });
+  await arrange.click();
+  await expect(arrange).toHaveAttribute("aria-pressed", "true");
+  await expect(mapRegion(page)).toHaveAttribute("data-arrange", "");
   await expectNoSeriousViolations(page);
 });
 
@@ -894,8 +972,145 @@ test.describe("the map's laser (decision 149)", () => {
 const backButton = (page: Page) =>
   mapRegion(page).getByRole("button", { name: "Back to presenter" });
 const presentSlide = (page: Page) => page.locator(".reveal .slides > section.present");
+/** Counts every call to `WebSocket.prototype.send` on the page from its next load on (`sent`). */
+async function countSends(page: Page) {
+  await page.addInitScript(() => {
+    const send = WebSocket.prototype.send;
+    Reflect.set(window, "__docwalkSent", 0);
+    WebSocket.prototype.send = function (this: WebSocket, data) {
+      Reflect.set(window, "__docwalkSent", Number(Reflect.get(window, "__docwalkSent")) + 1);
+      send.call(this, data);
+    };
+  });
+}
 /** Calls to `WebSocket.prototype.send` on the page since it loaded. */
 const sent = (page: Page) => page.evaluate(() => Number(Reflect.get(window, "__docwalkSent")));
+
+/**
+ * The page's send count once it has stood still for 2.5 s, past the hello answers'
+ * 250 ms window (103) and the mirror's resync gap, so a count taken from here on
+ * holds only what the test does next.
+ */
+async function settledSends(page: Page) {
+  let last = -1;
+  let since = 0;
+  await expect
+    .poll(
+      async () => {
+        const n = await sent(page);
+        if (n !== last) [last, since] = [n, Date.now()];
+        return Date.now() - since;
+      },
+      { intervals: [500], timeout: 30_000 },
+    )
+    .toBeGreaterThanOrEqual(2500);
+  return last;
+}
+
+/** Opens the presenter's room dialog and returns its follow and phone links. */
+async function roomLinks(presenter: Page) {
+  await presenter.getByRole("button", { name: "More actions" }).click();
+  await presenter.getByRole("menuitem", { name: "Remote and followers…" }).click();
+  const dialog = presenter.getByRole("dialog", { name: "Remote control" });
+  await expect(dialog.getByText("Room open")).toBeVisible();
+  const followUrl = await dialog.getByRole("textbox", { name: "Follow along link" }).inputValue();
+  const remoteUrl = await dialog.getByRole("textbox", { name: "Phone remote link" }).inputValue();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  return { followUrl, remoteUrl };
+}
+
+/** A phone remote on the room, connected; its heading is the title the state sends. */
+async function phoneRemote(context: BrowserContext, remoteUrl: string) {
+  const remote = await context.newPage();
+  await remote.setViewportSize({ width: 390, height: 844 });
+  await remote.goto(remoteUrl);
+  await expect(remote.getByRole("status").getByText("Connected")).toBeVisible();
+  return remote;
+}
+
+/**
+ * A presenter on the ### frame `detail` of the first point's column, with a room open,
+ * and a follower on that frame that records every frame its map makes current from
+ * then on, however briefly (`shown`). `more` is Markdown added at the end of the
+ * document, with `frameCount` frames on the map in all. Both pages count their sends.
+ */
+async function followedOnDetail(context: BrowserContext, more = "", frameCount = 4) {
+  const doc =
+    "# Round trip\n\n## First point\n\nAlpha.\n\n### Detail\n\nDeep.\n\n## Second point\n\nBeta.\n";
+  await fakeRelay(context);
+  const presenter = await context.newPage();
+  await countSends(presenter);
+  // A paste, not a #doc= link: the reload must find the document and a slide address.
+  await ready(presenter);
+  await replaceSource(presenter, doc + more);
+  await presenter.getByRole("radio", { name: "Map" }).click();
+  await expect(frames(presenter)).toHaveCount(frameCount);
+  await mapRegion(presenter).focus();
+  await presenter.keyboard.press("Home");
+  await expect(current(presenter)).toHaveAttribute("data-map-frame", "round-trip");
+  for (const id of ["first-point", "detail"]) {
+    await presenter.keyboard.press("ArrowRight");
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", id);
+  }
+  await expect.poll(() => new URL(presenter.url()).searchParams.get("frame")).toBe("detail");
+  await expect.poll(() => hash(presenter)).toBe("#first-point/1");
+
+  const { followUrl, remoteUrl } = await roomLinks(presenter);
+  const follower = await context.newPage();
+  // The follower says hello again at the first state of the reloaded presenter, a new
+  // sender (decision 111), so its sends tell a test that this state arrived.
+  await countSends(follower);
+  await ready(follower, followUrl);
+  await expect(frames(follower)).toHaveCount(frameCount);
+  await expect(current(follower)).toHaveAttribute("data-map-frame", "detail");
+  await follower.evaluate(() => {
+    const shown: string[] = [];
+    Reflect.set(window, "__docwalkShown", shown);
+    new MutationObserver((records) => {
+      for (const { target, oldValue } of records)
+        if (oldValue === null && target instanceof Element)
+          shown.push(target.getAttribute("data-map-frame") ?? "");
+    }).observe(document.body, {
+      subtree: true,
+      attributeFilter: ["aria-current"],
+      attributeOldValue: true,
+    });
+  });
+  const shown = () => follower.evaluate(() => Reflect.get(window, "__docwalkShown") as string[]);
+  return { presenter, follower, remoteUrl, shown };
+}
+
+/**
+ * Reloads the presenter with its map's code held back and opens the room again, so the
+ * room's first state goes out before the map can report a frame. Returns once the
+ * follower has taken that state; the map draws when `release` is called.
+ */
+async function reloadWithMapHeld(presenter: Page, follower: Page) {
+  const sentBefore = await sent(follower);
+  const frame = new URL(presenter.url()).searchParams.get("frame");
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  // On a reload WebKit takes the page's scripts from its memory cache and asks no route,
+  // whatever the cache headers and Playwright's cache switch say, so a route on the chunk
+  // holds nothing there. The map's stylesheet still goes to the network, and Vite's
+  // preload helper imports the chunk only once that stylesheet has loaded. Firefox's
+  // `document.fonts.ready` waits for a pending stylesheet and the deck measures after it
+  // (rule 4), so Chromium and Firefox keep the hold on the chunk.
+  const webkit = presenter.context().browser()?.browserType().name() === "webkit";
+  await presenter.route(webkit ? MAP_STYLESHEET : MAP_CHUNK, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await presenter.reload();
+  await expect(presenter.locator(".docwalk-statusbar")).toContainText(/\d+ slides?/, {
+    timeout: 30_000,
+  });
+  await expect(app(presenter)).toHaveAttribute("data-view", "map");
+  expect(new URL(presenter.url()).searchParams.get("frame")).toBe(frame);
+  await roomLinks(presenter);
+  await expect.poll(() => sent(follower), { timeout: 15_000 }).toBeGreaterThan(sentBefore);
+  await expect(frames(presenter), "the map has not drawn yet").toHaveCount(0);
+  return release;
+}
 
 test.describe("a follow screen while the presenter is on the map (decision 150)", () => {
   // Only where the camera ends matters here, never the move on its way.
@@ -1045,6 +1260,155 @@ test.describe("a follow screen while the presenter is on the map (decision 150)"
     await follower.bringToFront();
     await expect(frames(follower)).toHaveCount(3);
     await expect(current(follower)).toHaveAttribute("data-map-frame", "first-point");
+  });
+
+  test("a presenter reloaded on a ### frame keeps the follower there while its map loads (decision 159)", async ({
+    context,
+  }) => {
+    // The room's first state after a reload can go out before the map has drawn and
+    // reported its frame. Without a frame in it, the follower left the ### frame for
+    // its column's head and came back only when the presenter's map reported.
+    const { presenter, follower, remoteUrl, shown } = await followedOnDetail(context);
+    const remote = await phoneRemote(context, remoteUrl);
+    const title = remote.getByRole("heading", { level: 1 });
+    await expect(title).toHaveText("Detail");
+    const release = await reloadWithMapHeld(presenter, follower);
+    release();
+
+    await expect(frames(presenter)).toHaveCount(4, { timeout: 30_000 });
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "detail");
+    await follower.bringToFront();
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "detail");
+    expect(
+      (await shown()).filter((id) => id !== "detail"),
+      "frames the follower showed",
+    ).toEqual([]);
+    // The map's report names the frame the link named: its title must still reach the
+    // phone, which reads the frame's title on the map (decision 179).
+    await remote.bringToFront();
+    await expect(title).toHaveText("Detail", { timeout: 10_000 });
+  });
+
+  test("a phone's Next before the reloaded presenter's map draws takes the follower to the next column, not the link's frame (decision 159)", async ({
+    context,
+  }) => {
+    // Until the map reports, the link's frame stands in for it only while the deck is on
+    // the link's section. A step that turns the deck to the next section leaves it behind,
+    // as the map itself will when it opens there.
+    const { presenter, follower, remoteUrl, shown } = await followedOnDetail(context);
+    const remote = await phoneRemote(context, remoteUrl);
+    const release = await reloadWithMapHeld(presenter, follower);
+    const before = await settledSends(presenter);
+
+    await remote.getByRole("button", { name: "Next" }).click();
+    await expect(remote.getByRole("heading", { level: 1 })).toHaveText("Second point");
+    await follower.bringToFront();
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "second-point");
+    await expect(frames(presenter), "the map has not drawn yet").toHaveCount(0);
+    // One press, one state (decisions 152 and 179): a stand-in read from the deck as it
+    // was before the step sent a second state to take the frame back. The page sends
+    // frames: a state goes out under the view key and under the control key, and the
+    // slide change clears the mirror's marks in one frame more (`transmit` in client.ts),
+    // so one state is 3 sends here and a second state would make 5.
+    expect((await settledSends(presenter)) - before, "one state (2 frames) and one clear").toBe(3);
+    release();
+
+    await expect(frames(presenter)).toHaveCount(4, { timeout: 30_000 });
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "second-point");
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "second-point");
+    expect(await shown(), "frames the follower showed").toEqual(["second-point"]);
+  });
+
+  test("a reloaded link whose frame lies in another section sends followers no frame (decision 159)", async ({
+    context,
+  }) => {
+    // The map opens such a link on the hash's section (153). The deck plan does not place
+    // `other` inside "First point", so the room names no frame for it either: followers
+    // must never land on a frame of another column than the presenter's.
+    const { presenter, follower, shown } = await followedOnDetail(
+      context,
+      "\n### Other\n\nGamma.\n",
+      5,
+    );
+    // A hand-made link, or one from before an edit: the hash stays on "First point".
+    await presenter.evaluate(() => {
+      const url = new URL(location.href);
+      url.searchParams.set("frame", "other");
+      history.replaceState(history.state, "", url);
+    });
+    expect(new URL(presenter.url()).hash).toBe("#first-point/1");
+    const release = await reloadWithMapHeld(presenter, follower);
+    await follower.bringToFront();
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "first-point");
+    release();
+
+    await presenter.bringToFront();
+    await expect(frames(presenter)).toHaveCount(5, { timeout: 30_000 });
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "first-point");
+    await follower.bringToFront();
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "first-point");
+    expect(await shown(), "frames the follower showed").not.toContain("other");
+  });
+
+  test("a follower of a presenter with a moved frame shows the plain column and lands on the presenter's frame (decision 158)", async ({
+    context,
+  }) => {
+    // Both pages share the browser's storage and open the same text, so the presenter's
+    // layout is stored under the follower's document key too, before the follower's map
+    // opens: the room sends frame ids only, and a follow screen reads no layout.
+    await fakeRelay(context);
+    const presenter = await context.newPage();
+    await ready(presenter, `/?view=map${docLink(SHORT_DOC).slice(1)}`);
+    await expect(frames(presenter)).toHaveCount(3);
+    await expect(frames(presenter).first()).toBeVisible({ timeout: 30_000 });
+    await mapRegion(presenter).focus();
+    await presenter.keyboard.press("End");
+    const moved = (page: Page) => mapRegion(page).locator('[data-map-frame="second-point"]');
+    await expect.poll(() => inPane(presenter, moved(presenter))).toBe(true);
+    await presenter.getByRole("button", { name: "Arrange frames" }).click();
+    const from = await boxOf(moved(presenter));
+    const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+    await presenter.mouse.move(start.x, start.y);
+    await presenter.mouse.down();
+    for (let i = 1; i <= 10; i++) await presenter.mouse.move(start.x + 20 * i, start.y);
+    await presenter.mouse.up();
+    await expect
+      .poll(
+        async () => (await boxOf(moved(presenter))).x - (await boxOf(frames(presenter).first())).x,
+      )
+      .toBeGreaterThan(150);
+    await expect.poll(() => storedPlaces(presenter)).toHaveLength(1);
+    // Escape ends the mode.
+    await presenter.keyboard.press("Escape");
+    await expect(mapRegion(presenter)).not.toHaveAttribute("data-arrange");
+
+    await presenter.getByRole("button", { name: "More actions" }).click();
+    await presenter.getByRole("menuitem", { name: "Remote and followers…" }).click();
+    const dialog = presenter.getByRole("dialog", { name: "Remote control" });
+    await expect(dialog.getByText("Room open")).toBeVisible();
+    const followUrl = await dialog.getByRole("textbox", { name: "Follow along link" }).inputValue();
+    await dialog.getByRole("button", { name: "Close" }).click();
+    const follower = await context.newPage();
+    await ready(follower, followUrl);
+    // Home, then End: the route walks back to the moved frame, and the follower follows.
+    await presenter.bringToFront();
+    await mapRegion(presenter).focus();
+    await presenter.keyboard.press("Home");
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "round-trip");
+    await presenter.keyboard.press("End");
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "second-point");
+
+    await follower.bringToFront();
+    await expect(frames(follower)).toHaveCount(3);
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "second-point");
+    await expect.poll(() => inPane(follower, current(follower))).toBe(true);
+    const top = await boxOf(frames(follower).first());
+    for (const frame of [frames(follower).nth(1), moved(follower)]) {
+      const box = await boxOf(frame);
+      expect(Math.abs(box.x - top.x), "the plain column").toBeLessThan(1);
+      expect(box.y).toBeGreaterThan(top.y + top.height);
+    }
+    await expect(follower.getByRole("button", { name: "Arrange frames" })).toHaveCount(0);
   });
 });
 
@@ -1357,5 +1721,93 @@ test.describe("presenting the map full screen (decision 154)", () => {
     await expect(frames(follower)).toHaveCount(3);
     await expect(current(follower)).toHaveAttribute("data-map-frame", frame!);
     await expect(follower.getByRole("button", { name: "Present the map" })).toHaveCount(0);
+  });
+});
+
+test.describe("arranging frames by hand (decision 158)", () => {
+  // Only where the camera ends matters here, never the move on its way.
+  test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+
+  test("a frame dragged beside the column with the mouse stays there after a reload; Reset layout puts it back, and a reload keeps the column", async ({
+    page,
+  }) => {
+    await ready(page, `/?view=map${docLink(SHORT_DOC).slice(1)}`);
+    await expect(frames(page)).toHaveCount(3);
+    const first = frames(page).first();
+    await expect(first).toBeVisible({ timeout: 30_000 });
+    const other = mapRegion(page).locator('[data-map-frame="first-point"]');
+    const moved = mapRegion(page).locator('[data-map-frame="second-point"]');
+    // Zoomed out as far as the map goes, so a frame's width fits beside the column.
+    const pane = await boxOf(mapRegion(page));
+    await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2);
+    await page.keyboard.down("Control");
+    for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 400);
+    await page.keyboard.up("Control");
+    await expect.poll(async () => (await boxOf(first)).width).toBeLessThan(pane.width / 2);
+    await afterFrames(page);
+
+    const arrange = page.getByRole("button", { name: "Arrange frames" });
+    await arrange.click();
+    await expect(arrange).toHaveAttribute("aria-pressed", "true");
+    const column = await boxOf(first);
+    const from = await boxOf(moved);
+    const dx = from.width + 40;
+    // The part of the frame inside the pane: zoomed out, its lower half can lie below it.
+    const start = {
+      x: from.x + from.width / 2,
+      y: (from.y + Math.min(from.y + from.height, pane.y + pane.height)) / 2,
+    };
+    expect(start.y, "the press lies on the frame in the pane").toBeGreaterThan(from.y + 10);
+    expect(start.x + dx, "the drop lies in the window").toBeLessThan(1440);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i++) await page.mouse.move(start.x + (dx * i) / 10, start.y);
+    await page.mouse.up();
+    await expect.poll(async () => Math.abs((await boxOf(moved)).x - (from.x + dx))).toBeLessThan(2);
+    const dropped = await boxOf(moved);
+    expect(Math.abs(dropped.y - from.y)).toBeLessThan(2);
+    expect(dropped.x, "beside the column").toBeGreaterThan(column.x + column.width);
+    // A drop writes at once; the reload must not race it.
+    await expect.poll(() => storedPlaces(page)).toHaveLength(1);
+    const [place] = await storedPlaces(page);
+    expect(place?.id).toBe("second-point");
+    expect(place?.x).toBeGreaterThan(1280);
+
+    await page.reload();
+    await expect(frames(page)).toHaveCount(3);
+    await expect(first).toBeVisible({ timeout: 30_000 });
+    await expect(mapRegion(page)).not.toHaveAttribute("data-arrange");
+    // Where it was dropped: beside the column, as far from the first frame, at any scale.
+    const a = await boxOf(first);
+    const scale = a.width / column.width;
+    await expect
+      .poll(async () => Math.abs((await boxOf(moved)).x - a.x - (dropped.x - column.x) * scale))
+      .toBeLessThan(2);
+    const b = await boxOf(moved);
+    expect(b.x).toBeGreaterThan(a.x + a.width);
+    expect(Math.abs(b.y - a.y - (dropped.y - column.y) * scale)).toBeLessThan(2);
+    expect(Math.abs((await boxOf(other)).x - a.x), "the other frames keep the column").toBeLessThan(
+      1,
+    );
+
+    await arrange.click();
+    await page.getByRole("button", { name: "Reset layout" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Reset the map layout?" });
+    await dialog.getByRole("button", { name: "Reset layout" }).click();
+    await expect(dialog).toBeHidden();
+    await expect
+      .poll(async () => Math.abs((await boxOf(moved)).x - (await boxOf(first)).x))
+      .toBeLessThan(1);
+    await expect.poll(() => storedPlaces(page)).toEqual([]);
+
+    await page.reload();
+    await expect(frames(page)).toHaveCount(3);
+    await expect(first).toBeVisible({ timeout: 30_000 });
+    const top = await boxOf(first);
+    for (const frame of [other, moved]) {
+      const box = await boxOf(frame);
+      expect(Math.abs(box.x - top.x), "one column").toBeLessThan(1);
+      expect(box.y).toBeGreaterThan(top.y + top.height);
+    }
   });
 });

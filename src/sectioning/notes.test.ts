@@ -70,12 +70,27 @@ describe("which section owns a note", () => {
     expect(by).toEqual({ intro: ["Mine."] });
   });
 
-  test("a comment-only part after the first slide still opens one and hands its note on (79)", () => {
+  test("a comment-only part after the first slide opens no slide; its note joins the slide before (202)", () => {
+    // Row 79 gave it a blank slide that handed the note to the next one.
     const { ids, by } = notesOf(
       "Opening words.\n\n---\n\n<!-- Later. -->\n\n---\n\n## One\n\nText.\n",
     );
-    expect(ids).toEqual(["intro", "slide-2", "one"]);
-    expect(by).toEqual({ one: ["Later."] });
+    expect(ids).toEqual(["intro", "one"]);
+    expect(by).toEqual({ intro: ["Later."] });
+  });
+
+  test("a comment-only part between two breaks under a heading gives its note to that slide (202)", () => {
+    const { ids, by } = notesOf("## One\n\nA.\n\n---\n\n<!-- Between. -->\n\n---\n\nB.\n");
+    expect(ids).toEqual(["one", "one-part-3"]);
+    expect(by).toEqual({ one: ["Between."] });
+  });
+
+  test("the part's notes follow the slide's own, in document order, at a section's end too (202)", () => {
+    const { ids, by } = notesOf(
+      "## One\n\n<!-- first -->\n\nA.\n\n---\n\n<!-- second -->\n\n<!-- eslint-disable -->\n\n## Two\n\nB.\n\n---\n\n<!-- last -->\n",
+    );
+    expect(ids).toEqual(["one", "two"]);
+    expect(by).toEqual({ one: ["first", "second"], two: ["last"] });
   });
 
   test("an unclosed comment at the top is not a comment, so its slide stays", () => {

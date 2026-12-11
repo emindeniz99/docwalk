@@ -10,11 +10,27 @@ import "../styles.css";
 import type { FocusEvent } from "../annotate/mirrorTypes";
 import { observeFocus } from "../deck/focusEvents";
 import { parseMarkdown } from "../sectioning/sectionize";
-import { fitFrame } from "./camera";
+import { clamp, fitFrame, holdCorner } from "./camera";
 import { COLUMN_GAP, FRAME_GAP, FRAME_WIDTH, mapColumns, mapPlan, placeFrames } from "./layout";
 import MapView from "./MapView";
 import { MOVE_MS } from "./route";
-import { frame, frameEl, frames, mapContainer, mermaidLoad, para, PANE } from "./testMap";
+import {
+  boundsOf,
+  cameraOf,
+  drawnAt,
+  frame,
+  frameEl,
+  frames,
+  layoutKey,
+  mapContainer,
+  mermaidLoad,
+  para,
+  PANE,
+  paneSize,
+  placeOn,
+  same,
+  storeLayout,
+} from "./testMap";
 
 /**
  * Decision 142 and its corrections in 143: the map view places the frames
@@ -131,25 +147,17 @@ const off = (actual: number, expected: number) => Math.abs(actual - expected);
 
 /**
  * A wheel event sent to whatever is under the point, as a real wheel is.
- * Returns whether it was prevented. The constructor refuses a non-finite
- * delta, so such a delta is put on the event afterwards, as a broken
- * source could hand it over.
+ * Returns whether it was prevented.
  */
 function wheelAt(x: number, y: number, init: WheelEventInit): boolean {
   const target = document.elementFromPoint(x, y) ?? document.body;
-  const finite = Object.entries(init).filter(
-    ([, v]) => typeof v !== "number" || Number.isFinite(v),
-  );
   const event = new WheelEvent("wheel", {
     clientX: x,
     clientY: y,
     bubbles: true,
     cancelable: true,
-    ...Object.fromEntries(finite),
+    ...init,
   });
-  for (const [key, value] of Object.entries(init))
-    if (typeof value === "number" && !Number.isFinite(value))
-      Object.defineProperty(event, key, { value });
   target.dispatchEvent(event);
   return event.defaultPrevented;
 }
@@ -458,27 +466,6 @@ describe("the wheel and a trackpad pinch (decisions 127 and 142)", () => {
       const down = Math.min(map.bottom, p.bottom) - Math.max(map.top, p.top);
       expect(across, `${JSON.stringify(delta)}`).toBeGreaterThanOrEqual(63);
       expect(down, `${JSON.stringify(delta)}`).toBeGreaterThanOrEqual(63);
-    }
-  });
-
-  test("a broken delta (NaN, Infinity) leaves every frame drawn at a finite place", async () => {
-    const { container, pane } = await mountMap(DOC);
-    const p = pane.getBoundingClientRect();
-    for (const init of [
-      { deltaY: Number.NaN },
-      { deltaY: Number.POSITIVE_INFINITY },
-      { deltaX: Number.NEGATIVE_INFINITY },
-      { deltaY: Number.NaN, ctrlKey: true },
-      { deltaY: Number.POSITIVE_INFINITY, ctrlKey: true },
-    ]) {
-      wheelAt(p.left + 50, p.top + 50, init);
-      await frames(2);
-      const box = boxOf(container, "alpha");
-      for (const v of [box.left, box.top, box.width, box.height])
-        expect(Number.isFinite(v)).toBe(true);
-      expect(box.width).toBeGreaterThan(0);
-      const transform = getComputedStyle(frameEl(container, "alpha").parentElement!).transform;
-      expect(transform).not.toMatch(/nan|infinity/i);
     }
   });
 });
@@ -1166,4 +1153,126 @@ describe("placing at once (decision 144)", () => {
     frameEl(container, "alpha").querySelector(".docwalk-slide-body")!.append(more);
     await expect.poll(() => boxOf(container, "alpha-detail").top).toBeGreaterThan(detailTop + 10);
   });
+});
+
+interface LayoutMount {
+  container: HTMLElement;
+  pane: HTMLElement;
+  layer: HTMLElement;
+  /** Renders again with `markdown` and the document key `key`, as an edit or a key that resolves does. */
+  show: (markdown: string, key: string | null) => void;
+}
+
+/** MapView with a document key for its stored layout (decision 158), once its first frame is shown. */
+async function mountLayout(
+  markdown: string,
+  key: string | null,
+  size = PANE,
+): Promise<LayoutMount> {
+  const container = await mapContainer(size);
+  const root = createRoot(container);
+  reactRoot = root;
+  const show = (md: string, k: string | null) =>
+    act(() => root.render(h(MapView, { root: parseMarkdown(md), layoutKey: k })));
+  show(markdown, key);
+  const pane = container.querySelector<HTMLElement>(".docwalk-map-pane")!;
+  const layer = container.querySelector<HTMLElement>(".docwalk-map-layer")!;
+  await expect.poll(() => layer.hasAttribute("data-placed"), { timeout: 20_000 }).toBe(true);
+  await frames(2);
+  return { container, pane, layer, show };
+}
+
+const DOC_IDS = ["alpha", "alpha-detail", "beta", "gamma", "gamma-detail"];
+const placesOf = (container: HTMLElement) =>
+  new Map(DOC_IDS.map((id) => [id, placeOn(container, id)]));
+
+describe("a stored layout (decision 158)", () => {
+  test("a stored layout puts a moved frame at its place and leaves its slot empty", async () => {
+    // The plain column first, under a key with no record, then the key whose record moves beta.
+    const m = await mountLayout(DOC, layoutKey());
+    const column = placesOf(m.container);
+    expect(column.get("beta")!.x, "beta's slot is in the column").toBe(0);
+    const key = layoutKey();
+    await storeLayout(key, { beta: { x: 1500, y: 100 } });
+    m.show(DOC, key);
+    await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+    for (const id of DOC_IDS.filter((other) => other !== "beta")) {
+      expect(placeOn(m.container, id), `${id} keeps its slot`).toEqual(column.get(id));
+    }
+    expect(boundsOf(m.layer).width).toBe(1500 + FRAME_WIDTH);
+  });
+
+  test("a layout that arrives after the map opened keeps the current frame's top-left on screen", async () => {
+    // 155's anchoring with x: the frame being read does not jump when its stored place lands.
+    const m = await mountLayout(DOC, null);
+    const before = cameraOf(m.layer);
+    const box = frameEl(m.container, "alpha").getBoundingClientRect();
+    const key = layoutKey();
+    await storeLayout(key, { alpha: { x: 1500, y: 300 } });
+    m.show(DOC, key);
+    await drawnAt(m.container, "alpha", { x: 1500, y: 300 });
+    const expected = clamp(
+      holdCorner(before, { x: 0, y: 0 }, { x: 1500, y: 300 }),
+      boundsOf(m.layer),
+      paneSize(m.pane),
+    );
+    expect(same(cameraOf(m.layer), expected), "the camera held alpha's corner").toBe(true);
+    const after = frameEl(m.container, "alpha").getBoundingClientRect();
+    expect(off(after.left, box.left)).toBeLessThan(0.5);
+    expect(off(after.top, box.top)).toBeLessThan(0.5);
+  });
+
+  test("a frame whose id is not stored stays in its slot after an edit adds it", async () => {
+    const key = layoutKey();
+    await storeLayout(key, { beta: { x: 1500, y: 100 } });
+    const m = await mountLayout(DOC, key);
+    await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+    m.show(`${DOC}\n## Delta\n\n${para("Delta", 2)}\n`, key);
+    await expect.poll(() => frameEl(m.container, "delta")).not.toBeNull();
+    await frames(3);
+    const delta = placeOn(m.container, "delta");
+    const above = placeOn(m.container, "gamma-detail");
+    const aboveHeight = Number.parseFloat(
+      getComputedStyle(frameEl(m.container, "gamma-detail")).height,
+    );
+    expect(delta.x).toBe(0);
+    expect(off(delta.y, above.y + Math.ceil(aboveHeight) + COLUMN_GAP)).toBeLessThanOrEqual(1);
+    expect(placeOn(m.container, "beta")).toEqual({ x: 1500, y: 100 });
+  });
+
+  test("a record for ids the map no longer has changes nothing", async () => {
+    // "gone" was a heading an edit renamed: its place waits, and the map draws the column.
+    const key = layoutKey();
+    await storeLayout(key, { gone: { x: 3000, y: 0 }, beta: { x: 1500, y: 100 } });
+    const m = await mountLayout(DOC, key);
+    // Beta's place shows the record has been read.
+    await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+    expect(boundsOf(m.layer).width, "no room kept for gone").toBe(1500 + FRAME_WIDTH);
+    for (const id of DOC_IDS.filter((other) => other !== "beta")) {
+      expect(placeOn(m.container, id).x).toBe(0);
+    }
+  });
+
+  test(
+    "diagrams near a moved frame draw: a far frame moved beside the first is drawn at opening",
+    { timeout: 60_000 },
+    async () => {
+      // 157 and 176 read the placed rectangles, so a frame moved near the view is near.
+      const key = layoutKey();
+      await storeLayout(key, { far: { x: 1400, y: 0 } });
+      const m = await mountLayout(DIAGRAM_DOC, key);
+      await drawnAt(m.container, "far", { x: 1400, y: 0 });
+      expect(
+        same(
+          cameraOf(m.layer),
+          fitFrame({ x: 0, y: 0, width: FRAME_WIDTH }, boundsOf(m.layer), paneSize(m.pane)),
+        ),
+      ).toBe(true);
+      await expect
+        .poll(() => frameEl(m.container, "far").querySelector(".docwalk-diagram svg"), {
+          timeout: 20_000,
+        })
+        .not.toBeNull();
+    },
+  );
 });

@@ -87,6 +87,24 @@
   fill: var(--dw-color-primary);
 }
 
+/*
+ * Arranging frames (decision 158): a frame shows it can be picked up, over its
+ * text and links too, and the frame being dragged is drawn above the others.
+ */
+.docwalk-map-pane[data-arrange] .docwalk-map-frame,
+.docwalk-map-pane[data-arrange] .docwalk-map-frame * {
+  cursor: grab;
+}
+
+.docwalk-map-layer > .docwalk-map-frame[data-dragging],
+.docwalk-map-layer > .docwalk-map-frame[data-dragging] * {
+  cursor: grabbing;
+}
+
+.docwalk-map-layer > .docwalk-map-frame[data-dragging] {
+  z-index: 1;
+}
+
 /* The current frame's polite status: said, never seen. */
 .docwalk-map-status {
   position: absolute;
@@ -149,14 +167,32 @@
   margin-inline-start: auto;
 }
 
+/* "Arrange frames" (decision 158): a 44 px toggle before "Present the map", pressed while on. */
+.docwalk-map-arrange {
+  min-height: var(--dw-space-target);
+  margin-inline-start: auto;
+}
+
+.docwalk-map-arrange + .docwalk-map-present {
+  margin-inline-start: 0;
+}
+
+.docwalk-map-arrange[data-selected] {
+  border-color: var(--dw-color-primary);
+  background: var(--dw-color-primary);
+  color: var(--dw-color-on-primary);
+}
+
 /*
  * On a phone, where the bar also holds the outline's button and the section's
- * title, "Present the map" is its icon in a 44 px square; the words stay its
- * accessible name (decision 191), as the header's buttons do (styles.css).
- * Exit has no such label and keeps its word.
+ * title, "Present the map" and "Arrange frames" are their icons in 44 px
+ * squares; the words stay their accessible names (decisions 158 and 191), as
+ * the header's buttons do (styles.css). Exit has no such label and keeps its
+ * word.
  */
 @media (max-width: 640px) {
-  .docwalk-map-bar .docwalk-map-present:has(.docwalk-button-label) {
+  .docwalk-map-bar .docwalk-map-present:has(.docwalk-button-label),
+  .docwalk-map-bar .docwalk-map-arrange {
     justify-content: center;
     width: var(--dw-space-target);
     padding: 0;

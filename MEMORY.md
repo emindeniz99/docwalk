@@ -6,23 +6,19 @@ significant work; prune past ~100 lines. One dated line per entry; rewrite
 
 ## Now
 
-2026-11-13: v1 and the v2 workspace and agent work are built, and decision
-rows run to 137. In the fork since 2026-11-11: the simplification pass (125,
-126; `src/App.tsx` composes one hook per job), pan and zoom in the focus views
-(127, 128), focus views in the document view (129), small UX fixes (130, 131,
-133, 134), and a review of PR #5's feature code with its fixes (132, 135).
-Rows 133 and 134 and the Turkish "taşma notu" are proposed and wait for the
-owner. Map mode (136): PR #7 (steps 1 to 5, rows 139 to 150) was merged by the
-owner on 2026-11-16, who then chose 151, 172 and 174 and left the map to this
-fork (rows 152 to 169 are the map's range, 170 onward the owner's). On
-2026-11-25 the fork built ROADMAP "Map: to do" items 1 to 5: one column down
-the page (174, with 155 keeping the frame being read in place), the phone
-walking the map (152), followers and links naming the frame (153), "Present
-the map" (154), one tap slop (156), no diagrams at unreadable zoom (157), the
-shared laser trail, and the unknown-view note (172). Rows 152 to 157 are the
-lead's reading and wait for the owner. Item 6 (moving frames by hand) is
-"later" and needs its own row; real-device checks (2) and the next feature
-round (3) need the owner.
+2026-12-10: v1, the v2 workspace and agent work, and map mode (136) are
+built; the owner's `main` (0543771) holds decision rows to 200, PR #10's map
+follow-ups included. Rows 152 to 169 are the map's range in this fork, 170
+onward the owner's. The round of 2026-12-10
+adds, from 0543771: a focus view that leaves no overlay when its stage throws,
+one Escape handler for both Exit buttons (`useExitEscape`), the camera's dead
+guards removed, a comment-only part folded into the section before it (202),
+the follower kept on the link's frame after a presenter reload (159), moving
+frames by hand on the map (158), and the feature-gap survey re-checked
+(`docs/feature-gaps.md`). Rows 152 to 159 and 202 are the lead's reading and
+wait for the owner; 158's nine questions are in ROADMAP "Map: to do" item 6.
+Left for the owner: old `-1` slugs (no safe rule, options in ROADMAP), the
+diagram reload retry (needs a row), real-device checks.
 
 The project is public at github.com/emindeniz99/docwalk with the static
 build on GitHub Pages (`deploy-pages.yml` runs after CI passes on `main`, or
@@ -32,7 +28,7 @@ and the nightly Stryker run was fixed. Small safe changes go straight to
 
 `pnpm size` tracks only the app shell (index.html plus App's preloads);
 `e2e/perf.spec.ts` (Chromium) holds the default view's real download to
-a 3 MB warning and a 5 MB failure (decision 124; 994 kB used on 2026-11-11, shell 433.0 kB) and times open and
+a 3 MB warning and a 5 MB failure (decision 124; 994 kB used on 2026-11-11, shell 434.2 kB on 2026-12-10) and times open and
 repaginate, and fails if the first load carries the sign-in chunk (126). The
 1.5 s open budget still does not hold; the measurements are in ROADMAP "Still
 open in v1".
@@ -106,6 +102,7 @@ needs its own `node_modules` and a few pnpm settings (see Learnings, pnpm).
 - 2026-11-16: Chromium keeps a failed dynamic `import()` for the life of the page: clearing our own promise and importing again rejects at once with no request, so a test that fakes a load failure inside a module that did load proves nothing about a failed chunk. React Aria's `focusSafely` waits for running transitions only when focus last moved without a key or pointer ("virtual" modality: a screen reader, `element.focus()`), and loses count when a child's `transitioncancel` bubbles; a `transition-duration` above 0 on `*` starts a transition on every style change (`transition-property` defaults to `all`), which left the palette unfocused under reduced motion. `style.transform` read back in Chromium keeps six significant digits: compare cameras as numbers. A fast-check seed goes in as the second argument of `fcTest.prop` (`{ seed }`).
 - 2026-11-16: The map's keys listen on its pane, so an input that changes the map's state without a key or a mouse press (a wheel, a pinch, the palette) must move focus to the pane, or the Escape its status promises never arrives. A focus view that closes gives focus back to its block: if the map moved meanwhile, that `focusin` looks like a Tab into a far frame. `renderDiagrams`, the mirror layer and the annotation layer live on the deck's stage and are hidden with it on the map; map frames carry no `data-docwalk-id`, so nothing on the map is mirrored. A follower cannot receive a document too long for the room's link (the sample): follow tests use a short one.
 - 2026-11-25: Map in one column: any height change above the frame being read moves it, so `place()` anchors a frame (155); tests that check a frame once through `expect.poll` miss a jump that comes 150 ms later, so check after every diagram above has drawn. A step from the phone and a closing focus view both hand focus back to an old frame; `navigated` keeps the map on the new one.
+- 2026-12-10: `trim()` and `\s` take `&nbsp;` (U+00A0) as space, so a part holding only `&nbsp;` looked empty and lost its slide; `sectionize` tests "shown" text with `/[^ \t\r\n]/` (`SHOWN`). A state the presenter's host sends is two WebSocket frames, and a slide change adds a mirror clear: count sends by kind, not by frames. The room's frame comes from App's `mapNow`, which applies 159's stand-in; `useRemoteHost`'s `mapFrame` prop is only a fallback its unit tests use. To test what a page does before the map reports, hold the map's chunk with `page.route` and release it (`e2e/map.spec.ts`, decision 159). After a reload WebKit serves every script the page loaded before from its memory cache and asks no route, whatever the cache headers or Playwright's cache switch say (the protocol log shows `source: memory-cache`); stylesheets still reach the route, and Vite's preload helper imports a chunk only after its CSS has loaded, so hold the chunk's stylesheet there. Firefox's `document.fonts.ready` waits for a held stylesheet, which stalls the deck at "Rendering…". Firefox and WebKit install here with `PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright install --with-deps <engine>` once the environment allows `cdn.playwright.dev` and `playwright.download.prss.microsoft.com`. A viewer-state store read asynchronously must order its own writes after its read (one promise chain per key, kept across a gap in the key) and merge a late read with the page's moves, or a move before the read lands replaces the stored record (158).
 - 2026-12-03: `playwright install` deletes every build under `PLAYWRIGHT_BROWSERS_PATH` that no live file in its `.links` folder names. In the cloud container's shared `/opt/pw-browsers` no live link named the builds `main` uses, so add a build with `PLAYWRIGHT_SKIP_BROWSER_GC=1`. To blame a browser build, run one scratch script against the same `dist` with the old and the new Playwright (how the Firefox 159 crash in ROADMAP "Follow-ups" was pinned down).
 
 ## Done
@@ -145,3 +142,4 @@ needs its own `node_modules` and a few pnpm settings (see Learnings, pnpm).
 - 2026-12-04: Palette O key (`fix/palette-o-key`, merged, no decision row): React Aria's Autocomplete re-dispatches each key typed in its box as a new `KeyboardEvent` on the menu (or the virtually focused item) and cancels the original when that copy is cancelled. A window keydown listener therefore sees every typed letter a second time with a `role="menu"` target, which `isTextEntry` does not catch. `isOverviewKey` now skips targets inside `OVERLAY` (dialog, alertdialog, menu, listbox), as `annotationShortcut` already did; any new window letter shortcut needs the same check.
 - 2026-12-04: Refused comment texts (decision 200, `feat/refused-offers`, merged): `declineOffers` stores `{ id, sig }` (cyrb53 of the offered text, `cyrb53` in `anchors.ts`) through `CommentStore.refuse` in an optional `refused` list of the document's IndexedDB record; every write keeps only the refusals of comments the record still holds, and `mergeKeepingLocal` takes a `refused` predicate that holds such a copy back without offering it. The write lands after "Your text stays." shows, and WebKit dropped it when the page left at once (1 of 12 runs on four workers): an e2e test that leaves right after an answer waits for the record first (`storedRefusals` in `e2e/comments.spec.ts`).
 - 2026-12-04: Present and "Present the map" focus the deck or the pane as the view switches, in a passive effect (`usePresenting.ts`), so the 2026-12-03 note about waiting for focus after full screen no longer holds; a layout effect lost the palette's Present, because React Aria's modal makes the rest of the page `inert` until its own passive cleanup. A full screen that answers after Exit is left at once (178): the Vitest browser frame really enters full screen, and the App tests then could not resize the window. To hold full screen in a browser test, stub `requestFullscreen` with a promise the test settles (`holdFullscreen` in `presentFocus.browser.test.ts`). Two Playwright runs in one checkout share `test-results/`, and the second one's start broke the first one's traces (ENOENT on close).
+- 2026-12-10: Roadmap round (`claude/roadmap-fixes-2026-12-10`, then `claude/map-move-frames` for 158; focus throw, Exit's Escape, camera guards, rows 158, 159 and 202, the survey), each task in its own worktree from 0543771 and merged with `--no-ff` after an Opus review; frame-reload and move-frames took two review rounds each, and a final review read the assembled branch. 159's reload tests first failed on WebKit only (scripts from the memory cache past routes) and now hold the map's stylesheet there.

@@ -3,9 +3,13 @@
  * translation and a scale. Pure functions on plain numbers, so the unit tests
  * run without a DOM; the view composes them.
  *
- * Every input may be hostile or not ready: a pane of 0 by 0 before layout, a
- * map with no frames, NaN or Infinity from a bad event. No function returns
- * NaN or a non-finite number.
+ * The view hands over only what it measures: a pane's `clientWidth` and
+ * `clientHeight` (0 by 0 while hidden, at most about 2^25 px), the map's box
+ * from `placeFrames` (0 by 0 with no frames), and the finite numbers a
+ * browser puts on wheel and pointer events. From those, every function
+ * returns finite numbers. Two inputs may still be broken, and `zoomAt` reads
+ * them: a pointer the view could not place (NaN) and the factor of Safari's
+ * gesture.
  */
 
 import {
@@ -48,12 +52,6 @@ export const MAX_SCALE = 2;
 export const SCALE_FLOOR = 1e-3;
 
 /**
- * Lengths and coordinates are held to this size either way, far beyond any
- * map or screen, so every product and quotient here stays finite.
- */
-export const COORD_LIMIT = 1e15;
-
-/**
  * CSS pixels kept between a fitted frame or map and the pane's edges, so a
  * frame's border is not flush with the pane and does not read as cut off
  * (rule 3). At most a quarter of the pane, so a tiny pane keeps half its
@@ -79,34 +77,13 @@ export interface WheelInput extends WheelDelta {
   y: number;
 }
 
-/** A length: broken or negative is 0, huge is held to the limit. */
-function length(v: number): number {
-  return Number.isFinite(v) && v > 0 ? Math.min(v, COORD_LIMIT) : 0;
-}
-
-/** A coordinate: broken is 0 (or the fallback), huge is held to the limit. */
-function coord(v: number, fallback = 0): number {
-  return Number.isFinite(v) ? Math.min(COORD_LIMIT, Math.max(-COORD_LIMIT, v)) : fallback;
-}
-
-function sizeOf(s: Size): Size {
-  return { width: length(s.width), height: length(s.height) };
-}
-
 /** The margin on one axis of the pane. */
 function margin(pane: number): number {
   return Math.min(FIT_MARGIN, pane / 4);
 }
 
-/** A camera that can be drawn without bounds: a broken scale is 1, a tiny one the floor. */
-function readable(c: Camera): Camera {
-  const scale = Number.isFinite(c.scale) && c.scale > 0 ? Math.max(c.scale, SCALE_FLOOR) : 1;
-  return { x: coord(c.x), y: coord(c.y), scale };
-}
-
-/** The CSS transform for a camera, translation first; a broken field reads as the identity's. */
-export function cameraTransform(camera: Camera): string {
-  const { x, y, scale } = readable(camera);
+/** The CSS transform for a camera, translation first. */
+export function cameraTransform({ x, y, scale }: Camera): string {
   return `translate(${x}px, ${y}px) scale(${scale})`;
 }
 
@@ -117,12 +94,11 @@ export function cameraTransform(camera: Camera): string {
  * limit; with neither axis limiting it is 1.
  */
 export function minScale(bounds: Size, pane: Size): number {
-  const b = sizeOf(bounds);
-  const p = sizeOf(pane);
   let fit = 1;
-  if (p.width > 0 && b.width > 0) fit = Math.min(fit, (p.width - 2 * margin(p.width)) / b.width);
-  if (p.height > 0 && b.height > 0)
-    fit = Math.min(fit, (p.height - 2 * margin(p.height)) / b.height);
+  if (pane.width > 0 && bounds.width > 0)
+    fit = Math.min(fit, (pane.width - 2 * margin(pane.width)) / bounds.width);
+  if (pane.height > 0 && bounds.height > 0)
+    fit = Math.min(fit, (pane.height - 2 * margin(pane.height)) / bounds.height);
   return Math.max(SCALE_FLOOR, fit);
 }
 
@@ -130,27 +106,24 @@ export function minScale(bounds: Size, pane: Size): number {
 function clampAxis(pos: number, mapLength: number, pane: number, scale: number): number {
   const scaled = mapLength * scale;
   const overlap = Math.min(OVERLAP, scaled, pane);
-  return Math.min(pane - overlap, Math.max(overlap - scaled, coord(pos)));
+  return Math.min(pane - overlap, Math.max(overlap - scaled, pos));
 }
 
 function clampScale(scale: number, min: number): number {
-  const s = Number.isNaN(scale) ? 1 : scale;
-  return Math.min(MAX_SCALE, Math.max(min, s));
+  return Math.min(MAX_SCALE, Math.max(min, scale));
 }
 
 /**
- * The camera inside its limits: the scale between `minScale` and `MAX_SCALE`
- * (NaN reads as 1), then the position moved the least it must for the map's
- * box and the pane to overlap by `OVERLAP` on each axis (a broken coordinate
- * reads as 0). Clamping a clamped camera changes nothing.
+ * The camera inside its limits: the scale between `minScale` and `MAX_SCALE`,
+ * then the position moved the least it must for the map's box and the pane
+ * to overlap by `OVERLAP` on each axis. Clamping a clamped camera changes
+ * nothing.
  */
 export function clamp(camera: Camera, bounds: Size, pane: Size): Camera {
-  const b = sizeOf(bounds);
-  const p = sizeOf(pane);
-  const scale = clampScale(camera.scale, minScale(b, p));
+  const scale = clampScale(camera.scale, minScale(bounds, pane));
   return {
-    x: clampAxis(camera.x, b.width, p.width, scale),
-    y: clampAxis(camera.y, b.height, p.height, scale),
+    x: clampAxis(camera.x, bounds.width, pane.width, scale),
+    y: clampAxis(camera.y, bounds.height, pane.height, scale),
     scale,
   };
 }
@@ -161,10 +134,8 @@ export function clamp(camera: Camera, bounds: Size, pane: Size): Camera {
  * 176). A pane with no width or a frame with no width gives 1.
  */
 export function fitScale(frameWidth: number, pane: Size): number {
-  const p = sizeOf(pane);
-  const width = length(frameWidth);
-  const inner = p.width - 2 * margin(p.width);
-  return p.width > 0 && width > 0 ? Math.min(1, inner / width) : 1;
+  const inner = pane.width - 2 * margin(pane.width);
+  return pane.width > 0 && frameWidth > 0 ? Math.min(1, inner / frameWidth) : 1;
 }
 
 /**
@@ -176,28 +147,28 @@ export function fitFrame(
   bounds: Size,
   pane: Size,
 ): Camera {
-  const p = sizeOf(pane);
-  const width = length(rect.width);
-  const scale = fitScale(width, p);
+  const scale = fitScale(rect.width, pane);
   const camera = {
-    x: (p.width - width * scale) / 2 - coord(rect.x) * scale,
-    y: margin(p.height) - coord(rect.y) * scale,
+    x: (pane.width - rect.width * scale) / 2 - rect.x * scale,
+    y: margin(pane.height) - rect.y * scale,
     scale,
   };
   return clamp(camera, bounds, pane);
 }
 
-/** The map moved by (dx, dy) CSS pixels, clamped; a broken delta does not move it. */
+/** The map moved by (dx, dy) CSS pixels, clamped. */
 export function pan(camera: Camera, dx: number, dy: number, bounds: Size, pane: Size): Camera {
   const c = clamp(camera, bounds, pane);
-  return clamp({ x: c.x + coord(dx), y: c.y + coord(dy), scale: c.scale }, bounds, pane);
+  return clamp({ x: c.x + dx, y: c.y + dy, scale: c.scale }, bounds, pane);
 }
 
 /**
  * The scale multiplied by `factor` around the pane point `point`: the scale
  * is clamped first, and the map point under `point` stays under it unless
  * the overlap rule then moves the camera. A broken or non-positive factor
- * does not zoom; a broken pointer coordinate reads as the pane's centre.
+ * does not zoom: Safari's gesture hands its own `scale` over (MapView's
+ * `onGesture`). A broken pointer coordinate reads as the pane's centre:
+ * MapView's `local` gives NaN for an event without `clientX` or `clientY`.
  */
 export function zoomAt(
   camera: Camera,
@@ -206,25 +177,23 @@ export function zoomAt(
   bounds: Size,
   pane: Size,
 ): Camera {
-  const p = sizeOf(pane);
-  const c = clamp(camera, bounds, p);
+  const c = clamp(camera, bounds, pane);
   const f = Number.isFinite(factor) && factor > 0 ? factor : 1;
-  const scale = clampScale(c.scale * f, minScale(bounds, p));
+  const scale = clampScale(c.scale * f, minScale(bounds, pane));
   const k = scale / c.scale;
-  const px = coord(point.x, p.width / 2);
-  const py = coord(point.y, p.height / 2);
-  return clamp({ x: px - (px - c.x) * k, y: py - (py - c.y) * k, scale }, bounds, p);
+  const px = Number.isFinite(point.x) ? point.x : pane.width / 2;
+  const py = Number.isFinite(point.y) ? point.y : pane.height / 2;
+  return clamp({ x: px - (px - c.x) * k, y: py - (py - c.y) * k, scale }, bounds, pane);
 }
 
 /**
  * One wheel event (decisions 127 and 142): without Ctrl/Cmd it pans against
  * the delta, as a page scrolls, and with Shift a vertical wheel pans
  * sideways; with Ctrl/Cmd, which is also how a trackpad pinch arrives, it
- * zooms around the pointer by `zoomFactor`. A broken delta counts as 0.
+ * zooms around the pointer by `zoomFactor`.
  */
 export function wheel(camera: Camera, input: WheelInput, bounds: Size, pane: Size): Camera {
-  const raw = wheelPixels(input, sizeOf(pane));
-  const pixels = { x: coord(raw.x), y: coord(raw.y) };
+  const pixels = wheelPixels(input, pane);
   if (input.ctrlKey || input.metaKey) {
     const factor = zoomFactor(zoomDelta(pixels));
     return zoomAt(camera, factor, { x: input.x, y: input.y }, bounds, pane);
@@ -237,8 +206,7 @@ export function wheel(camera: Camera, input: WheelInput, bounds: Size, pane: Siz
  * Two fingers from `startTouches` (with `startCamera`) to `touches`: the
  * scale follows the ratio of the fingers' distances and the map point under
  * the start midpoint sits under the current midpoint, then the result is
- * clamped. Fingers that started on one point only pan. A broken touch
- * coordinate gives the start camera, clamped.
+ * clamped. Fingers that started on one point only pan.
  */
 export function pinch(
   startCamera: Camera,
@@ -248,14 +216,8 @@ export function pinch(
   pane: Size,
 ): Camera {
   const c = clamp(startCamera, bounds, pane);
-  const all = [...startTouches, ...touches];
-  if (!all.every((t) => Number.isFinite(t.x) && Number.isFinite(t.y))) return c;
-  const [a0, b0, a1, b1] = all.map((t) => ({ x: coord(t.x), y: coord(t.y) })) as [
-    Point,
-    Point,
-    Point,
-    Point,
-  ];
+  const [a0, b0] = startTouches;
+  const [a1, b1] = touches;
   const d0 = Math.hypot(b0.x - a0.x, b0.y - a0.y);
   const d1 = Math.hypot(b1.x - a1.x, b1.y - a1.y);
   const ratio = d0 > 0 ? d1 / d0 : 1;
@@ -268,17 +230,15 @@ export function pinch(
 
 /**
  * What the pane shows, in map units: the map point at the pane's top-left
- * corner and the pane's size over the scale. A broken camera field reads as
- * the identity's; a pane not laid out gives a rectangle of 0 by 0.
+ * corner and the pane's size over the scale. A pane not laid out gives a
+ * rectangle of 0 by 0.
  */
-export function visibleRect(camera: Camera, pane: Size): Size & Point {
-  const { x, y, scale } = readable(camera);
-  const p = sizeOf(pane);
+export function visibleRect({ x, y, scale }: Camera, pane: Size): Size & Point {
   return {
     x: (0 - x) / scale,
     y: (0 - y) / scale,
-    width: p.width / scale,
-    height: p.height / scale,
+    width: pane.width / scale,
+    height: pane.height / scale,
   };
 }
 
@@ -327,12 +287,39 @@ export function anchorFrame(
 }
 
 /**
- * The camera moved so a frame that stood at `fromY` and now stands at `toY`
- * keeps the place of its top on screen (decision 155). Only `y` changes; a
- * broken number leaves the camera as it is.
+ * The camera moved so a frame whose top-left corner stood at `from` and now
+ * stands at `to` keeps that corner's place on screen (decisions 155 and 158:
+ * a stored layout can move it sideways too). The scale does not change.
  */
-export function holdTop(camera: Camera, fromY: number, toY: number): Camera {
-  const { x, y, scale } = readable(camera);
-  const shift = (fromY - toY) * scale;
-  return Number.isFinite(shift) ? { x, y: y + shift, scale } : { x, y, scale };
+export function holdCorner({ x, y, scale }: Camera, from: Point, to: Point): Camera {
+  return { x: x + (from.x - to.x) * scale, y: y + (from.y - to.y) * scale, scale };
+}
+
+/**
+ * How far to move one axis so a span starting at `start` CSS px, `length`
+ * long, lies inside the pane's margins; a span longer than that room puts
+ * its start on the margin, so its start and as much of it as fits show.
+ */
+function intoView(start: number, length: number, pane: number): number {
+  const m = margin(pane);
+  const last = Math.max(m, pane - m - length);
+  return Math.min(last, Math.max(m, start)) - start;
+}
+
+/**
+ * The camera panned the least it must so `rect` lies inside the pane with
+ * `FIT_MARGIN` around it (decision 158: a frame moved with the arrow keys
+ * stays in view). A rect larger than the pane on an axis gets its top or
+ * left edge on the margin. The scale stays; the result is clamped.
+ */
+export function keepInView(
+  camera: Camera,
+  rect: Pick<FrameRect, "x" | "y" | "width" | "height">,
+  bounds: Size,
+  pane: Size,
+): Camera {
+  const c = clamp(camera, bounds, pane);
+  const dx = intoView(c.x + rect.x * c.scale, rect.width * c.scale, pane.width);
+  const dy = intoView(c.y + rect.y * c.scale, rect.height * c.scale, pane.height);
+  return clamp({ x: c.x + dx, y: c.y + dy, scale: c.scale }, bounds, pane);
 }

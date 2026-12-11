@@ -121,6 +121,43 @@ function frameHeight(measured: number | undefined, bare: boolean): number {
   return Math.max(bare ? 0 : MIN_FRAME_HEIGHT, Math.ceil(measured));
 }
 
+/** The largest stored coordinate, in map units (decision 158). */
+export const MAX_PLACE = 2 ** 20;
+
+/** Where a reader put a frame on the map: its top-left corner, in map units (decision 158). */
+export interface Place {
+  x: number;
+  y: number;
+}
+
+/** A stored coordinate in whole units from 0 to `MAX_PLACE`; NaN counts as 0. */
+function placeCoordinate(n: number): number {
+  return Number.isNaN(n) ? 0 : Math.round(Math.min(MAX_PLACE, Math.max(0, n)));
+}
+
+/** A place as the map draws it and a record stores it: whole units from 0 to `MAX_PLACE`. */
+export function clampPlace({ x, y }: Place): Place {
+  return { x: placeCoordinate(x), y: placeCoordinate(y) };
+}
+
+/** How far each arrow key moves a frame: one frame gap (decision 158). */
+const NUDGES: Readonly<Record<string, Place>> = {
+  ArrowLeft: { x: -FRAME_GAP, y: 0 },
+  ArrowRight: { x: FRAME_GAP, y: 0 },
+  ArrowUp: { x: 0, y: -FRAME_GAP },
+  ArrowDown: { x: 0, y: FRAME_GAP },
+};
+
+/**
+ * Where an arrow key moves a frame at `place` (decision 158, Keys): one
+ * frame gap that way, clamped to whole units from 0 to `MAX_PLACE`; null for
+ * any other key.
+ */
+export function nudge(place: Place, key: string): Place | null {
+  const step = Object.hasOwn(NUDGES, key) ? NUDGES[key] : undefined;
+  return step ? clampPlace({ x: place.x + step.x, y: place.y + step.y }) : null;
+}
+
 /**
  * Rectangles for the groups from the measured content heights, keyed by frame
  * id (decision 174): one column, every frame at x = 0, top to bottom in
@@ -128,21 +165,61 @@ function frameHeight(measured: number | undefined, bare: boolean): number {
  * (decision 191). `FRAME_GAP` separates the frames of a group, `COLUMN_GAP` the
  * last frame of a group from the first of the next. A frame's place depends
  * only on the frames before it in document order.
+ *
+ * A frame with a stored place starts there instead, and its slot in the
+ * column stays empty (decision 158). A frame that overlaps an earlier one
+ * moves straight down below it, plus `FRAME_GAP`, taking the earlier frames
+ * from the top down, until it overlaps none. `places` is never changed, so a
+ * frame pushed by a neighbour that grew comes back when it shrinks.
  */
 export function placeFrames(
   columns: readonly (readonly (Pick<MapFrame, "id"> & Partial<Pick<MapFrame, "headingOnly">>)[])[],
   heights: ReadonlyMap<string, number>,
+  places: ReadonlyMap<string, Place> = new Map(),
 ): MapPlacement {
   const frames: FrameRect[] = [];
   const bounds = { width: 0, height: 0 };
+  // Placed frames by top edge, so one pass from the top resolves a frame's overlaps.
+  const byTop: FrameRect[] = [];
+  let tallest = 0;
+  let slotBottom = 0;
   columns.forEach((column, c) => {
     column.forEach(({ id, headingOnly: bare = false }, row) => {
       const height = frameHeight(heights.get(id), bare);
-      const y = frames.length === 0 ? 0 : bounds.height + (row === 0 ? COLUMN_GAP : FRAME_GAP);
-      frames.push({ id, x: 0, y, width: FRAME_WIDTH, height, column: c, row });
-      bounds.width = FRAME_WIDTH;
-      bounds.height = y + height;
+      // Every frame's height counts in the column, so a moved frame leaves a hole.
+      const slot = frames.length === 0 ? 0 : slotBottom + (row === 0 ? COLUMN_GAP : FRAME_GAP);
+      slotBottom = slot + height;
+      const stored = places.get(id);
+      const place = stored ? clampPlace(stored) : null;
+      const x = place ? place.x : 0;
+      let y = place ? place.y : slot;
+      // A frame whose top is a whole frame height above `y` ends above it: skip those.
+      for (let i = firstBelow(byTop, y - tallest); i < byTop.length; i++) {
+        const other = byTop[i]!;
+        // Sorted by top: once one starts below this frame, so do the rest.
+        if (other.y >= y + height) break;
+        const across = other.x < x + FRAME_WIDTH && x < other.x + other.width;
+        if (across && y < other.y + other.height) y = other.y + other.height + FRAME_GAP;
+      }
+      const rect = { id, x, y, width: FRAME_WIDTH, height, column: c, row };
+      frames.push(rect);
+      byTop.splice(firstBelow(byTop, y), 0, rect);
+      tallest = Math.max(tallest, height);
+      bounds.width = Math.max(bounds.width, x + FRAME_WIDTH);
+      bounds.height = Math.max(bounds.height, y + height);
     });
   });
   return { frames, bounds };
+}
+
+/** The index of the first rect in `byTop` whose top lies below `y`. */
+function firstBelow(byTop: readonly FrameRect[], y: number): number {
+  let low = 0;
+  let high = byTop.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (byTop[mid]!.y <= y) low = mid + 1;
+    else high = mid;
+  }
+  return low;
 }
