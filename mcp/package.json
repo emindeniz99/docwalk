@@ -18,13 +18,13 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "valibot": "1.5.0",
+    "valibot": "1.6.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
     "typescript": "7.0.2",
-    "vite": "8.4.0",
+    "vite": "8.4.1",
     "vitest": "5.1.2"
   },
   "engines": {
