@@ -17,6 +17,7 @@ import {
   releaseImageSizes,
   settled,
   slideBodySize,
+  slideFonts,
   type SlideMeasurement,
 } from "./measure";
 import { renderDiagrams } from "./mermaid";
@@ -173,6 +174,8 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
     const stopClickToLoad = enableClickToLoad(revealEl);
 
     void (async () => {
+      // Asked for now, so the files arrive while the rest renders; `settled` waits for them.
+      void slideFonts(slidesEl);
       // Code colours, formulas and emoji load beside the diagrams (they touch
       // other nodes) and all finish before anything is measured (rule 4).
       // Colours change no line break; a grammar that fails to load leaves its

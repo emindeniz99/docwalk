@@ -141,7 +141,7 @@ const loadedFaces = () => [...document.fonts].filter((face) => face.status === "
  * A font that fails leaves its text in the fallback; one that is still loading
  * after `FONT_TIMEOUT_MS` does too, and `onLate` runs when it arrives.
  */
-async function slideFonts(root: ParentNode & Node, onLate?: () => void): Promise<void> {
+export async function slideFonts(root: ParentNode & Node, onLate?: () => void): Promise<void> {
   const type = getComputedStyle(document.documentElement);
   const families = SLIDE_TYPE.map((level) => type.getPropertyValue(`--dw-type-${level}-family`));
   // Temml's stylesheet sets script letters and primes in a font of its own.
