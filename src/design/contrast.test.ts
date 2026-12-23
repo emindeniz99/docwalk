@@ -77,6 +77,14 @@ describe("a marked code line in the focus view (decision 87)", () => {
   test("the bar beside a marked line passes 3:1 on the slide white", () => {
     expect(contrast(colors["note-ink"] ?? "", colors["slide"] ?? "")).toBeGreaterThanOrEqual(3);
   });
+
+  // Line numbers (decision 204): text like any other, read from the back of a room.
+  test.each([
+    ["slide-muted", "canvas"],
+    ["note-ink", "note-surface"],
+  ])("a line number in %s passes 4.5:1 on %s", (ink, fill) => {
+    expect(contrast(colors[ink] ?? "", colors[fill] ?? "")).toBeGreaterThanOrEqual(4.5);
+  });
 });
 
 /** sRGB mix of `fg` at `alpha` over `bg`, the way a browser composites `opacity`. */

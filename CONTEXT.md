@@ -95,6 +95,12 @@ Markdown or the address, and it is gone when the view closes (87). The
 presenter's line marks are mirrored to followers while the view is open
 (106). Code: `aria-pressed` on `.docwalk-code-line`.
 
+**Line number**: the number of a line in a code focus view, counted from 1
+and the same number its accessible name and the mirror use. The stylesheet
+draws it in the **gutter**, which stays at the start edge while the code
+scrolls sideways; a copy never holds it, and slides show none (204). Code:
+`data-line` on `.docwalk-code-line`.
+
 **Local folder**: a folder on disk the user opened through the File System
 Access API. Its files are saved only on Save or Ctrl/Cmd+S, and reload when
 they change on disk (58). Code: root `"folder"`.
@@ -272,6 +278,7 @@ Add a row here before introducing a new one.
 | diagram tour, step          | diyagram turu, adım         | "Tur" on the button                        |
 | focus view                  | odak görünümü               | "tam ekran" in the dialog's names          |
 | line mark                   | satır işareti               | the "Temizle" button removes them          |
+| line number                 | satır numarası              | in the code focus view                     |
 | mark, saved marks           | işaret, kayıtlı işaretler   | what the tools draw; "Sil" deletes them    |
 | mirror, mirrored            | yansıtma, yansıtılan        | the presenter's laser and marks on others  |
 | sketch                      | çizim                       |                                            |

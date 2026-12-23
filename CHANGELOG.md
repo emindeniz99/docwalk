@@ -87,7 +87,9 @@ The first release.
   a click or Enter opens it, Escape closes it, and focus returns to the
   block. Code and tables scroll and zoom their type, so a table wider than
   the slide can be read whole; in code you can click lines to mark them and
-  clear the marks. Images open only once loaded, so the click-to-load gate
+  clear the marks. The lines are numbered there and nowhere else; a number
+  stays in view while a long line scrolls sideways and never enters a copy.
+  Images open only once loaded, so the click-to-load gate
   for remote images is unchanged. While a view is open, O, the pen letters
   and the arrow keys do nothing outside it.
 - Followers see what the presenter points at and draws: the laser (the
