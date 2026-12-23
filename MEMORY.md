@@ -8,17 +8,17 @@ significant work; prune past ~100 lines. One dated line per entry; rewrite
 
 2026-12-10: v1, the v2 workspace and agent work, and map mode (136) are
 built; the owner's `main` (0543771) holds decision rows to 200, PR #10's map
-follow-ups included. Rows 152 to 169 are the map's range in this fork, 170
-onward the owner's. The round of 2026-12-10
+follow-ups included. Rows 152 to 169 are the map's range, 170
+onward the lead's. The round of 2026-12-10
 adds, from 0543771: a focus view that leaves no overlay when its stage throws,
 one Escape handler for both Exit buttons (`useExitEscape`), the camera's dead
-guards removed, a comment-only part folded into the section before it (202),
+guards removed, a comment-only part that opens no slide and hands its notes to
+the next one (202),
 the follower kept on the link's frame after a presenter reload (159), moving
 frames by hand on the map (158), and the feature-gap survey re-checked
 (`docs/feature-gaps.md`). Rows 152 to 159 and 202 are the lead's reading and
 wait for the owner; 158's nine questions are in ROADMAP "Map: to do" item 6.
-Left for the owner: old `-1` slugs (no safe rule, options in ROADMAP), the
-diagram reload retry (needs a row), real-device checks.
+Left for the owner: the diagram reload retry (needs a row), real-device checks.
 
 The project is public at github.com/emindeniz99/docwalk with the static
 build on GitHub Pages (`deploy-pages.yml` runs after CI passes on `main`, or
@@ -143,4 +143,4 @@ needs its own `node_modules` and a few pnpm settings (see Learnings, pnpm).
 - 2026-12-04: Refused comment texts (decision 200, `feat/refused-offers`, merged): `declineOffers` stores `{ id, sig }` (cyrb53 of the offered text, `cyrb53` in `anchors.ts`) through `CommentStore.refuse` in an optional `refused` list of the document's IndexedDB record; every write keeps only the refusals of comments the record still holds, and `mergeKeepingLocal` takes a `refused` predicate that holds such a copy back without offering it. The write lands after "Your text stays." shows, and WebKit dropped it when the page left at once (1 of 12 runs on four workers): an e2e test that leaves right after an answer waits for the record first (`storedRefusals` in `e2e/comments.spec.ts`).
 - 2026-12-04: Present and "Present the map" focus the deck or the pane as the view switches, in a passive effect (`usePresenting.ts`), so the 2026-12-03 note about waiting for focus after full screen no longer holds; a layout effect lost the palette's Present, because React Aria's modal makes the rest of the page `inert` until its own passive cleanup. A full screen that answers after Exit is left at once (178): the Vitest browser frame really enters full screen, and the App tests then could not resize the window. To hold full screen in a browser test, stub `requestFullscreen` with a promise the test settles (`holdFullscreen` in `presentFocus.browser.test.ts`). Two Playwright runs in one checkout share `test-results/`, and the second one's start broke the first one's traces (ENOENT on close).
 - 2026-12-04: Load flakes (`test/load-flakes`, decision 201, `docs/research/2026-12-04-load-flakes.md`): `taskset` to two cores also makes Vitest's default `maxWorkers` 1, so a pinned repro runs one browser file at a time and misses what `pnpm check` does (three at once); pass `--maxWorkers=3` (the note's script does). Fixed: pacing's `tick` uses `advanceTimersByTime` (the async form waits a real timer turn per fake timer), the presenter's fake audience answers hellos, the cpp test loads its grammar first, the sanitizer test waits for its image request, and the shiki watchdog no longer runs during a grammar load. The pen test (line 190) passed 65 of 65 and stays a candidate.
-- 2026-12-10: Roadmap round (`claude/roadmap-fixes-2026-12-10`, then `claude/map-move-frames` for 158; focus throw, Exit's Escape, camera guards, rows 158, 159 and 202, the survey), each task in its own worktree from 0543771 and merged with `--no-ff` after an Opus review; frame-reload and move-frames took two review rounds each, and a final review read the assembled branch. 159's reload tests first failed on WebKit only (scripts from the memory cache past routes) and now hold the map's stylesheet there.
+- 2026-12-10: Roadmap round (PR #17; focus throw, Exit's Escape, camera guards, rows 158, 159 and 202, the survey), each task in its own worktree from 0543771 and merged with `--no-ff` after an Opus review; frame-reload and move-frames took two review rounds each, and a final review read the assembled branch. 159's reload tests first failed on WebKit only (scripts from the memory cache past routes) and now hold the map's stylesheet there.

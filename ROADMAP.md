@@ -701,7 +701,7 @@ fork, merged with a merge commit.
      zooms by hand.
    - Done since, in item 9: the agent's next and previous, the frame's title
      on the phone, and full screen ending with the presenting. Done
-     2026-12-10 on `claude/roadmap-fixes-2026-12-10` (decision 159, the lead's reading): a
+     2026-12-10 in PR #17 (decision 159, the lead's reading): a
      presenter reloaded with `?view=map&frame=<id>` who reopens the room
      before the map has drawn sends the link's frame, so followers stay on
      it, and the phone gets the frame's title once the map reports. The
@@ -732,11 +732,12 @@ fork, merged with a merge commit.
    for `"map"` and slides for any other, keeps following, and the follow bar
    shows a fixed note, wrapped on a phone, that a reload shows the newer
    view.
-6. Done 2026-12-10 on `claude/map-move-frames` (decision 158, the lead's reading;
+6. Done 2026-12-10 in PR #17 (decision 158, the lead's reading;
    waits for the owner): moving frames by hand, as in Apple Freeform. An
    "Arrange frames" toggle in the map's bar and the palette; a mouse, pen or
    one finger drags a frame past the tap slop, and the arrow keys move the
-   current frame by one frame gap (WCAG 2.5.7), stored after a 500 ms pause.
+   current frame by one frame gap (WCAG 2.5.7), or past an earlier frame in
+   its way when there is room beyond it; each move is stored at once.
    A frame dropped over an earlier one is pushed down; nothing else moves
    during a drag. Places are viewer state per document in IndexedDB
    (`docwalk-map`, at most 500), never in the Markdown, the link or the room:
@@ -752,6 +753,11 @@ fork, merged with a merge commit.
    seeing a layout; a dialog before reset or an Undo notice; the words
    ("Çerçeveleri yerleştir", "Yerleşimi sıfırla"); a Shift + arrow step;
    a layout following a workspace rename or travelling in the zip export.
+   Two reviews of PR #17 led to fixes on `fix/pr17-follow-ups` (2026-12-23):
+   an arrow's move survives a reload on all three engines, a layout that
+   cannot be saved lasts for the page and not for one visit to the map, a
+   dragged frame stays under the pointer while the map changes, and the
+   status says where the arrows took a frame.
    Left: a reset confirmed while one document gives way to another clears
    the frames on screen but keeps the first document's record, and arrange
    mode does not block a long press's context menu as the laser does. Not
@@ -762,8 +768,8 @@ fork, merged with a merge commit.
    a failed module request for the life of the page, so a retry there needs
    another URL). Done 2026-11-25: the helpers the map's browser tests shared
    moved into `src/map/testMap.ts` (152 lines fewer; each file's own mount
-   harness stays, their props differ). Done 2026-12-10 on
-   `claude/roadmap-fixes-2026-12-10`: the camera no longer guards against NaN, infinities
+   harness stays, their props differ). Done 2026-12-10 in
+   PR #17: the camera no longer guards against NaN, infinities
    or 1e15-sized values, which no caller can send. Panes come from
    `clientWidth` and `clientHeight`, the map's box from `placeFrames`, and
    points and deltas from browser events, whose constructors refuse
@@ -808,7 +814,7 @@ fork, merged with a merge commit.
      names a frame only when it is not the one its section's address opens)
      and the two paths a frame takes out of the map (`onFrame` beside
      `onCurrent`, and the report kept both as state for the link and in a ref
-     for the room). Done 2026-12-10 on `claude/roadmap-fixes-2026-12-10`: Exit on the slides
+     for the room). Done 2026-12-10 in PR #17: Exit on the slides
      and Exit on the presented map share one Escape handler,
      `useExitEscape` in `src/shell/useExitEscape.ts`; each button keeps its
      markup and icon form (133, 191), and the app shell stayed at 433.6 kB.
@@ -1014,7 +1020,7 @@ smallest first; each needs a failing test before code:
     record, and a link or file that brings the same text again holds it back
     without offering or counting it. A different text is offered as before.
     Without IndexedDB the refusal lasts until the page closes.
-  - Fixed 2026-12-10 on `claude/roadmap-fixes-2026-12-10`: a stage constructor that throws
+  - Fixed 2026-12-10 in PR #17: a stage constructor that throws
     left the page inert under an overlay with no toolbar and no key handler.
     `mountView` in `src/deck/focus.ts` now removes the overlay, clears the
     `inert` it set and rethrows. A code block of 150,000 lines or more makes
