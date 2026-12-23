@@ -419,7 +419,7 @@ describe("comments on selected words (decision 208)", () => {
   /** The index of a document whose text under `## Storage` is `text`. */
   const withText = (text: string) => {
     const root = parseMarkdown("## Storage\n\nx\n\n## Risks\n\ny\n");
-    return buildAnchorIndex(root, sectionize(root), (slug) => (slug === "storage" ? text : ""));
+    return buildAnchorIndex(root, sectionize(root), (under) => (under === "storage" ? text : ""));
   };
 
   test("counts and groups with its heading while the words are there", () => {
@@ -430,9 +430,9 @@ describe("comments on selected words (decision 208)", () => {
       label: "Storage",
     });
     expect(anchorKey(words.anchor)).toBe(anchorKey({ kind: "heading", slug: "storage" }));
-    expect(openCounts([words, at({ anchor: { kind: "heading", slug: "storage" } })], index)).toEqual(
-      new Map([[anchorKey(words.anchor), 2]]),
-    );
+    expect(
+      openCounts([words, at({ anchor: { kind: "heading", slug: "storage" } })], index),
+    ).toEqual(new Map([[anchorKey(words.anchor), 2]]));
     expect(countBySection([words], index, new Map())).toEqual(new Map([["storage", 1]]));
   });
 

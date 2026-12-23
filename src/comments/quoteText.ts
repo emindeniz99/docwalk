@@ -8,7 +8,7 @@
 import type { Root, RootContent } from "mdast";
 import { purifyHtml } from "../deck/purify";
 import { BLOCK } from "../deck/slideText";
-import { replaceLoadedEmoji } from "../render/emoji";
+import { renderEmojiWith, type EmojiNames } from "../render/emoji";
 import { CLOBBER_PREFIX } from "../render/fragments";
 import { nodesToHtml } from "../render/toHtml";
 import type { SectionPlan } from "../sectioning/sectionize";
@@ -91,20 +91,21 @@ function repeatedHeader(body: ParentNode, before: ParentNode | undefined): Eleme
 /** The text under each heading comments attach to; text above the first one counts under it. */
 export function readText(surface: ParentNode, { headings, bySlug }: Headings) {
   const lines = new Map<string, Line>();
-  let line: Line | null = null;
   const under = (slug: string) => {
-    line = lines.get(slug) ?? new Line();
+    const line = lines.get(slug) ?? new Line();
     lines.set(slug, line);
+    return line;
   };
-  if (headings[0]) under(headings[0].slug);
+  // Without a heading there is nothing to keep the words under: they go nowhere.
+  let line = headings[0] ? under(headings[0].slug) : new Line();
 
   let skip: Element | null = null;
   const walk = (node: Node): void => {
     if (node.nodeType === Node.TEXT_NODE) {
       const { data } = node as Text;
       for (const { 0: run, index } of data.matchAll(/\s+|\S+/g)) {
-        if (/^\s/.test(run)) line?.gap(node as Text, index);
-        else line?.put(run, node as Text, index);
+        if (/^\s/.test(run)) line.gap(node as Text, index);
+        else line.put(run, node as Text, index);
       }
       return;
     }
@@ -113,18 +114,18 @@ export function readText(surface: ParentNode, { headings, bySlug }: Headings) {
     if (el === skip || el.matches(SKIPPED)) return;
     if (/^H[1-6]$/.test(el.tagName) && el.id.startsWith(CLOBBER_PREFIX)) {
       const slug = el.id.slice(CLOBBER_PREFIX.length);
-      if (bySlug.has(slug)) under(slug);
+      if (bySlug.has(slug)) line = under(slug);
     }
     const block = BLOCK.has(el.tagName);
-    if (block) line?.gap();
-    if (el.matches(DRAWN)) line?.put(SIGN, null, 0);
+    if (block) line.gap();
+    if (el.matches(DRAWN)) line.put(SIGN, null, 0);
     else for (const child of el.childNodes) walk(child);
-    if (block) line?.gap();
+    if (block) line.gap();
   };
   const bodies = bodiesOf(surface);
   for (const [i, body] of bodies.entries()) {
     skip = repeatedHeader(body, bodies[i - 1]);
-    line?.gap();
+    line.gap();
     for (const child of body.childNodes) walk(child);
   }
   return lines as ReadonlyMap<string, RenderedText>;
@@ -134,9 +135,14 @@ export function readText(surface: ParentNode, { headings, bySlug }: Headings) {
  * The text under a heading, read from the Markdown the way both surfaces render
  * it: the deck may leave the section out, and the document view may be closed.
  * Each heading is rendered when it is first asked for, so a document without
- * comments on words pays nothing.
+ * comments on words pays nothing. `emoji` is the list the pages drew their
+ * shortcodes with, once they have one.
  */
-export function textUnderHeadings(root: Root, plan: SectionPlan): (slug: string) => string {
+export function textUnderHeadings(
+  root: Root,
+  plan: SectionPlan,
+  emoji: EmojiNames | null,
+): (slug: string) => string {
   const texts = new Map<string, string>();
   const nodes = new Map<string, RootContent[]>();
   let first: string | null = null;
@@ -160,7 +166,7 @@ export function textUnderHeadings(root: Root, plan: SectionPlan): (slug: string)
           definitions: plan.definitions,
         }),
       );
-      replaceLoadedEmoji(part);
+      if (emoji) renderEmojiWith(part, emoji);
       const heading = { slug, title: "", depth: 1, sectionId: null } as const;
       const only = { headings: [heading], bySlug: new Map([[slug, heading]]) };
       text = readText(part, only).get(slug)?.text ?? "";

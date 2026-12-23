@@ -102,7 +102,7 @@ export function appCommands({
   coarse: boolean;
   storedEditor: EditorKind;
   share: Opener;
-  comments: { command: Command | null };
+  comments: { command: Command | null; selectionCommand: Command | null };
   saved: { count: number };
   clearMarks: Opener;
   inputs: { setTokenOpen: (open: boolean) => void };
@@ -181,6 +181,7 @@ export function appCommands({
         ]),
     { id: "share", label: m.cmd_share(), run: share.open },
     ...(comments.command ? [comments.command] : []),
+    ...(comments.selectionCommand ? [comments.selectionCommand] : []),
     ...(saved.count > 0
       ? [{ id: "delete-marks", label: m.marks_clear_command(), run: clearMarks.open }]
       : []),

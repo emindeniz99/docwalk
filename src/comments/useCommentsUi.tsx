@@ -2,12 +2,15 @@ import type { Root } from "mdast";
 import { MessageSquare } from "lucide-react";
 import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { DeckController, SlideInfo } from "../deck/controller";
+import { slideAddress } from "../deck/pages";
 import type { LoadedDocument } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
 import type { SectionPlan } from "../sectioning/sectionize";
 import type { Command } from "../shell/CommandPalette";
 import type { MoreAction } from "../shell/MoreMenu";
+import { loadedEmoji } from "../render/emoji";
 import { lazyPart } from "../shell/lazyPart";
+import { isApplePlatform } from "../shell/platform";
 import type { Notice } from "../shell/useDocument";
 import { useMediaQuery } from "../shell/useMediaQuery";
 import { buildAnchorIndex, countBySection, type DiagramNodes } from "./anchors";
@@ -16,9 +19,12 @@ import { CommentChip, CommentsToggle } from "./CommentControls";
 import { markDiagramNodes, markHeadings } from "./markers";
 import { encodeComments } from "./payload";
 import { sidecarFileName } from "./sidecar";
+import { quoteRanges, textUnderHeadings } from "./quoteText";
+import { SelectionButton } from "./SelectionButton";
 import { attachSlideMarkers } from "./slideMarkers";
-import type { Anchor } from "./types";
+import type { Anchor, DocComment } from "./types";
 import { useComments } from "./useComments";
+import { useTextComments } from "./useTextComments";
 
 // The panel (forms, lists, the sidecar writer) loads on first open, outside the first-load bundle.
 const CommentsPanel = lazyPart(() =>
@@ -30,6 +36,12 @@ const SHEET = "(max-width: 900px)";
 
 const NO_NODES: DiagramNodes = new Map();
 
+/** The heading an anchor's words are under, without the words. */
+const headingOf = ({ slug }: Extract<Anchor, { kind: "heading" }>): Anchor => ({
+  kind: "heading",
+  slug,
+});
+
 interface CommentsUiInput {
   doc: LoadedDocument | null;
   title: string;
@@ -39,6 +51,8 @@ interface CommentsUiInput {
   current: SlideInfo | null;
   /** False on a follower screen and while presenting: no panel, no markers to act on. */
   enabled: boolean;
+  /** False while a pen tool or the whiteboard takes the pointer: no comments on selected words then. */
+  picking: boolean;
   /** The header moves secondary actions into the More menu on a phone. */
   phone: boolean;
   setNotice: (notice: Notice | null) => void;
@@ -68,6 +82,7 @@ export function useCommentsUi({
   controller,
   current,
   enabled,
+  picking,
   phone,
   setNotice,
   goTo,
@@ -76,10 +91,16 @@ export function useCommentsUi({
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [focusAnchor, setFocusAnchor] = useState<Anchor | null>(null);
+  /** The comment to put in focus: the one whose words were pressed (decision 208). */
+  const [focusComment, setFocusComment] = useState<{ id: string } | null>(null);
+  /** The words in hand (decision 208), marked on the page: being commented on, or shown from the panel. */
+  const [words, setWords] = useState<Anchor | null>(null);
 
   const show = useCallback((next: boolean, anchor: Anchor | null = null) => {
     if (next) setMounted(true);
     setFocusAnchor(anchor);
+    setFocusComment(null);
+    setWords(anchor);
     setOpen(next);
     if (!next) {
       // The panel's buttons are gone: give focus back to the toggle.
@@ -104,7 +125,12 @@ export function useCommentsUi({
     ),
   });
 
-  const index = useMemo(() => buildAnchorIndex(root, plan), [root, plan]);
+  // The first page with an emoji loads the list; from then on a comment's words hold them too (208).
+  const emoji = loadedEmoji();
+  const index = useMemo(
+    () => buildAnchorIndex(root, plan, textUnderHeadings(root, plan, emoji)),
+    [root, plan, emoji],
+  );
   const nodes = useMemo(
     () => (controller ? collectDiagramNodes(controller.stage(), index) : NO_NODES),
     [controller, index],
@@ -146,6 +172,41 @@ export function useCommentsUi({
     markDiagramNodes(article.el, index, api.comments);
   }, [article, index, api.comments, show]);
 
+  // Comments on selected words (decision 208): the tint, and the button beside a selection.
+  const { picked, pick } = useTextComments({
+    controller,
+    article,
+    index,
+    comments: api.comments,
+    active: words,
+    enabled,
+    picking,
+    onPick: useCallback((anchor: Anchor) => show(true, anchor), [show]),
+    onOpen: useCallback(
+      (comment: DocComment) => {
+        show(true, comment.anchor.kind === "heading" ? headingOf(comment.anchor) : null);
+        setFocusComment({ id: comment.id });
+        setWords(comment.anchor);
+      },
+      [show],
+    ),
+  });
+  /** Goes to a comment's words: scrolls the document view, or shows the slide that holds them. */
+  const showWords = (comment: DocComment) => {
+    setWords(comment.anchor);
+    // The sheet covers the page it is about.
+    if (sheet) setOpen(false);
+    const reading = article?.el.isConnected === true;
+    const surface = reading ? article.el : controller?.stage();
+    const [ranges] = surface ? quoteRanges(surface, index, [comment.anchor]) : [];
+    const at = ranges?.[0]?.startContainer.parentElement;
+    if (reading) at?.scrollIntoView({ block: "center" });
+    else {
+      const page = at?.closest<HTMLElement>("section[data-docwalk-id]");
+      if (page) goTo(slideAddress(page));
+    }
+  };
+
   const defaultAnchor: Anchor | null =
     current && index.bySlug.has(current.sectionId)
       ? { kind: "heading", slug: current.sectionId }
@@ -169,6 +230,17 @@ export function useCommentsUi({
   const command: Command | null = enabled
     ? { id: "comments", label, run: () => show(!open) }
     : null;
+  const selectionCommand: Command | null = picked
+    ? {
+        id: "comment-selection",
+        label: m.comments_on_selection(),
+        hint: isApplePlatform() ? "⌘⌥M" : "Ctrl+Alt+M",
+        run: pick,
+      }
+    : null;
+  const selection: ReactNode = picked ? (
+    <SelectionButton range={picked.range} onPress={pick} />
+  ) : null;
   const chip: ReactNode =
     enabled && currentCount > 0 ? (
       <CommentChip count={currentCount} onPress={() => show(true, defaultAnchor)} />
@@ -187,7 +259,13 @@ export function useCommentsUi({
         nodes={nodes}
         defaultAnchor={defaultAnchor}
         focusAnchor={focusAnchor}
+        focusComment={focusComment}
         onGoTo={(sectionId) => goTo(`${sectionId}/1`)}
+        onShowWords={showWords}
+        onWordsDone={() => {
+          setFocusAnchor((anchor) => (anchor?.kind === "heading" ? headingOf(anchor) : anchor));
+          setWords(null);
+        }}
         sidecarName={doc ? sidecarFileName(doc.source, title) : "document.comments.json"}
       />
     </Suspense>
@@ -209,6 +287,10 @@ export function useCommentsUi({
     toggle,
     moreAction,
     command,
+    /** The palette's way to comment on the selected words, while there are some (decision 208). */
+    selectionCommand,
+    /** The button beside the selected words. */
+    selection,
     chip,
     panel,
     outlineCounts: counts,

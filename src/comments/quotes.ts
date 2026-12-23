@@ -43,7 +43,9 @@ function placesWith(
     atStart || atEnd
       ? [atStart ? 0 : text.length - needle.length].filter(
           (at) =>
-            at >= 0 && text.startsWith(needle, at) && (!atEnd || at + needle.length === text.length),
+            at >= 0 &&
+            text.startsWith(needle, at) &&
+            (!atEnd || at + needle.length === text.length),
         )
       : places(text, needle);
   return found.map((at) => at + (before ?? "").length);

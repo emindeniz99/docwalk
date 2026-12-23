@@ -136,6 +136,36 @@
   white-space: nowrap;
 }
 
+/* The words a comment is about (decision 208), set off from what is written about them. */
+.docwalk-comments-words {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--dw-space-sm);
+  padding-inline-start: var(--dw-space-md);
+  border-inline-start: 3px solid var(--note-border);
+}
+
+.docwalk-comments-words p {
+  margin: 0;
+}
+
+.docwalk-comments-words q,
+.docwalk-comments-quote {
+  font-family: var(--dw-type-body-family);
+  overflow-wrap: anywhere;
+}
+
+/* The quotation marks are in the text, so a copy and the button's name hold them too. */
+.docwalk-comments-words q::before,
+.docwalk-comments-words q::after {
+  content: none;
+}
+
+.docwalk-comments-quote {
+  align-self: flex-start;
+}
+
 .docwalk-comments-field {
   display: flex;
   flex-direction: column;

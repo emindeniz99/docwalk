@@ -6,7 +6,7 @@ import { renderDiagrams } from "../deck/mermaid";
 import { paginateSlide } from "../deck/paginate";
 import { purifyHtml } from "../deck/purify";
 import { buildSlides } from "../deck/slides";
-import { renderEmoji } from "../render/emoji";
+import { loadedEmoji, renderEmoji } from "../render/emoji";
 import { highlightCode } from "../render/highlight";
 import { renderMath } from "../render/math";
 import { nodesToHtml } from "../render/toHtml";
@@ -106,7 +106,7 @@ async function render(markdown: string) {
   const pages = slides.flatMap((s) => paginateSlide(s, { size: { width: 1280, height: 720 } }));
   stage.replaceChildren(...pages);
   // Read last, as in the app: the emoji list is in by then.
-  const index = buildAnchorIndex(root, plan, textUnderHeadings(root, plan));
+  const index = buildAnchorIndex(root, plan, textUnderHeadings(root, plan, loadedEmoji()));
   return { article, stage, pages, index };
 }
 
@@ -151,13 +151,18 @@ describe("the text under a heading", () => {
 
   test("the slides, the document view and the source read the same", () => {
     const { article, stage, index } = doc;
-    expect(index.headings.map((h) => h.slug)).toEqual(["ledger-rocket", "storage", "rows", "detail"]);
+    expect(index.headings.map((h) => h.slug)).toEqual([
+      "ledger-rocket",
+      "storage",
+      "rows",
+      "detail",
+    ]);
     const onArticle = readText(article, index);
     const onStage = readText(stage, index);
     for (const { slug } of index.headings) {
       const text = index.textUnder!(slug);
-      expect(onArticle.get(slug)?.text, `${slug} in the document view`).toBe(text);
-      expect(onStage.get(slug)?.text, `${slug} on the slides`).toBe(text);
+      expect(onArticle.get(slug)?.text).toBe(text);
+      expect(onStage.get(slug)?.text).toBe(text);
     }
     expect(index.textUnder!("nowhere")).toBe("");
   });
@@ -183,9 +188,9 @@ test("the shipped fixture reads the same on every surface", async () => {
   for (const { slug } of index.headings) {
     const text = index.textUnder!(slug);
     expect(text.length).toBeGreaterThan(0);
-    expect(onArticle.get(slug)?.text, slug).toBe(text);
+    expect(onArticle.get(slug)?.text).toBe(text);
     // A heading above the slide level with no text of its own is only a breadcrumb there (15).
-    if (onStage.has(slug)) expect(onStage.get(slug)?.text, slug).toBe(text);
+    expect(onStage.get(slug)?.text ?? text).toBe(text);
   }
 });
 
@@ -204,7 +209,12 @@ describe("taking and showing the words", () => {
     const inline = quoteOf(select(article, "with ", "code"), article, index)!;
     expect(inline.quote!.text).toBe("with bold, code");
     // One range for each piece of text, so no title or header between two pages is tinted.
-    expect(shown(article, index, "ledger-rocket", inline.quote!)).toEqual(["with ", "bold", ", ", "code"]);
+    expect(shown(article, index, "ledger-rocket", inline.quote!)).toEqual([
+      "with ",
+      "bold",
+      ", ",
+      "code",
+    ]);
 
     const formula = quoteOf(select(article, "The size", "at most"), article, index)!;
     expect(formula.quote!.text).toBe("The size is … bytes, at most");
