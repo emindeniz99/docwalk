@@ -13,7 +13,7 @@ import { clampPlace, MAX_PLACE, type Place } from "./layout";
  * schema reads as no layout, and the next write replaces it.
  */
 
-/** Moved frames one document's record may hold. */
+/** Moved frames one document's record may hold: the ones moved first. */
 export const MAX_LAYOUT_FRAMES = 500;
 /** The longest document key a record may carry (saved marks use the same). */
 export const MAX_LAYOUT_KEY_CHARS = 4096;
@@ -62,8 +62,6 @@ export function pruneToMap(
 
 /** Where layout records live: IndexedDB (layoutStore.ts), or memory where it is missing. */
 export interface LayoutBackend {
-  /** False when layouts last only as long as the page. */
-  readonly persistent: boolean;
   /** The raw record under `doc`, unvalidated. */
   get(doc: string): Promise<unknown>;
   put(record: LayoutRecord): Promise<void>;
@@ -79,19 +77,20 @@ export interface LayoutBackend {
 export type LayoutProblem = "full" | "failed";
 
 export interface LayoutStore {
-  /** False when layouts last only as long as the page. */
-  readonly persistent: boolean;
   /**
    * The stored places of `doc`, ids the map no longer has included; none for a
    * bad record. A read that fails gives none too, and nothing is saved for
-   * `doc` for the rest of the page.
+   * `doc` for the rest of the page. After a write or a delete that was not
+   * saved whole, the places it was given instead: they last for the page, so a
+   * map that closes and opens again has them.
    */
   read(doc: string): Promise<Map<string, Place>>;
   /**
    * Replaces the layout of `doc` with the places of the ids in `mapIds`, each
    * clamped to whole units from 0 to `MAX_PLACE`. A frame whose id no record
-   * can carry is skipped and the others are saved; past the frame or key cap
-   * nothing is written. Either reports `full`, once per document. After a
+   * can carry is skipped, and so is one past `MAX_LAYOUT_FRAMES` in the order
+   * they were moved, so the frames already saved keep saving; past the key cap
+   * nothing is written. Each reports `full`, once per document. After a
    * failed read of `doc` nothing is written and the first write reports
    * `failed`; a write the browser refuses reports `failed` too, once per
    * document, and never rejects. The empty key is no document: nothing is
@@ -124,9 +123,12 @@ export function layoutStore(
   };
   /** Documents whose record could not be read: a write would replace places nobody saw. */
   const unread = new Set<string>();
+  /** What this page could not save whole, by document: a read gives it back. */
+  const unsaved = new Map<string, Map<string, Place>>();
   return {
-    persistent: backend.persistent,
     read: async (doc) => {
+      const kept = unsaved.get(doc);
+      if (kept) return new Map(kept);
       try {
         return readLayout(doc, await backend.get(doc));
       } catch {
@@ -136,35 +138,37 @@ export function layoutStore(
     },
     write: async (doc, places, mapIds) => {
       if (doc === "") return;
-      if (unread.has(doc)) {
-        tell("failed", doc);
-        return;
-      }
       const moved = [...pruneToMap(places, mapIds)].map(([id, place]) => ({
         id,
         ...clampPlace(place),
       }));
-      // One frame no record can carry must not cost the others their places.
-      const frames = moved.filter((frame) => v.is(FrameSchema, frame));
+      const fail = (problem: LayoutProblem) => {
+        unsaved.set(doc, new Map(moved.map(({ id, x, y }) => [id, { x, y }])));
+        tell(problem, doc);
+      };
+      if (unread.has(doc)) return fail("failed");
+      // One frame no record can carry, or one too many, must not cost the others their places.
+      const frames = moved.filter((frame) => v.is(FrameSchema, frame)).slice(0, MAX_LAYOUT_FRAMES);
       const record: LayoutRecord = { doc, frames };
-      if (!v.is(LayoutRecordSchema, record)) {
-        tell("full", doc);
-        return;
-      }
-      if (frames.length < moved.length) tell("full", doc);
+      if (!v.is(LayoutRecordSchema, record)) return fail("full");
+      const whole = frames.length === moved.length;
+      if (!whole) fail("full");
       try {
         await backend.put(record);
+        if (whole) unsaved.delete(doc);
       } catch {
-        tell("failed", doc);
+        fail("failed");
       }
     },
     clear: async (doc) => {
+      unsaved.set(doc, new Map());
       if (unread.has(doc)) {
         tell("failed", doc);
         return;
       }
       try {
         await backend.delete(doc);
+        unsaved.delete(doc);
       } catch {
         tell("failed", doc);
       }
@@ -177,7 +181,6 @@ export function memoryLayoutStore(onProblem: (problem: LayoutProblem) => void): 
   const records = new Map<string, LayoutRecord>();
   return layoutStore(
     {
-      persistent: false,
       get: async (doc) => records.get(doc),
       put: async (record) => {
         records.set(record.doc, structuredClone(record));

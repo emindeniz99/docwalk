@@ -81,7 +81,6 @@ function idbBackend(db: IDBDatabase): LayoutBackend {
       tx.addEventListener("abort", () => reject(tx.error ?? new Error("IndexedDB write aborted")));
     });
   return {
-    persistent: true,
     get: (doc) => request(db.transaction(LAYOUTS, "readonly").objectStore(LAYOUTS).get(doc)),
     put: (record) => write((layouts) => layouts.put(record)),
     delete: (doc) => write((layouts) => layouts.delete(doc)),

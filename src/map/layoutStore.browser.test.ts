@@ -43,7 +43,6 @@ describe("the IndexedDB layout store", () => {
   test("a layout written by one store is read by a new store on the same database", async () => {
     const db = freshDb();
     const first = await openLayoutStore(vi.fn(), db);
-    expect(first.persistent).toBe(true);
     await first.write(DOC, places, ids);
     const second = await openLayoutStore(vi.fn(), db);
     expect(await second.read(DOC)).toEqual(places);
@@ -94,14 +93,14 @@ describe("the IndexedDB layout store", () => {
     expect(await two.read(DOC)).toEqual(new Map([["intro", { x: 7, y: 7 }]]));
   });
 
-  test("a write past a cap leaves the stored record and reports `full`", async () => {
+  test("a write past the frame cap stores the first 500 and reports `full`", async () => {
     const db = freshDb();
     const onProblem = vi.fn<(problem: LayoutProblem) => void>();
     const store = await openLayoutStore(onProblem, db);
-    await store.write(DOC, places, ids);
     const many = new Map(Array.from({ length: 501 }, (_, i) => [`f${i}`, { x: i, y: 0 }] as const));
     await store.write(DOC, many, new Set(many.keys()));
-    expect(await store.read(DOC)).toEqual(places);
+    const reloaded = await openLayoutStore(vi.fn(), db);
+    expect([...(await reloaded.read(DOC)).keys()]).toEqual([...many.keys()].slice(0, 500));
     expect(onProblem.mock.calls).toEqual([["full"]]);
   });
 });
@@ -135,7 +134,6 @@ describe("an IndexedDB that never answers", () => {
       expect(store).toBeNull();
       await vi.advanceTimersByTimeAsync(100);
       expect(store).not.toBeNull();
-      expect(store!.persistent).toBe(false);
       await store!.write(DOC, places, ids);
       expect(await store!.read(DOC)).toEqual(places);
       // A database that opens after that is closed, so it holds up no other tab.
