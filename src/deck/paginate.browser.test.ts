@@ -9,7 +9,7 @@ import "@fontsource-variable/jetbrains-mono";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { fitDiagrams, measureOffscreen, settled, slideBodySize } from "./measure";
-import { renderDiagrams } from "./mermaid";
+import { diagramEdges, renderDiagrams } from "./mermaid";
 import { fragmentTarget } from "../render/fragments";
 import { paginateSlide } from "./paginate";
 import { buildSlide, buildSlides } from "./slides";
@@ -172,6 +172,25 @@ describe("semantic pagination", () => {
     // Honest: the code page still overflows, so its diagnostic will show. Nothing was cut.
     expect(measureOffscreen([bodyOf(withCode[0] as HTMLElement)], SIZE)[0]?.overflows).toBe(true);
     expect(items(pages, "p")).toEqual(["Before.", "After."]);
+  });
+
+  test("a diagram on a split slide keeps its edges, so the tour can follow them (decision 109)", async () => {
+    // The pages hold copies of the slide's blocks. The edges are kept by
+    // host, outside the page, so a copy had none and its tour drew no links.
+    const filler = "A paragraph of explanation that takes some room.\n\n".repeat(12);
+    const chart = "```mermaid\nflowchart LR\n  Api --> Queue --> Worker\n```\n";
+    const slide = slideFor(`## Flow\n\n${filler}${chart}\n${chart.replace("Worker", "Mailer")}`);
+    await renderDiagrams(slide);
+    const pages = paginateSlide(slide, { size: SIZE });
+    expect(pages.length).toBeGreaterThan(1);
+    const hosts = pages.flatMap((p) => [...p.querySelectorAll<HTMLElement>(".docwalk-diagram")]);
+    const edges = hosts.flatMap((host) => diagramEdges(host));
+    expect(edges.map((e) => `${e.start}>${e.end}`)).toEqual([
+      "Api>Queue",
+      "Queue>Worker",
+      "Api>Queue",
+      "Queue>Mailer",
+    ]);
   });
 
   test("a list whose first item is taller than a slide still splits: the short items after it get pages that fit", () => {
