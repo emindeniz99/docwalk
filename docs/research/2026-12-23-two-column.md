@@ -94,6 +94,12 @@ shared machine (load average 7), two runs: the sample took 138 and 153 ms in
 one column, 138 and 146 ms with columns; 40 sections with a diagram in each
 took 157 and 159 ms, 211 and 210 ms with columns.
 
+The production build with and without columns, opened in turn on the same
+machine (Chromium, load average 0.6 to 3.4, medians of 21 runs each): the
+sample opened in 2757 ms against 2854 ms and repaginated in 442 ms against
+455 ms. The spread between runs was over 1000 ms, so that is no difference. Both
+stay over decision 43's 1500 and 300 ms, as they were before.
+
 ## Properties
 
 `--check` lays out 2,000 random slides (paragraphs, lists, sub-headings,

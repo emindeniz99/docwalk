@@ -1100,8 +1100,9 @@ then code.
      tour (109) linked no nodes.
    - Left open: a diagram alone on its page still stops at 60% of the height
      (the note, "A second gain"); images beside text.
-   - Not verified: a right-to-left document, a real phone or projector, and
-     decision 43's budgets on an idle machine.
+   - Not verified: a right-to-left document, a real phone or projector.
+   - Speed (43): no difference on the sample at a load average under 4. Both
+     budgets were over before this change and still are (the note).
 
 After that round, re-check the survey as its "Re-check" section says.
 
