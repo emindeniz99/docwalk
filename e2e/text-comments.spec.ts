@@ -169,6 +169,27 @@ test("a double-clicked word in the document view, and the same by keyboard and p
   await expect.poll(() => tinted(page)).toEqual(["a replica", "every entry", "lags"]);
 });
 
+test("a half-written comment keeps its words when the panel closes (decision 135)", async ({
+  page,
+}) => {
+  // The text stays (135). Without its words it would be posted about the whole section.
+  await openAt(page, "Storage");
+  await select(page, "one table");
+  await button(page).click();
+  const box = panel(page).getByRole("textbox", { name: "New comment" });
+  await box.fill("Two tab");
+  await panel(page).getByRole("button", { name: "Close comments" }).click();
+  // Out of sight, the words are not in hand.
+  await expect.poll(() => tinted(page, "docwalk-comment-words-active")).toEqual([]);
+  await page.getByRole("button", { name: /^Comments/ }).click();
+  await expect(box).toHaveValue("Two tab");
+  await expect(panel(page).locator("form")).toContainText("“one table”");
+  await expect.poll(() => tinted(page, "docwalk-comment-words-active")).toEqual(["one table"]);
+  await panel(page).getByRole("button", { name: "Comment on the heading instead" }).click();
+  await expect(panel(page).locator("form")).not.toContainText("“one table”");
+  await expect(box).toBeFocused();
+});
+
 test("words edited away orphan the comment with its words; words that come back take it back", async ({
   page,
 }) => {

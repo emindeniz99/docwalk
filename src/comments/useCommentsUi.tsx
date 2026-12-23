@@ -93,14 +93,15 @@ export function useCommentsUi({
   const [focusAnchor, setFocusAnchor] = useState<Anchor | null>(null);
   /** The comment to put in focus: the one whose words were pressed (decision 208). */
   const [focusComment, setFocusComment] = useState<{ id: string } | null>(null);
-  /** The words in hand (decision 208), marked on the page: being commented on, or shown from the panel. */
-  const [words, setWords] = useState<Anchor | null>(null);
+  /** The words the panel was asked to show, marked on the page (decision 208). */
+  const [shownWords, setShownWords] = useState<Anchor | null>(null);
 
   const show = useCallback((next: boolean, anchor: Anchor | null = null) => {
     if (next) setMounted(true);
-    setFocusAnchor(anchor);
+    // Words picked for a comment wait with its text while the panel is closed (decision 135).
+    setFocusAnchor((had) => anchor ?? (had?.kind === "heading" && had.quote ? had : null));
     setFocusComment(null);
-    setWords(anchor);
+    setShownWords(null);
     setOpen(next);
     if (!next) {
       // The panel's buttons are gone: give focus back to the toggle.
@@ -178,7 +179,8 @@ export function useCommentsUi({
     article,
     index,
     comments: api.comments,
-    active: words,
+    // Those shown, else those being commented on.
+    active: shownWords ?? (open ? focusAnchor : null),
     enabled,
     picking,
     onPick: useCallback((anchor: Anchor) => show(true, anchor), [show]),
@@ -186,14 +188,14 @@ export function useCommentsUi({
       (comment: DocComment) => {
         show(true, comment.anchor.kind === "heading" ? headingOf(comment.anchor) : null);
         setFocusComment({ id: comment.id });
-        setWords(comment.anchor);
+        setShownWords(comment.anchor);
       },
       [show],
     ),
   });
   /** Goes to a comment's words: scrolls the document view, or shows the slide that holds them. */
   const showWords = (comment: DocComment) => {
-    setWords(comment.anchor);
+    setShownWords(comment.anchor);
     // The sheet covers the page it is about.
     if (sheet) setOpen(false);
     const reading = article?.el.isConnected === true;
@@ -265,10 +267,9 @@ export function useCommentsUi({
         focusComment={focusComment}
         onGoTo={(sectionId) => goTo(`${sectionId}/1`)}
         onShowWords={showWords}
-        onWordsDone={() => {
-          setFocusAnchor((anchor) => (anchor?.kind === "heading" ? headingOf(anchor) : anchor));
-          setWords(null);
-        }}
+        onWordsDone={() =>
+          setFocusAnchor((anchor) => (anchor?.kind === "heading" ? headingOf(anchor) : anchor))
+        }
         sidecarName={doc ? sidecarFileName(doc.source, title) : "document.comments.json"}
       />
     </Suspense>
