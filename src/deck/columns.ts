@@ -33,7 +33,9 @@ const isDiagram = (block: Element) =>
 function sideOf(blocks: Element[]): Columns["side"] | null {
   const content = blocks.slice(titlesOf(blocks));
   const text = content.filter((b) => !isDiagram(b));
-  if (text.length === 0 || content.length - text.length !== 1) return null;
+  if (content.length - text.length !== 1) return null;
+  // An `<a name>` or an empty paragraph is nothing to stand beside: the diagram would keep one half empty.
+  if (!text.some((b) => b.textContent?.trim())) return null;
   if (!text.every((b) => b.matches(TEXT) && !b.matches(NOT_TEXT))) return null;
   if (blocks.some((b) => !isDiagram(b) && b.querySelector(NOT_TEXT))) return null;
   return isDiagram(content[0] as Element) ? "start" : "end";

@@ -405,6 +405,16 @@ section[data-docwalk-id] {
   display: block;
 }
 
+/*
+ * Mermaid measures its labels in a `<div id="d<diagram id>">` in the body. Unhinted text has the
+ * same size at every pixel ratio and zoom; hinted, a tall diagram came out 1% taller on one screen
+ * than on another, and a page near a limit took columns on one of them only (decision 203).
+ */
+[id^="ddocwalk-mermaid-"],
+.docwalk-diagram svg {
+  text-rendering: geometricPrecision;
+}
+
 .docwalk-blocked-image {
   display: inline-block;
   min-width: 8em;

@@ -77,6 +77,13 @@ function layOut(page: HTMLElement): HTMLElement {
   return bodyOf(page);
 }
 
+/** The box of an element's text, without its margins. */
+const lines = (el: Element) => {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return range.getBoundingClientRect();
+};
+
 describe("text beside a diagram (decision 203)", () => {
   test("text and a tall diagram that needed a page each share one, side by side", () => {
     const slide = slideFor(`## Status rules\n\n${`${SENTENCE} `.repeat(6)}\n\n${TALL}\n`);
@@ -120,6 +127,18 @@ describe("text beside a diagram (decision 203)", () => {
     expect(svg.height).toBeGreaterThan(400);
     expect(figureOf(page).getBoundingClientRect().bottom).toBeGreaterThanOrEqual(svg.bottom);
     expect(svg.bottom).toBeLessThanOrEqual(body.getBoundingClientRect().bottom);
+  });
+
+  test("each part of a split section decides for itself, and its text stays together at the top", () => {
+    const long = `${`${SENTENCE} `.repeat(5)}\n\n- one\n- two\n\n${TALL}`;
+    const pages = paginate(
+      slideFor(`## Sync\n\n### Long\n\n${long}\n\n### Short\n\n${SENTENCE}\n\n${TALL}\n`),
+    );
+    // "Long" needed two pages in one column; "Short" needed one and gains only a larger diagram.
+    expect(pages.map(layoutOf)).toEqual(["end", "end"]);
+    const body = layOut(pages[0] as HTMLElement);
+    const gap = lines(body.querySelector("ul")!).top - lines(body.querySelector("p")!).bottom;
+    expect(gap).toBeLessThan(30);
   });
 
   test("a diagram that comes before its text takes the start side", () => {
@@ -169,6 +188,20 @@ describe("text beside a diagram (decision 203)", () => {
     ["a wide diagram, which half the width would shrink", `${SENTENCE}\n\n${diagram(1400, 500)}`],
     ["two diagrams", `${SENTENCE}\n\n${diagram(200, 300)}\n\n${diagram(200, 300)}`],
     ["a diagram alone under its title", TALL],
+    ["a diagram with only an anchor beside it", `<a name="rules"></a>\n\n${TALL}`],
+    [
+      "an image in the title",
+      `### Region ![map](https://parcels.example/map.png)\n\n${SENTENCE}\n\n${TALL}`,
+    ],
+    ["display math inside a list", `- Rate\n\n  $$\n  a + b\n  $$\n\n${TALL}`],
+    [
+      "a diagram that needs more than half the width to grow by a fifth",
+      `${SENTENCE}\n\n${diagram(1000, 700)}`,
+    ],
+    [
+      "a tall diagram that would grow by a sixth",
+      `${`${SENTENCE} `.repeat(2)}\n\n${diagram(300, 440)}`,
+    ],
     ["a code block", `\`\`\`\nretry()\n\`\`\`\n\n${TALL}`],
     ["a code block inside a list", `- Step\n\n  \`\`\`\n  retry()\n  \`\`\`\n\n${TALL}`],
     ["a table", `| Plan | Rate |\n|---|---|\n| Free | 1 |\n\n${TALL}`],
