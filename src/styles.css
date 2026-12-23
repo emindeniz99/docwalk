@@ -270,6 +270,43 @@ section[data-docwalk-id] {
   overflow: auto;
 }
 
+/*
+ * Text beside a diagram (decision 203; src/deck/columns.ts sets the attribute
+ * and the two counts). The blocks stay where the document has them: titles
+ * span both columns, text fills its column row by row, and the diagram stands
+ * beside all of it. The last row takes what the diagram needs beyond the
+ * text, so the text keeps its own spacing.
+ */
+.docwalk-slide-body[data-columns] {
+  --text-column: 1;
+  --diagram-column: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-rows: repeat(var(--rows), auto) 1fr;
+  column-gap: var(--dw-space-3xl);
+}
+
+.docwalk-slide-body[data-columns="start"] {
+  --text-column: 2;
+  --diagram-column: 1;
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+
+.docwalk-slide-body[data-columns] > * {
+  grid-column: var(--text-column);
+}
+
+.docwalk-slide-body[data-columns] > :is(h1, h2, h3, h4, h5, h6) {
+  grid-column: 1 / -1;
+}
+
+.docwalk-slide-body[data-columns] > .docwalk-diagram {
+  grid-column: var(--diagram-column);
+  grid-row: calc(var(--titles) + 1) / -1;
+  /* Stretched to a shorter row, the figure would hide its own overflow from the measurement (rule 4). */
+  align-self: start;
+}
+
 .docwalk-slide-body h1,
 .docwalk-slide-body h2,
 .docwalk-slide-body > :is(h3, h4, h5, h6):first-child {
