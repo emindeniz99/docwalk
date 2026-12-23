@@ -218,6 +218,26 @@ const resolvedFilter = () =>
     b.textContent?.startsWith("Resolved"),
   )!;
 
+test("a panel with more comments than fit keeps the Open and Resolved buttons at full height", () => {
+  // The panel's column gave up the height of the one row that may shrink, so with a screen of
+  // comments the filter was a line two pixels tall and nobody could reach the resolved ones.
+  showList(
+    Array.from({ length: 20 }, (_, i) => ({
+      id: `c${i}`,
+      anchor: { kind: "heading", slug: "goals" },
+      text: `Note ${i}`,
+      created: 1,
+      updated: 1,
+      resolved: false,
+    })),
+  );
+  const panel = document.querySelector<HTMLElement>(".docwalk-comments-side")!;
+  panel.style.height = "500px";
+  const body = panel.querySelector(".docwalk-comments-body")!;
+  expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+  expect(resolvedFilter().closest(".docwalk-segmented")!.clientHeight).toBeGreaterThanOrEqual(24);
+});
+
 describe('"edited" means the text changed (decisions 171 and 185)', () => {
   const at = 1_700_000_000_000;
   const goals: Anchor = { kind: "heading", slug: "goals" };
