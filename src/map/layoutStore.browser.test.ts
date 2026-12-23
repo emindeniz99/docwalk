@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { OPEN_TIMEOUT_MS } from "../comments/store";
-import { openLayoutStore } from "./layoutStore";
+import { LAYOUT_DB, openLayoutStore, pageLayoutStore } from "./layoutStore";
 import type { LayoutProblem, LayoutStore } from "./savedLayout";
 
 /**
@@ -91,6 +91,22 @@ describe("the IndexedDB layout store", () => {
     expect(await one.read(DOC)).toEqual(new Map([["risks", { x: 3000, y: 3000 }]]));
     await one.write(DOC, new Map([["intro", { x: 7, y: 7 }]]), ids);
     expect(await two.read(DOC)).toEqual(new Map([["intro", { x: 7, y: 7 }]]));
+  });
+
+  test("the page's store is one store, opened again once its database was closed under it", async () => {
+    // One store for every map of the page; clearing the site's data must not end saving for good.
+    const first = await pageLayoutStore(true);
+    expect(await pageLayoutStore(true)).toBe(first);
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase(LAYOUT_DB);
+      req.addEventListener("success", resolve);
+      req.addEventListener("blocked", resolve);
+    });
+    const next = await pageLayoutStore(true);
+    expect(next).not.toBe(first);
+    await next.write(DOC, places, ids);
+    expect(await (await openLayoutStore(vi.fn())).read(DOC)).toEqual(places);
+    await next.clear(DOC);
   });
 
   test("a write past the frame cap stores the first 500 and reports `full`", async () => {

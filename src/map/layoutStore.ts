@@ -27,7 +27,7 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-function openDb(name: string): Promise<IDBDatabase> {
+function openDb(name: string, onClosed: () => void): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, DB_VERSION);
     // An open that never answers counts as no IndexedDB (decision 186).
@@ -48,7 +48,12 @@ function openDb(name: string): Promise<IDBDatabase> {
         return;
       }
       // Let another tab upgrade or delete the database instead of blocking it forever.
-      req.result.addEventListener("versionchange", () => req.result.close());
+      req.result.addEventListener("versionchange", () => {
+        req.result.close();
+        onClosed();
+      });
+      // The browser closed it: the reader cleared this site's data.
+      req.result.addEventListener("close", onClosed);
       resolve(req.result);
     });
     req.addEventListener("error", () => {
@@ -93,15 +98,16 @@ function idbBackend(db: IDBDatabase): LayoutBackend {
 /**
  * Opens the IndexedDB layout store, or a memory store when IndexedDB is
  * unavailable. `onProblem` hears of a layout it does not save, as in
- * `layoutStore`.
+ * `layoutStore`, and `onClosed` runs when the database is closed under the store.
  */
 export async function openLayoutStore(
   onProblem: (problem: LayoutProblem) => void,
   name = LAYOUT_DB,
+  onClosed = () => {},
 ): Promise<LayoutStore> {
   try {
     if (typeof indexedDB === "undefined") return memoryLayoutStore(onProblem);
-    return layoutStore(idbBackend(await openDb(name)), onProblem);
+    return layoutStore(idbBackend(await openDb(name, onClosed)), onProblem);
   } catch {
     return memoryLayoutStore(onProblem);
   }
@@ -116,11 +122,15 @@ let unidentified: LayoutStore | null = null;
 /**
  * The page's layout store, opened once: it outlives the map, so places that
  * are not saved last until the page closes and not until the reader looks at
- * another view (decision 158). A document with no lasting identity gets the
+ * another view (decision 158). A database closed under it (site data cleared,
+ * another tab's upgrade) is opened again for the next map. A document with no lasting identity gets the
  * memory store.
  */
 export function pageLayoutStore(hasIdentity: boolean): Promise<LayoutStore> {
-  if (hasIdentity) return (saved ??= openLayoutStore(tellPage));
+  if (hasIdentity)
+    return (saved ??= openLayoutStore(tellPage, LAYOUT_DB, () => {
+      saved = null;
+    }));
   return Promise.resolve((unidentified ??= memoryLayoutStore(tellPage)));
 }
 
