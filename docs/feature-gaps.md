@@ -152,7 +152,7 @@ Step-through list reveals can also be a pure viewer toggle with no syntax.
 9. **Full-text search in the palette.** Cheap, and it answers the most common mid-meeting question: where did the doc say that?
 10. **Blank whiteboard plus shapes and stylus auto-detect.** Reviews end up sketching an alternative. drauu already supports rectangles, ellipses and lines.
 
-Next tier: image PPTX export; structure-derived two-column layout; line highlighting from the info string (after a GitHub check);
+Next tier: image PPTX export; structure-derived two-column layout (built for diagrams, decision 203); line highlighting from the info string (after a GitHub check);
 local walkthrough recording; CI overflow check; richer MCP tools.
 
 ## 3. Where docwalk is already ahead of all of them

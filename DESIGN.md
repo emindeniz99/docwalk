@@ -404,6 +404,11 @@ the bar a band of its own. The editor is three
 columns: outline (250px), source, preview. At phone width they stack and the
 outline becomes a sheet.
 
+A slide has one column. Pagination sets a page's text beside its diagram
+when that saves a page or makes the diagram a fifth larger (decision 203):
+the headings keep the full width, the diagram takes at most half of it, and
+`3xl` separates the two. Everything else on a slide keeps the full width.
+
 Spacing follows a 4px base (`xs` to `3xl`). Controls are `control` (38px)
 high with a mouse, so header buttons, icon buttons and the annotation tools
 in the edit preview share one row height. A preview too narrow for the

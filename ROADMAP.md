@@ -1082,6 +1082,27 @@ then code.
      mark is plain text in the bar, read in order after the counter, and
      out of sight on a narrow landscape bar).
 
+4. Done 2026-12-23 (decision 203, the lead's reading; waits for the owner):
+   **text beside a diagram.** Pagination sets a page's text and its one
+   Mermaid diagram side by side when that saves a page or makes the diagram a
+   fifth larger. The grid is an attribute on the slide body, so no block moves
+   and every other page keeps its HTML; the presenter window, followers,
+   overview and exports arrive at the same layout on their own. A slide's
+   fingerprint holds the layout, so marks saved on one column stay away from
+   it, and `<section>/<n>` past the last page opens the section's last page.
+   In the note's five documents 7 of 41 pages change and 5 diagrams of the 7
+   that were too small to read become readable; the sample goes from 52 pages
+   to 51. Tests: `src/deck/columns.browser.test.ts` (21, 300 random slides
+   among them), `e2e/columns.spec.ts` (8, three engines), one each in
+   `e2e/check.spec.ts`, `markKeys.browser.test.ts` and
+   `paginate.browser.test.ts`, three in `controller.browser.test.ts`.
+   - Fixed on the way: a diagram on a split slide had lost its edges, so its
+     tour (109) linked no nodes.
+   - Left open: a diagram alone on its page still stops at 60% of the height
+     (the note, "A second gain"); images beside text.
+   - Not verified: a right-to-left document, a real phone or projector, and
+     decision 43's budgets on an idle machine.
+
 After that round, re-check the survey as its "Re-check" section says.
 
 ## Later

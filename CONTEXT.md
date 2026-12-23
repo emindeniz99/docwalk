@@ -36,6 +36,10 @@ It becomes the cover slide. Code: `findTitleHeading`.
 **Breadcrumb**: the trail of parent headings shown on a slide, such as
 `Failure handling › Retries` (15, 17).
 
+**Columns**: a page with its text beside its one Mermaid diagram, under
+headings that span both. Pagination chooses it from the document; nobody
+sets it (203). Code: `tryColumns`, `showColumns`, `data-columns`.
+
 **Continuation slide**: a slide pagination created from an overflowing
 section. Its title carries "· continued"; a table on it repeats its header
 (18).
