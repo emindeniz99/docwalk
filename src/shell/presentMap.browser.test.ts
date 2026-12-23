@@ -1,4 +1,5 @@
-import { act, createElement as h } from "react";
+import { createElement as h } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -7,8 +8,6 @@ import "../styles.css";
 import { App } from "../App";
 import { releaseDraft } from "../share/draft";
 import { DRAFT_STORAGE_KEY } from "../share/types";
-
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /**
  * Decision 154, presenting the map full screen, in the assembled app: what
@@ -19,6 +18,11 @@ import { DRAFT_STORAGE_KEY } from "../share/types";
  * make a page full screen on demand (the test frame has no `allowfullscreen`),
  * so `requestFullscreen` is a stand-in that does what a browser does to the
  * page: sets `document.fullscreenElement` and fires `fullscreenchange`.
+ *
+ * The events are real ones, outside React's `act`, so this file does not ask
+ * for an act environment: React then wrote an error with a component stack for
+ * every state update, over 7,000 lines for the three palette tests, and
+ * passing those to the runner took more time than the tests.
  */
 
 const DOC =
@@ -36,7 +40,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  act(() => root?.unmount());
+  root?.unmount();
   root = null;
   vi.restoreAllMocks();
   Reflect.deleteProperty(document, "fullscreenElement");
@@ -94,7 +98,7 @@ async function mountApp() {
   container.style.height = "800px";
   document.body.append(container);
   root = createRoot(container);
-  act(() => root!.render(h(App)));
+  flushSync(() => root!.render(h(App)));
   await expect
     .poll(() => container.querySelector(".docwalk-statusbar")?.textContent, { timeout: 30_000 })
     .toMatch(/\d+ slides/);
@@ -222,7 +226,7 @@ describe("presenting the map", () => {
     await userEvent.click(presentMapButton()!);
     await expect.poll(() => shown(header(el))).toBe(false);
     await expect.poll(code, { timeout: 20_000 }).not.toBeNull();
-    act(() => code()!.focus());
+    code()!.focus();
     await userEvent.keyboard("{Enter}");
     await expect.poll(view).not.toBeNull();
     expect(pane()!.contains(view()), "outside the pane").toBe(false);
@@ -368,13 +372,23 @@ describe("arranging frames (decision 158)", () => {
     expect(arrangeToggle()!.getAttribute("aria-pressed")).toBe("false");
   });
 
-  test("the palette offers 'Arrange frames' on the map and not while the map is presented, and 'Stop arranging frames' while on", async () => {
+  test("the palette offers 'Arrange frames' neither off the map nor while the map is presented", async () => {
     stubFullscreen();
     const el = await mountApp();
     expect(await paletteItems("arrang"), "not off the map").toEqual([]);
     // The first Escape empties the search box, the second closes the palette.
     await userEvent.keyboard("{Escape}{Escape}");
     await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
+    await openMap(el);
+    await userEvent.click(presentMapButton()!);
+    await expect.poll(() => exitButton()).toBeDefined();
+    await expect.poll(() => document.activeElement).toBe(pane());
+    expect(await paletteItems("arrang"), "not while presented").toEqual([]);
+  });
+
+  test("on the map the palette offers 'Arrange frames', and 'Stop arranging frames' while on", async () => {
+    stubFullscreen();
+    const el = await mountApp();
     await openMap(el);
     pane()!.focus();
     expect(await paletteItems("arrang")).toEqual(["Arrange frames"]);
@@ -383,11 +397,6 @@ describe("arranging frames (decision 158)", () => {
     expect(await paletteItems("arrang")).toEqual(["Stop arranging frames"]);
     await userEvent.click(menuItem("Stop arranging frames")!);
     await expect.poll(arranging).toBe(false);
-    await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
-    await userEvent.click(presentMapButton()!);
-    await expect.poll(() => exitButton()).toBeDefined();
-    await expect.poll(() => document.activeElement).toBe(pane());
-    expect(await paletteItems("arrang"), "not while presented").toEqual([]);
   });
 });
 
@@ -483,7 +492,7 @@ describe("resetting the map layout (decision 158)", () => {
     // While arranging, Reset stands in place of Present: the mode ends first.
     await userEvent.click(arrangeToggle()!);
     await expect.poll(arranging).toBe(false);
-    await expect.poll(() => paletteItems("reset map")).toEqual(["Reset map layout…"]);
+    expect(await paletteItems("reset map")).toEqual(["Reset map layout…"]);
     await userEvent.keyboard("{Escape}{Escape}");
     await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
     await userEvent.click(presentMapButton()!);
