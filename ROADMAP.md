@@ -500,13 +500,16 @@ Later rounds:
   `docs/research/2026-12-03-firefox-159-aria-crash.md`. Since 2026-12-04
   `.github/dependabot.yml` ignores playwright and @playwright/test from 1.65;
   delete those two rules when 1.65 or later is taken.
-- Paraglide JS 3.0.0 (2026-12-04, `deps/2026-12-04`): the Vite plugin now
-  serves messages as virtual modules, which costs the app shell 2.6 kB gzip
-  (432.4 kB). 3.3.0, installable from 2026-12-10, moves Vite dev and Vitest
-  back to locale modules; when Dependabot offers it, run `pnpm check` and
-  `e2e/i18n.spec.ts` on three engines and decide whether `vite build` should
-  pin `message-modules`. The nightly Stryker run on 3.0.0 is unchecked.
+- Done 2026-12-23 (`deps/2026-12-23`): the follow-up on Paraglide 3. 3.5.1
+  gives Vitest and `vite dev` locale modules again and keeps virtual modules
+  for `vite build`. The build stays on the plugin's default: pinning
+  `message-modules` would save 2.9 kB gzip of 432.0 kB.
   `docs/research/2026-12-04-paraglide-3.md`.
+- Dependencies held on 2026-12-23: Mermaid 13.0.0 is a major published on
+  2026-12-16 and changes how plugins and diagrams register; read
+  `remoteImages` and `mermaidFetches.test.ts` against it before taking it.
+  DOMPurify 3.5.2, Shiki 4.8, TypeScript 7.1, fast-check 5, Stryker 10.2 and
+  @codemirror/view 6.44.4 were younger than 7 days.
 
 ## Next up
 
