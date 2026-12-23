@@ -1028,6 +1028,86 @@ describe("moving a frame with the keys (decision 158, Keys; WCAG 2.5.7)", () => 
     expect(placeOn(m.container, "alpha"), "the origin holds").toEqual({ x: 0, y: 0 });
   });
 
+  test("Up and Left with an earlier frame in the way move nothing rather than throw the frame below it", async () => {
+    const m = await mount();
+    await arrange(true);
+    await press("{PageDown}");
+    const slot = placeOn(m.container, "beta");
+    // The gap closes, and then Up has no room: it used to bounce back down.
+    await press("{ArrowUp}{ArrowUp}{ArrowUp}");
+    const up = placeOn(m.container, "beta");
+    expect(up).toEqual({ x: 0, y: slot.y - 3 * FRAME_GAP });
+    await press("{ArrowUp}");
+    expect(placeOn(m.container, "beta")).toEqual(up);
+    // Beside the column at the top, Left stops at its edge.
+    await press("{ArrowRight}".repeat(21) + "{ArrowUp}".repeat(40));
+    expect(placeOn(m.container, "beta")).toEqual({ x: 21 * FRAME_GAP, y: 0 });
+    await press("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    expect(placeOn(m.container, "beta")).toEqual({ x: 20 * FRAME_GAP, y: 0 });
+  });
+
+  test("the first arrow brings a current frame that is out of the pane back into it", async () => {
+    const m = await mount();
+    await arrange(true);
+    for (let i = 0; i < 6; i++) {
+      m.pane.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: 300, bubbles: true, cancelable: true }),
+      );
+      await frames(1);
+    }
+    expect(
+      cornerOf(m, "alpha").y + frameEl(m.container, "alpha").offsetHeight,
+      "gone",
+    ).toBeLessThan(0);
+    await press("{ArrowRight}");
+    expect(placeOn(m.container, "alpha")).toEqual({ x: FRAME_GAP, y: 0 });
+    const corner = cornerOf(m, "alpha");
+    expect(inPane(m, corner), JSON.stringify(corner)).toBe(true);
+  });
+
+  test("the status says once per burst where the frame is, or that it had no room", async () => {
+    // Each arrow read out would bury the result; none of them left a blind reader guessing.
+    const m = await mount();
+    await arrange(true);
+    const said: string[] = [];
+    const status = m.pane.querySelector('[role="status"]')!;
+    const observer = new MutationObserver(() => said.push(status.textContent ?? ""));
+    observer.observe(status, { childList: true, characterData: true, subtree: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const pause = async () => {
+      vi.advanceTimersByTime(500);
+      await frames(1);
+    };
+    try {
+      await press("{ArrowRight}{ArrowRight}{ArrowDown}");
+      expect(said, "not while the keys come").toEqual([]);
+      await pause();
+      await press("{ArrowUp}{ArrowUp}");
+      await pause();
+      await press("{ArrowUp}");
+      await pause();
+      chooseLocale("tr");
+      await press("{ArrowUp}");
+      await pause();
+      await press("{ArrowRight}");
+      await pause();
+      expect(said).toEqual([
+        "Alpha moved: 128 across, 64 down",
+        "Alpha moved: 128 across, 0 down",
+        "No room to move Alpha that way",
+        "Alpha o yöne taşınamıyor, yer yok",
+        "Alpha taşındı: 192 sağa, 0 aşağı",
+      ]);
+      // The next frame's own announcement is newer than the burst before it.
+      await press("{ArrowRight}{PageDown}");
+      await pause();
+      expect(statusOf(m.pane)).toBe("Beta, 2 / 3");
+    } finally {
+      observer.disconnect();
+      vi.useRealTimers();
+    }
+  });
+
   test("PageDown makes the next frame current and ArrowDown then moves that one", async () => {
     const m = await mount();
     await arrange(true);

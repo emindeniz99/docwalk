@@ -282,6 +282,9 @@ const DRAG_HELD_KEYS = new Set([
   "-",
 ]);
 
+/** The pause after the last arrow of a burst before the status says where the frame is (158). */
+const SAY_MOVE_DELAY_MS = 500;
+
 /** Which way a key scrolls a focused box: -1 or 1 on one axis, or null for a key that scrolls nothing. */
 function scrollDirection(event: KeyboardEvent): { x: number; y: number } | null {
   switch (event.key) {
@@ -600,6 +603,15 @@ function mountMap(
     at: Point;
     moved: boolean;
   } | null = null;
+  /** Runs `SAY_MOVE_DELAY_MS` after the last arrow of a burst. */
+  let sayMoveTimer = 0;
+  /** Whether any arrow of the burst under way moved the frame. */
+  let burstMoved = false;
+  /** Something newer is said or done: the burst's result stays unsaid. */
+  const forgetMove = () => {
+    clearTimeout(sayMoveTimer);
+    burstMoved = false;
+  };
 
   /** A follower's own move starts a roam, said politely once (decision 150). */
   const roam = () => {
@@ -731,11 +743,14 @@ function mountMap(
     return next;
   };
 
+  const titleOf = (id: string): string => mapSections.find((s) => s.id === id)?.title ?? "";
+
   /** Says the current frame's title and place, politely (decision 145). */
   const announce = (id: string) => {
+    forgetMove();
     const place = placeOf(order, id);
     if (!place) return;
-    const title = mapSections.find((s) => s.id === id)?.title ?? "";
+    const title = titleOf(id);
     status.textContent = title
       ? m.map_status({ title, index: place.index, count: place.count })
       : m.map_status_untitled({ index: place.index, count: place.count });
@@ -749,7 +764,7 @@ function mountMap(
   const publish = () => {
     if (follow || currentFrame === null || deckCurrent === null) return;
     const head = currentFrame === frameForSection(mapSections, deckSections, deckCurrent);
-    const title = mapSections.find((s) => s.id === currentFrame)?.title ?? "";
+    const title = titleOf(currentFrame);
     const key = `${currentFrame}\n${head}\n${title}`;
     if (key === reported) return;
     reported = key;
@@ -1358,6 +1373,26 @@ function mountMap(
     return true;
   };
 
+  /**
+   * Says once, after the last arrow of a burst, where frame `id` is now, or that
+   * no arrow of it had room (decision 158, Keys).
+   */
+  const sayMove = (id: string, goes: boolean) => {
+    burstMoved ||= goes;
+    clearTimeout(sayMoveTimer);
+    sayMoveTimer = window.setTimeout(() => {
+      const rect = rects.get(id);
+      const place = placeOf(order, id);
+      if (rect && place) {
+        const title = titleOf(id) || m.map_status_untitled(place);
+        status.textContent = burstMoved
+          ? m.map_frame_moved({ title, x: rect.x, y: rect.y })
+          : m.map_frame_no_room({ title });
+      }
+      burstMoved = false;
+    }, SAY_MOVE_DELAY_MS);
+  };
+
   /** Whether the top-left corner of `rect` is in the pane as the camera shows it. */
   const cornerShown = (rect: FrameRect): boolean => {
     if (!camera) return false;
@@ -1370,9 +1405,10 @@ function mountMap(
    * The keys while arranging (decision 158), with the route keys' exclusions.
    * During a drag the route's and the camera's keys do nothing. Escape puts a
    * dragged frame back and the mode stays, or ends the mode. An arrow moves
-   * the current frame a frame gap; the camera follows only when the frame's corner would leave the pane, so a reader who
-   * scrolled inside a tall frame does not jump. Returns whether the key was
-   * the mode's.
+   * the current frame a frame gap, or past an earlier frame in its way
+   * (`nudge`). The camera follows only when the frame's corner would leave the
+   * pane or the frame is out of it, so a reader who scrolled inside a tall
+   * frame does not jump. Returns whether the key was the mode's.
    */
   const arrangeKey = (event: KeyboardEvent): boolean => {
     if (!arranging || event.isComposing) return false;
@@ -1383,7 +1419,7 @@ function mountMap(
     }
     if (event.shiftKey) return false;
     const rect = currentFrame === null ? undefined : rects.get(currentFrame);
-    const to = rect ? nudge(rect, event.key) : null;
+    const to = rect ? nudge(placement.frames, rect.id, event.key) : null;
     if (event.key !== "Escape" && to === null) return false;
     const target = event.target instanceof Element ? event.target : pane;
     if (usesKey(target, event, pane)) return false;
@@ -1395,13 +1431,16 @@ function mountMap(
       else if (!event.repeat) onArrange(false);
       return true;
     }
-    if (!rect || !to || (to.x === rect.x && to.y === rect.y)) return true;
-    const shown = cornerShown(rect);
+    if (!rect || !to) return true;
+    const cornerWasShown = cornerShown(rect);
     stopMove();
-    moveFrame(rect.id, to);
-    const moved = rects.get(rect.id);
-    if (camera && moved && shown && !cornerShown(moved))
-      camera = keepInView(camera, moved, placement.bounds, paneSize);
+    const goes = to.x !== rect.x || to.y !== rect.y;
+    if (goes) moveFrame(rect.id, to);
+    const now = rects.get(rect.id) ?? rect;
+    const seen = camera !== null && anchorFrame([now], camera, paneSize, now.id) !== null;
+    if (camera && (!seen || (cornerWasShown && !cornerShown(now))))
+      setCamera(keepInView(camera, now, placement.bounds, paneSize));
+    sayMove(rect.id, goes);
     return true;
   };
 
@@ -1675,6 +1714,7 @@ function mountMap(
       // A follow screen has no mode (decision 158).
       if (follow || on === arranging) return;
       arranging = on;
+      forgetMove();
       if (on) {
         pane.dataset["arrange"] = "";
         // Switched on from the bar or the palette: the pane takes focus, so Escape reaches it.
@@ -1696,6 +1736,7 @@ function mountMap(
     },
     resetLayout() {
       cancelFrameDrag();
+      forgetMove();
       places = new Map();
       place(false);
       const id = currentFrame;
@@ -1710,6 +1751,7 @@ function mountMap(
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
       cancelAnimationFrame(arrangeEnd);
+      clearTimeout(sayMoveTimer);
       if (move) cancelAnimationFrame(move.frame);
       move = null;
       focusWiring.close();

@@ -140,22 +140,46 @@ export function clampPlace({ x, y }: Place): Place {
   return { x: placeCoordinate(x), y: placeCoordinate(y) };
 }
 
-/** How far each arrow key moves a frame: one frame gap (decision 158). */
+/** Which way each arrow key moves a frame (decision 158). */
 const NUDGES: Readonly<Record<string, Place>> = {
-  ArrowLeft: { x: -FRAME_GAP, y: 0 },
-  ArrowRight: { x: FRAME_GAP, y: 0 },
-  ArrowUp: { x: 0, y: -FRAME_GAP },
-  ArrowDown: { x: 0, y: FRAME_GAP },
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
 };
 
+type Box = Pick<FrameRect, "x" | "y" | "width" | "height">;
+
+/** Whether two boxes on the map cover each other. */
+const overlap = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
 /**
- * Where an arrow key moves a frame at `place` (decision 158, Keys): one
- * frame gap that way, clamped to whole units from 0 to `MAX_PLACE`; null for
- * any other key.
+ * Where an arrow key moves frame `id` of the placed `frames` (decision 158,
+ * Keys): one frame gap that way, within whole units from 0 to `MAX_PLACE`.
+ * `placeFrames` would push a frame drawn over an earlier one straight down, so
+ * the move goes past the earlier frames in its way, a gap beyond the last; with
+ * no room there the frame keeps its place. Null for any other key.
  */
-export function nudge(place: Place, key: string): Place | null {
-  const step = Object.hasOwn(NUDGES, key) ? NUDGES[key] : undefined;
-  return step ? clampPlace({ x: place.x + step.x, y: place.y + step.y }) : null;
+export function nudge(frames: readonly FrameRect[], id: string, key: string): Place | null {
+  const way = Object.hasOwn(NUDGES, key) ? NUDGES[key] : undefined;
+  const n = frames.findIndex((f) => f.id === id);
+  const from = frames[n];
+  if (!way || !from) return null;
+  const earlier = frames.slice(0, n);
+  let to = clampPlace({ x: from.x + way.x * FRAME_GAP, y: from.y + way.y * FRAME_GAP });
+  for (;;) {
+    const at = { ...from, ...to };
+    const other = earlier.find((f) => overlap(f, at));
+    if (!other) return to;
+    const past = {
+      x: way.x < 0 ? other.x - at.width - FRAME_GAP : other.x + other.width + FRAME_GAP,
+      y: way.y < 0 ? other.y - at.height - FRAME_GAP : other.y + other.height + FRAME_GAP,
+    };
+    const next = { x: way.x === 0 ? to.x : past.x, y: way.y === 0 ? to.y : past.y };
+    to = clampPlace(next);
+    if (to.x !== next.x || to.y !== next.y) return { x: from.x, y: from.y };
+  }
 }
 
 /**
