@@ -1000,6 +1000,18 @@ smallest first; each needs a failing test before code:
   opened a file in PowerPoint, Keynote or Google Slides; how PowerPoint's
   outline, accessibility checker and "use destination theme" treat the title
   above the slide; a Cancel for the PNG export.
+- Slide tone and idle cursor, built 2026-12-23 on `feat/presenter-polish`
+  (decisions 209 and 210, not merged; the rows wait for the owner): an
+  opt-in tone on each slide change while presenting, from C4 on the first
+  slide to C6 on the last, and a cursor that goes after three idle seconds on
+  slides, the presented map and follow screens. A guard against clickers that
+  fire twice was left out: nobody has published the fault's timing, so row
+  210 waits for a `keydown` log from such a clicker. Tests:
+  `src/shell/slideTone.browser.test.ts`, `src/shell/idleCursor.browser.test.ts`,
+  `e2e/slide-tone.spec.ts`, `e2e/idle-cursor.spec.ts`. Open: nobody listened
+  to the tone, beside a screen reader or at all; Safari on a Mac or iPhone,
+  its silent switch included; Firefox with a sound card; a tone for the
+  map's frames.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
