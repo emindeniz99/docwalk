@@ -14,6 +14,7 @@ import {
   MAX_MARKED_LINES,
   MAX_SLIDE_ADDRESS_CHARS,
   MAX_STROKE_POINTS,
+  isFreehand,
   type MirrorOp,
 } from "./mirrorTypes";
 import { MAX_TOUR_NODES, MAX_TOUR_STEPS } from "../deck/tourModel";
@@ -72,7 +73,7 @@ export const MirrorMessageSchema = v.variant("op", [
     v.check((m) => m.points.length > 0 || m.end, "an empty chunk has to end the stroke"),
     // A shape is its two corners, sent whole (decision 110): a hostile sender cannot grow or cut one.
     v.check(
-      (m) => m.tool === "pen" || (m.from === 0 && m.points.length === 4 && m.end),
+      (m) => isFreehand(m.tool) || (m.from === 0 && m.points.length === 4 && m.end),
       "a shape is one chunk of four numbers",
     ),
   ),

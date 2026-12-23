@@ -856,6 +856,35 @@ describe("the code, table and image views (decision 106)", () => {
   });
 });
 
+describe("the highlighter and the line (decision 205)", () => {
+  test("a highlighter stroke reaches followers while it is drawn, as the pen's does", () => {
+    const { feed, sent } = setup();
+    const stroke = mark(1, 10, { tool: "highlighter" });
+    feed.ingest({ kind: "stroke", slide: "a/1", end: false, ...stroke });
+    vi.advanceTimersByTime(80);
+    expect(strokeOps(sent)).toMatchObject([{ tool: "highlighter", from: 0, end: false }]);
+    feed.ingest(committed("a/1", { ...stroke, points: line(14, 1) }));
+    expect(strokeOps(sent)).toHaveLength(2);
+    expect(strokeOps(sent)[1]).toMatchObject({ tool: "highlighter", from: 20, end: true });
+    for (const op of sent) expect(v.is(MirrorMessageSchema, { type: "mirror", ...op })).toBe(true);
+  });
+
+  test("a line goes out once, on release, as its two ends", () => {
+    const { feed, sent } = setup();
+    const stroke = mark(1, 2, { tool: "line", points: [400, 500, 3000, 2500] });
+    feed.ingest(committed("a/1", stroke));
+    vi.advanceTimersByTime(500);
+    expect(strokeOps(sent)).toHaveLength(1);
+    expect(strokeOps(sent)[0]).toMatchObject({
+      tool: "line",
+      from: 0,
+      points: [400, 500, 3000, 2500],
+      end: true,
+    });
+    for (const op of sent) expect(v.is(MirrorMessageSchema, { type: "mirror", ...op })).toBe(true);
+  });
+});
+
 describe("the whiteboard and the shapes (decision 110)", () => {
   test("a committed rectangle or ellipse goes out as one stroke op, from 0 and ending, four numbers", () => {
     const { feed, sent } = setup();

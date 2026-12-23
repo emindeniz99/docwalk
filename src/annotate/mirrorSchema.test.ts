@@ -57,10 +57,32 @@ describe("rectangles and ellipses (decision 110)", () => {
   });
 
   test("a tool the schema does not name is refused", () => {
-    expect(ok(shape("line"))).toBe(false);
-    expect(ok(shape("highlighter"))).toBe(false);
+    expect(ok(shape("marker"))).toBe(false);
+    expect(ok(shape("polygon"))).toBe(false);
     expect(ok(shape("rectangle"))).toBe(false);
   });
+});
+
+describe("the highlighter and the line (decision 205)", () => {
+  test("a highlighter stroke comes in chunks, any length, as the pen's does", () => {
+    expect(ok(shape("highlighter", { end: false, points: [1, 2] }))).toBe(true);
+    expect(ok(shape("highlighter", { from: 2, end: true, points: [3, 4, 5, 6, 7, 8] }))).toBe(true);
+  });
+
+  test("a line is its two ends, sent whole, so a hostile sender cannot grow or cut one", () => {
+    expect(ok(shape("line"))).toBe(true);
+    expect(ok(shape("line", { points: [100, 200] }))).toBe(false);
+    expect(ok(shape("line", { points: [1, 2, 3, 4, 5, 6] }))).toBe(false);
+    expect(ok(shape("line", { from: 4 }))).toBe(false);
+    expect(ok(shape("line", { end: false }))).toBe(false);
+  });
+
+  test.each([{ width: 400 }, { opacity: 1 }, { size: 28 }])(
+    "a message cannot set the stroke's look (%o): a wide opaque stroke would hide the slide",
+    (field) => {
+      expect(ok(shape("highlighter", field))).toBe(false);
+    },
+  );
 });
 
 describe("the board ops (decision 110)", () => {

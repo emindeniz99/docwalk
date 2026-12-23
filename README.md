@@ -66,8 +66,9 @@ lists every settled design decision.
   keep them with More actions › Always show presenting controls. Safari on
   iPhone cannot show a web page full screen: tap Share › Add to Home Screen
   and present from the home-screen icon for a full-screen deck.
-- Drawing: a pen (P), an arrow (A), a rectangle (R), an ellipse (C), an
-  eraser (E) and a laser (L). W opens a whiteboard, a blank page over the
+- Drawing: a pen (P), a see-through highlighter (H), an arrow (A), a
+  straight line (S; Shift keeps it level, upright or at 45 degrees), a
+  rectangle (R), an ellipse (C), an eraser (E) and a laser (L). W opens a whiteboard, a blank page over the
   slide with marks of its own, one per section; changing slide closes it.
   Marks stay in this browser per document, and an export adds each
   whiteboard that has marks as a page after its section. With a stylus
