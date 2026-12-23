@@ -1,0 +1,41 @@
+/* One grid on the slide body: the DOM keeps the document's order, no wrappers. */
+.docwalk-slide-body[data-columns] {
+  display: grid;
+  column-gap: 48px;
+  /* The last row takes what the visual needs beyond the text, so the text rows keep their height. */
+  grid-template-rows: repeat(var(--rows), auto) 1fr;
+}
+
+.docwalk-slide-body[data-columns="last"] {
+  grid-template-columns: minmax(0, 1fr) var(--visual);
+}
+
+.docwalk-slide-body[data-columns="first"] {
+  grid-template-columns: var(--visual) minmax(0, 1fr);
+}
+
+.docwalk-slide-body[data-columns="last"] > * {
+  grid-column: 1;
+}
+
+.docwalk-slide-body[data-columns="first"] > * {
+  grid-column: 2;
+}
+
+.docwalk-slide-body[data-columns] > :is(h1, h2, h3, h4, h5, h6) {
+  grid-column: 1 / -1;
+}
+
+.docwalk-slide-body[data-columns] > [data-visual] {
+  grid-row: calc(var(--lead) + 1) / -1;
+  /* A figure clips itself; stretched to a shorter row it would hide an overflow from the body check. */
+  align-self: start;
+}
+
+.docwalk-slide-body[data-columns="last"] > [data-visual] {
+  grid-column: 2;
+}
+
+.docwalk-slide-body[data-columns="first"] > [data-visual] {
+  grid-column: 1;
+}
