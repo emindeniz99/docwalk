@@ -136,12 +136,12 @@ test("the comments above the title open no slide: the deck and the presenter lis
   await expect(presenter.getByRole("option", { name: /intro/ })).toHaveCount(0);
 });
 
-test("a comment between two thematic breaks opens no slide, and its note shows on the slide before", async ({
+test("a comment between two thematic breaks opens no slide, and its note shows on the next one", async ({
   page,
   context,
 }) => {
   // Decision 202: GitHub shows nothing between the two rules, and the deck
-  // showed "Opening · continued" over nothing, with the note on the next slide.
+  // showed "Opening · continued" over nothing. Row 79 gives the note to the next slide.
   test.setTimeout(90_000);
   const between = "Pause here for questions.";
   const md = [
@@ -167,13 +167,12 @@ test("a comment between two thematic breaks opens no slide, and its note shows o
   const presenter = await openPresenter(page, context);
   await expect(presenter.locator(".docwalk-presenter-item")).toHaveCount(3, { timeout: 30_000 });
   await expect(nowTitle(presenter)).toHaveText("Opening", { timeout: 30_000 });
-  await expect(notes(presenter)).toHaveText([between]);
-  // The part after the comment keeps its own (empty) notes.
-  await presenter.getByRole("button", { name: "Next slide" }).click();
   await expect(presenter.locator(".docwalk-presenter-notes")).toContainText(
     "No notes for this slide.",
   );
   await expect(notes(presenter)).toHaveCount(0);
+  await presenter.getByRole("button", { name: "Next slide" }).click();
+  await expect(notes(presenter)).toHaveText([between]);
 });
 
 test("the audience deck and the document view never show a note, a directive or a comment", async ({

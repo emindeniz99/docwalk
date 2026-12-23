@@ -332,11 +332,12 @@ Later rounds:
   measured on CI.
 - Speaker notes (decision 79): since 202 (2026-12-10) a part after the first
   slide that holds only HTML comments opens no slide, and its notes go to the
-  slide before; later parts keep their numbers. A part of `&nbsp;` alone
-  keeps its slide. Saved marks and a board drawn on such a blank slide stay
-  under its old address. Left for the owner: a comment alone under a heading
-  above the slide level makes a title slide of that heading, and under `auto`
-  Pandoc's rule counts a comment as content. Only Print with
+  next slide, or to the last one; later parts keep their numbers. A part of
+  `&nbsp;` alone keeps its slide, except above the first heading (107). Saved
+  marks and a board drawn on such a blank slide stay
+  under its old address. Left for the owner: a comment right under a heading
+  above the slide level, with no break between, makes a title slide of that
+  heading, and under `auto` Pandoc's rule counts a comment as content. Only Print with
   speaker notes carries them out of the app (decision 114); they show
   Markdown as plain text and are not private: the document text carries
   them in every share link and room (decision 121). A print started during a rebuild can miss

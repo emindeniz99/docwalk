@@ -121,7 +121,7 @@ describe("mapPlan: the map sections one level deeper than the deck (decision 140
     expect(columnIds(p)).toEqual([["a-part-2"]]);
   });
 
-  test("a part that holds only comments opens no frame; its comment joins the frame before (decision 202)", () => {
+  test("a part that holds only comments opens no frame, and its comment changes no other frame (decision 202)", () => {
     // The deck's part and the map's part are different parts, and neither shows.
     const root = parseMarkdown(
       "## A\n\na\n\n### X\n\nx\n\n---\n\n<!-- c -->\n\n---\n\ny\n\n## B\n\nb\n",
@@ -129,12 +129,12 @@ describe("mapPlan: the map sections one level deeper than the deck (decision 140
     expect(sectionize(root, "auto").sections.map((s) => s.id)).toEqual(["a", "a-part-3", "b"]);
     const p = mapPlan(root);
     expect(columnIds(p)).toEqual([["a", "x", "x-part-3"], ["b"]]);
-    expect(p.sections[1]?.nodes.map((n) => n.type)).toEqual(["paragraph", "html"]);
-    // A frame that held its heading alone holds the comment now, so it is no longer heading-only (191).
+    expect(p.sections[1]?.nodes.map((n) => n.type)).toEqual(["paragraph"]);
+    // The frame before still holds its heading alone, so it keeps its own height (191).
     const bare = mapColumns(plan("## A\n\na\n\n### X\n\n---\n\n<!-- c -->\n\n## B\n\nb\n"));
     expect(bare.flat().map((f) => [f.id, f.headingOnly])).toEqual([
       ["a", false],
-      ["x", false],
+      ["x", true],
       ["b", false],
     ]);
   });

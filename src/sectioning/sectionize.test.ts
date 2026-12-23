@@ -1,10 +1,17 @@
 import { fc, test as fcTest } from "@fast-check/vitest";
 import { readFileSync } from "node:fs";
 import type { RootContent } from "mdast";
+import { toString } from "mdast-util-to-string";
 import { SKIP, visit } from "unist-util-visit";
 import { describe, expect, test } from "vitest";
-import { onlyComments } from "./notes";
-import { autoSlideLevel, parseMarkdown, sectionize, type SectionPlan } from "./sectionize";
+import { speakerNotes } from "./notes";
+import {
+  autoSlideLevel,
+  type LevelOption,
+  parseMarkdown,
+  sectionize,
+  type SectionPlan,
+} from "./sectionize";
 
 const fixture = readFileSync(new URL("../../fixtures/ledger-redesign.md", import.meta.url), "utf8");
 
@@ -13,6 +20,8 @@ const plan = (md: string, option?: Parameters<typeof sectionize>[1]) =>
 const ids = (p: SectionPlan) => p.sections.map((s) => s.id);
 const titles = (p: SectionPlan) => p.sections.map((s) => s.title);
 const types = (p: SectionPlan, i: number) => p.sections[i]?.nodes.map((n) => n.type);
+/** The types of the comment-only parts' nodes that wait for section `i` (decision 202). */
+const before = (p: SectionPlan, i: number) => p.sections[i]?.commentsBefore?.map((n) => n.type);
 
 describe("auto slide level (Pandoc's rule, document title skipped)", () => {
   test("a README-shaped doc (one H1 title, H2 sections) gets H2 slides with no configuration", () => {
@@ -109,15 +118,19 @@ describe("thematic breaks", () => {
 describe("a part that holds only comments opens no slide (decision 202)", () => {
   // GitHub shows nothing between the two rules; the deck showed "A · continued" over nothing.
 
-  test("between two breaks: its comment joins the section before, and the next part keeps its number", () => {
+  test("between two breaks: its comment waits for the next part, which keeps its number", () => {
     // Closing up to a-part-2 would send old a-part-3 links to the first slide.
     const p = plan("## A\n\na\n\n---\n\n<!-- c -->\n\n---\n\nb\n");
     expect(ids(p)).toEqual(["a", "a-part-3"]);
-    expect(types(p, 0)).toEqual(["paragraph", "html"]);
+    expect(types(p, 0)).toEqual(["paragraph"]);
+    expect(before(p, 1)).toEqual(["html"]);
+    expect(types(p, 1)).toEqual(["paragraph"]);
   });
 
-  test("at the end of a section and at the end of the document", () => {
-    expect(ids(plan("## A\n\na\n\n---\n\n<!-- c -->\n\n## B\n\nb\n"))).toEqual(["a", "b"]);
+  test("at the end of a section it waits for the next heading, at the end of the document it joins the last slide", () => {
+    const next = plan("## A\n\na\n\n---\n\n<!-- c -->\n\n## B\n\nb\n");
+    expect(ids(next)).toEqual(["a", "b"]);
+    expect(before(next, 1)).toEqual(["html"]);
     const last = plan("## A\n\na\n\n---\n\n<!-- c -->\n");
     expect(ids(last)).toEqual(["a"]);
     expect(types(last, 0)).toEqual(["paragraph", "html"]);
@@ -128,10 +141,11 @@ describe("a part that holds only comments opens no slide (decision 202)", () => 
     expect(ids(p)).toEqual(["a", "b"]);
   });
 
-  test("in the text before the first heading, the part joins the slide before it", () => {
+  test("in the text before the first heading, the next part takes it and keeps its number", () => {
     const p = plan("Opening.\n\n---\n\n<!-- c -->\n\n---\n\nMore.\n\n## One\n\nText.\n");
     expect(ids(p)).toEqual(["intro", "slide-3", "one"]);
-    expect(types(p, 0)).toEqual(["paragraph", "html"]);
+    expect(types(p, 0)).toEqual(["paragraph"]);
+    expect(before(p, 1)).toEqual(["html"]);
   });
 
   test.each([["&nbsp;"], ["&emsp;"], ["&#xFEFF;"], ["　"], [" "]])(
@@ -147,11 +161,13 @@ describe("a part that holds only comments opens no slide (decision 202)", () => 
     },
   );
 
-  test("a leading part holding only a no-break space keeps its slide (107)", () => {
-    const p = plan("&nbsp;\n\n---\n\n## One\n\nText.\n");
-    expect(ids(p)).toEqual(["intro", "one"]);
-    expect(p.leadingComments).toEqual([]);
-  });
+  test.each([["&nbsp;\n\n# Doc"], ["&nbsp;\n\n---\n\n# Doc"]])(
+    "%j above the title still opens no blank first slide (107)",
+    (top) => {
+      // READMEs space their title with it; the deck must open on the cover, as before 202.
+      expect(ids(plan(`${top}\n\nIntro.\n\n## One\n\nText.\n`))).toEqual(["doc", "one"]);
+    },
+  );
 
   test("a part with an unclosed comment or any other block keeps its slide", () => {
     // Row 79: an unclosed comment is not a comment; CommonMark lets it swallow the rest.
@@ -159,17 +175,19 @@ describe("a part that holds only comments opens no slide (decision 202)", () => 
     expect(ids(plan("## A\n\na\n\n---\n\n<!-- c -->\n\nText.\n"))).toEqual(["a", "a-part-2"]);
   });
 
-  test("after a heading above the slide level with no text, the comment becomes that heading's body", () => {
-    // The same title slide that "# Part" followed straight by the comment makes at level 2.
-    // (Under auto that comment would make # the slide level: Pandoc's rule counts it as content.)
+  test("a heading above the slide level with no text stays a breadcrumb: the comment makes no title slide", () => {
     const p = plan("## A\n\na\n\n# Part\n\n---\n\n<!-- c -->\n\n---\n\nx\n\n## B\n\nb\n");
-    expect(kinds(p)).toEqual(["content:a", "title:part", "content:part-part-3", "content:b"]);
-    expect(kinds(plan("## A\n\na\n\n# Part\n\n<!-- c -->\n\n---\n\nx\n\n## B\n\nb\n", 2))).toEqual([
-      "content:a",
-      "title:part",
-      "content:part-part-2",
-      "content:b",
-    ]);
+    expect(kinds(p)).toEqual(["content:a", "content:part-part-3", "content:b"]);
+    expect(p.sections[1]?.title).toBe("Part");
+    expect(before(p, 1)).toEqual(["html"]);
+  });
+
+  test("the part keeps its slide when nothing else would be shown, so the deck is not empty", () => {
+    // Under a heading with no text of its own the comment's slide is the only one with the title.
+    expect(kinds(plan("# Doc\n\n---\n\n<!-- c -->\n"))).toEqual(["content:doc-part-2"]);
+    const two = plan("# Doc\n\n---\n\n<!-- c -->\n\n---\n\n<!-- d -->\n\n# End\n", 2);
+    expect(kinds(two)).toEqual(["content:doc-part-3"]);
+    expect(before(two, 0)).toEqual(["html"]);
   });
 });
 
@@ -427,11 +445,18 @@ const block = fc.oneof(
   fc.constant("Setext heading\n---"),
   fc.constantFrom("## 🚀", "### ???", "Text with a note.[^a]", "[^a]: The note.", "[r]: /x"),
   fc.constantFrom("<!-- A speaker note. -->", "<!-- markdownlint-disable MD041 -->"),
+  // A part of its own, so the comment-only rule (decision 202) is met in most documents.
+  fc.constantFrom("---\n\n<!-- A speaker note. -->", "---\n\n<!-- A speaker note. -->\n\n---"),
   fc.constantFrom("> ### Heading 3", "- ## Heading 2", "[^b]: Note.\n\n    ## Heading 2"),
   // Blank to `trim()`, but paragraphs GitHub renders: the usual blank slide (decision 202).
   fc.constantFrom("&nbsp;", "　"),
 );
-const doc = fc.array(block, { minLength: 0, maxLength: 25 }).map((blocks) => blocks.join("\n\n"));
+const doc = fc
+  .array(block, { minLength: 0, maxLength: 25 })
+  // Numbered, so a note can be followed to the slide that shows it.
+  .map((blocks) =>
+    blocks.map((b, i) => b.replace("speaker note", `speaker note ${i}`)).join("\n\n"),
+  );
 const option = fc.oneof(
   fc.constant("auto" as const),
   fc.constantFrom(1, 2, 3, 4) as fc.Arbitrary<1 | 2 | 3 | 4>,
@@ -440,7 +465,40 @@ const option = fc.oneof(
 const isDefinition = (n: RootContent) => n.type === "definition" || n.type === "footnoteDefinition";
 
 const emittedNodes = (p: SectionPlan): RootContent[] =>
-  p.sections.flatMap((s) => (s.heading ? [s.heading, ...s.nodes] : s.nodes));
+  p.sections.flatMap((s) => [
+    ...(s.commentsBefore ?? []),
+    ...(s.heading ? [s.heading, ...s.nodes] : s.nodes),
+  ]);
+
+/**
+ * The sections of a document as they were before decisions 107 and 202: every part opens a slide,
+ * comments or not. The same tree with each comment turned into a word, which is content.
+ */
+function withoutTheRule(md: string, opt: LevelOption) {
+  const root = parseMarkdown(md);
+  const commented = new Map<RootContent, string>();
+  for (const [i, node] of root.children.entries()) {
+    if (node.type !== "html" || !node.value.startsWith("<!--")) continue;
+    const word: RootContent = { type: "paragraph", children: [{ type: "text", value: "word" }] };
+    if (node.position) word.position = node.position;
+    commented.set(word, node.value);
+    root.children[i] = word;
+  }
+  const blank = (n: RootContent) => commented.has(n) || toString(n).trim() === "";
+  let leading = true;
+  return sectionize(root, opt).sections.map((s) => {
+    // Until the first heading or other content, a no-break space shows nothing either (107).
+    leading &&= s.title === "" && s.nodes.every((n) => n.type === "paragraph" && blank(n));
+    return {
+      id: s.id,
+      kind: s.kind,
+      title: s.title,
+      line: s.line,
+      hidden: leading || (s.heading === null && s.nodes.every((n) => commented.has(n))),
+      notes: s.nodes.flatMap((n) => /speaker note \d+/.exec(commented.get(n) ?? "")?.[0] ?? []),
+    };
+  });
+}
 
 describe("properties", () => {
   fcTest.prop([doc, option])("no content is lost or duplicated, and order is kept", (md, opt) => {
@@ -459,7 +517,9 @@ describe("properties", () => {
         (emitted.includes(n) || !(n.type === "heading" && n.depth < minLevel)),
     );
     expect([...p.leadingComments, ...emitted]).toEqual(expected);
-    expect(p.leadingComments.every((n) => n.type === "html")).toBe(true);
+    expect(p.leadingComments.every((n) => n.type === "html" || toString(n).trim() === "")).toBe(
+      true,
+    );
     expect(p.definitions).toEqual(root.children.filter(isDefinition));
   });
 
@@ -472,31 +532,40 @@ describe("properties", () => {
   });
 
   fcTest.prop([doc, option])(
-    "no section without a heading holds comments alone, anywhere in the deck (decisions 107 and 202)",
+    "only the comment-only parts leave the deck; every other slide keeps its address (decisions 107 and 202)",
     (md, opt) => {
-      // Such a slide shows nothing, or only the title of the section it continues.
-      for (const s of plan(md, opt).sections) {
-        if (s.heading === null) expect(onlyComments(s.nodes), `${s.id}`).toBe(false);
-      }
+      // Links, choices of sections and saved marks hold these ids, and a slide the document does
+      // not ask for (a title slide made of a comment) would be new content.
+      const before = withoutTheRule(md, opt);
+      const shown = before.filter((s) => !s.hidden);
+      const p = plan(md, opt);
+      const got = p.sections.map(({ id, kind, title, line }) => ({ id, kind, title, line }));
+      const alone = p.sections.length === 1 && shown.length === 0 && p.sections[0]!.title !== "";
+      // When comments under a heading are all there is, the last such part keeps its slide.
+      const kept = alone ? before.slice(-1) : shown;
+      expect(got).toEqual(kept.map(({ id, kind, title, line }) => ({ id, kind, title, line })));
+      if (shown.length === 0) expect(alone).toBe(before.some((s) => s.title !== ""));
     },
   );
 
   fcTest.prop([doc, option])(
-    "only comments join an earlier section across a thematic break (decision 202)",
+    "a note stays with its slide, or moves to the next one shown, or to the last (decisions 79 and 202)",
     (md, opt) => {
-      // Anything else after a break is something GitHub shows, so it opens its own slide.
-      const root = parseMarkdown(md);
-      const at = new Map(root.children.map((n, i) => [n, i]));
-      for (const s of sectionize(root, opt).sections) {
-        const nodes = s.heading ? [s.heading, ...s.nodes] : s.nodes;
-        const first = at.get(nodes[0]!)!;
-        for (const n of nodes) {
-          const crossed = root.children
-            .slice(first, at.get(n))
-            .some((m) => m.type === "thematicBreak");
-          if (crossed) expect(n.type, `${s.id}`).toBe("html");
-        }
-      }
+      const before = withoutTheRule(md, opt);
+      const p = plan(md, opt);
+      const shown = new Set(p.sections.map((s) => s.id));
+      const expected = new Map<string, string[]>();
+      before.forEach((s, i) => {
+        const home =
+          before.slice(i).find((o) => shown.has(o.id)) ?? before.findLast((o) => shown.has(o.id));
+        if (home && s.notes.length > 0)
+          expected.set(home.id, [...(expected.get(home.id) ?? []), ...s.notes]);
+      });
+      const got = [...speakerNotes(p)].map(([id, notes]) => [
+        id,
+        notes.map((n) => /speaker note \d+/.exec(n)?.[0]),
+      ]);
+      expect(got).toEqual([...expected]);
     },
   );
 
