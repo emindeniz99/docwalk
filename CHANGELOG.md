@@ -52,6 +52,11 @@ The first release.
   and ellipse (C) tools. A stylus draws on the slide without choosing a
   tool; once a pen has touched the screen, fingers change slides. More
   actions › Stylus draws, fingers change slides turns it off.
+- A highlighter (H): a wide, see-through stroke in the pen colours that
+  leaves the text under it readable, and a straight line (S). Followers and
+  the presenter window see both; docwalk saves and exports them with your
+  other marks. On a phone the shapes, the whiteboard and Clear marks now
+  wait in More tools in the edit preview too.
 - Export › Print with speaker notes prints each chosen section's notes on a
   page after its last slide. The HTML file and PNG images never carry notes.
 - A diagram tour: in a diagram's focus view, press T or Tour to step
