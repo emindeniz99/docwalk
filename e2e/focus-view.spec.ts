@@ -38,6 +38,7 @@ const TABLE = [
 ].join("\n");
 const IMAGE = "## Image\n\n![Company logo](/icons/icon-192.png)\n";
 
+const escapeRegExp = (text: string) => text.replace(/[.+*?^${}()|[\]\\]/g, "\\$&");
 const present = (page: Page) => page.locator(".reveal .slides > section.present");
 const view = (page: Page) => page.locator(".docwalk-focus");
 
@@ -180,6 +181,111 @@ test("marked code lines stay marked while the view is open and are gone after it
   await page.keyboard.press("Escape");
   await present(page).locator("pre").click();
   await expect(view(page).locator('.docwalk-code-line[aria-pressed="true"]')).toHaveCount(0);
+});
+
+/** Opens the code view on the document's one listing, presenting. */
+async function openCode(page: Page, markdown: string) {
+  await openDoc(page, markdown);
+  await startPresenting(page);
+  await present(page).locator("pre").click();
+  await expect(view(page)).toBeVisible();
+}
+
+test("a copy of numbered lines holds the code and no number (decision 204)", async ({ page }) => {
+  // Someone who copies a listing from the view pastes it into a terminal or an editor.
+  await openCode(page, CODE);
+  const lines = view(page).locator(".docwalk-code-line");
+  const first = (await lines.first().boundingBox())!;
+  const last = (await lines.nth(3).boundingBox())!;
+  // From the first number to the end of line 4, the way a hand would sweep over the gutter.
+  await page.mouse.move(first.x + 6, first.y + first.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(last.x + last.width - 4, last.y + last.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await shot(page, "code-selected");
+  const code = [
+    "export function retry(attempt: number): number {",
+    "  const base = 200;",
+    "",
+    "  return base * 2 ** attempt;",
+  ].join("\n");
+  expect((await page.evaluate(() => getSelection()!.toString())).trimEnd()).toBe(code);
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.keyboard.press("Escape");
+  await expect(view(page)).toHaveCount(0);
+  await page.evaluate(() => {
+    const field = document.createElement("textarea");
+    field.id = "paste-here";
+    document.body.append(field);
+    field.focus();
+  });
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(page.locator("#paste-here")).toHaveValue(new RegExp(`^${escapeRegExp(code)}\\n*$`));
+});
+
+test("the number and the mark stay in view while a long line scrolls sideways (decision 204)", async ({
+  page,
+}) => {
+  // On a phone most listings scroll; "line 2" is of no use when the number has gone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const long = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
+  await openCode(page, `## Long\n\n\`\`\`js\n// ${long}\n// ${long}\n// ${long}\n\`\`\`\n`);
+  const lines = view(page).locator(".docwalk-code-line");
+  await lines.nth(1).click();
+  await expect(lines.nth(1)).toHaveAttribute("aria-pressed", "true");
+  const stage = view(page).locator(".docwalk-focus-stage");
+  const left = (await stage.boundingBox())!.x;
+  /** What the screen shows of a line, `from` pixels from the stage's start edge. */
+  const strip = async (n: number, from: number, width: number) => {
+    const { y, height } = (await lines.nth(n).boundingBox())!;
+    const clip = { x: left + from, y: Math.ceil(y), width, height: Math.floor(height) };
+    return (await page.screenshot({ clip })).toString("base64");
+  };
+  const scrollTo = async (x: number) => {
+    await stage.evaluate((el, to) => {
+      el.scrollLeft = to;
+    }, x);
+    const gutters: string[] = [];
+    for (const n of [0, 1, 2]) gutters.push(await strip(n, 0, 24));
+    return gutters;
+  };
+  const near = await scrollTo(100);
+  const codeNear = await strip(0, 60, 200);
+  const far = await scrollTo(437);
+  // The code has moved, and each line's bar and number are the same pixels as before.
+  expect(await strip(0, 60, 200)).not.toBe(codeNear);
+  expect(far).toEqual(near);
+  // Three different strips: they hold the numbers, and the second the mark.
+  expect(new Set(near).size).toBe(3);
+  await shot(page, "code-scrolled-phone");
+  // The number is a target like the rest of its line.
+  const box = (await lines.nth(1).boundingBox())!;
+  await page.mouse.click(left + 14, box.y + box.height / 2);
+  await expect(lines.nth(1)).toHaveAttribute("aria-pressed", "false");
+});
+
+test("forced colours tell a marked line from the others (decision 204)", async ({ page }) => {
+  // The system colours drop the fill, and they drew the transparent bar on every line.
+  await page.emulateMedia({ forcedColors: "active" });
+  await openCode(page, CODE);
+  await view(page).locator(".docwalk-code-line").nth(1).click();
+  const { forced, plain, marked, canvas } = await page.evaluate(() => {
+    const [first, second] = document.querySelectorAll(".docwalk-code-line");
+    const bar = (line: Element) => getComputedStyle(line, "::before").borderInlineStartColor;
+    const probe = document.createElement("span");
+    probe.style.color = "Canvas";
+    document.body.append(probe);
+    return {
+      forced: matchMedia("(forced-colors: active)").matches,
+      plain: bar(first!),
+      marked: bar(second!),
+      canvas: getComputedStyle(probe).color,
+    };
+  });
+  expect(marked).not.toBe(plain);
+  // Playwright's WebKit has no forced colours to turn on; there the bar stays transparent.
+  if (forced) expect(plain).toBe(canvas);
+  await shot(page, "code-forced-colours");
 });
 
 for (const [name, markdown, selector] of [

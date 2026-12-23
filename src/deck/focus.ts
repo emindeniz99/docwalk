@@ -869,8 +869,12 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
   // One by one: a call with a row per argument throws near 125,000 rows (decision 204).
   code.replaceChildren();
   for (const row of rows) code.append(row);
+  // The numbers are drawn by the stylesheet from `data-line`, so no copy holds them, in a
+  // gutter as wide as the last one (decision 204).
+  sheet.style.setProperty("--line-digits", String(String(rows.length).length));
   rows.forEach((row, i) => {
     const text = (row.textContent ?? "").replace(/\n$/, "");
+    row.dataset["line"] = String(i + 1);
     row.setAttribute("role", "button");
     row.setAttribute("aria-pressed", "false");
     // A line of only images is named by their alt text; with none, it is empty.
