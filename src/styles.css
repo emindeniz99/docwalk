@@ -1880,13 +1880,20 @@ kbd {
 }
 
 /* Out of the flow even while empty, so it never takes a gap and shifts the buttons. */
-.docwalk-toolbar .docwalk-export-status {
+.docwalk-toolbar .docwalk-export-progress {
   position: absolute;
   top: calc(100% + var(--dw-space-xs));
   inset-inline-end: 0;
   z-index: 50;
   max-inline-size: 100%;
   pointer-events: none;
+}
+
+/* The one part of it that takes a press. */
+.docwalk-toolbar .docwalk-export-cancel {
+  flex: none;
+  min-height: var(--dw-space-target);
+  pointer-events: auto;
 }
 
 .docwalk-toolbar .docwalk-export-status:not(:empty) {

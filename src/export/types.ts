@@ -1,15 +1,17 @@
 /**
- * Exports (decision 9). All three work from the rendered, paginated slides
+ * Exports (decision 9). All of them work from the rendered, paginated slides
  * (the same pages the audience sees), entirely in the browser.
  *
  * - PDF: the browser's print dialog with print CSS, one 16:9 slide per page.
  * - HTML: one self-contained file (styles inlined, diagrams as inline SVG,
  *   no scripts, no remote requests) that opens offline and prints well.
+ * - PowerPoint: one `.pptx` with the same picture on each slide (decision 207).
  * - PNG: one image per slide, zipped only if the browser lacks multi-file
  *   download; otherwise sequential downloads.
  *
- * All three draw a slide's saved marks over it when the slide carries them.
- * Speaker notes reach one view only: the print view that asks for them.
+ * All draw a slide's saved marks over it when the slide carries them.
+ * Speaker notes reach two jobs only: the print and the PowerPoint file that
+ * ask for them.
  * The print view and the HTML file number their slide pages (decision 181).
  */
 
@@ -24,8 +26,9 @@ export interface ExportSlide {
   marks?: readonly SavedStroke[];
   /**
    * The section's speaker notes (decision 79) as plain strings, set on the
-   * section's last page only. Only the print view with notes prints them
-   * (decision 114); the HTML file and the PNGs never carry them.
+   * section's last page only. Only the print view and the PowerPoint file
+   * with notes carry them (decisions 114, 207); the HTML file and the PNGs
+   * never do.
    */
   notes?: readonly string[];
 }

@@ -552,7 +552,7 @@ export function App() {
     [markEdit, edit],
   );
 
-  const { chosenNotes, getExportOptions } = useExportOptions({
+  const { chosenNotes, getExportOptions, exportMenu, exportDeck } = useExportOptions({
     controller,
     plan,
     chosen: selection.chosen,
@@ -585,6 +585,9 @@ export function App() {
     coarse,
     storedEditor,
     share,
+    // The menu that shows an export's progress is in the header, which presenting hides.
+    exportDeck: controller && view !== "present" && !mapPresented ? exportDeck : null,
+    hasNotes: chosenNotes,
     comments,
     saved,
     clearMarks,
@@ -750,6 +753,7 @@ export function App() {
               }
             >
               <ExportMenu
+                ref={exportMenu}
                 getOptions={getExportOptions}
                 hasMarks={saved.count > 0}
                 hasNotes={chosenNotes}
