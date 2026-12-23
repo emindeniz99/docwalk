@@ -505,6 +505,12 @@ Later rounds:
   for `vite build`. The build stays on the plugin's default: pinning
   `message-modules` would save 2.9 kB gzip of 432.0 kB.
   `docs/research/2026-12-04-paraglide-3.md`.
+- @lhci/cli 0.17.0 waits for the owner (`deps/lhci-latest`, replaces
+  `deps/lhci-0.16`): it installs only with an override that holds
+  puppeteer-core's chromium-bidi at 17.0.2, because later versions are
+  published without provenance and `trustPolicy` refuses them. No
+  chromium-bidi code runs under Lighthouse. 0.18.0 is installable from
+  2026-12-24 and needs the same override.
 - Dependencies held on 2026-12-23: Mermaid 13.0.0 is a major published on
   2026-12-16 and changes how plugins and diagrams register; read
   `remoteImages` and `mermaidFetches.test.ts` against it before taking it.
