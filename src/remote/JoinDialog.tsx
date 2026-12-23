@@ -63,6 +63,9 @@ interface JoinDialogProps {
     | "docLinkTooLong"
     | "allowAgentEdits"
     | "setAllowAgentEdits"
+    | "shareComments"
+    | "setShareComments"
+    | "canShareComments"
     | "lastAgentEdit"
   >;
 }
@@ -156,10 +159,47 @@ function JoinLink({ kind, url }: { kind: keyof typeof LINK_TEXT; url: string }) 
   );
 }
 
+/** One permission for agents: a named switch and the sentence that says what it allows. */
+function AgentSwitch({
+  label,
+  note,
+  isSelected,
+  onChange,
+  isDisabled = false,
+}: {
+  label: string;
+  note: string;
+  isSelected: boolean;
+  onChange: (on: boolean) => void;
+  isDisabled?: boolean;
+}) {
+  const noteId = useId();
+  return (
+    <>
+      <Switch
+        className="docwalk-switch"
+        isSelected={isSelected}
+        onChange={onChange}
+        isDisabled={isDisabled}
+        aria-describedby={noteId}
+      >
+        <span className="docwalk-switch-track" aria-hidden="true">
+          <span className="docwalk-switch-thumb" />
+        </span>
+        {label}
+      </Switch>
+      <p id={noteId} className="docwalk-join-muted">
+        {note}
+      </p>
+    </>
+  );
+}
+
 /** Lets the presenter hand out the phone-remote and follow links (decision 8). */
 export function JoinDialog({ isOpen, onOpenChange, host }: JoinDialogProps) {
   const { joinUrls, participants, status, docLinkTooLong } = host;
   const { allowAgentEdits, setAllowAgentEdits, lastAgentEdit } = host;
+  const { shareComments, setShareComments, canShareComments } = host;
   const agentsId = useId();
   return (
     <ModalOverlay
@@ -209,26 +249,25 @@ export function JoinDialog({ isOpen, onOpenChange, host }: JoinDialogProps) {
                   <h3 id={`${agentsId}-title`} className="docwalk-join-card-title">
                     {m.join_agents()}
                   </h3>
-                  <Switch
-                    className="docwalk-switch"
-                    isSelected={allowAgentEdits}
-                    onChange={setAllowAgentEdits}
-                    aria-describedby={`${agentsId}-note`}
-                  >
-                    <span className="docwalk-switch-track" aria-hidden="true">
-                      <span className="docwalk-switch-thumb" />
-                    </span>
-                    {m.join_allow_agent_edits()}
-                  </Switch>
                 </div>
-                <p id={`${agentsId}-note`} className="docwalk-join-muted">
-                  {AGENT_NOTE()}
-                </p>
+                <AgentSwitch
+                  label={m.join_allow_agent_edits()}
+                  note={AGENT_NOTE()}
+                  isSelected={allowAgentEdits}
+                  onChange={setAllowAgentEdits}
+                />
                 {lastAgentEdit && (
                   <p className="docwalk-join-muted" data-testid="agent-last-edit">
                     {describeAgentEdit(lastAgentEdit)}
                   </p>
                 )}
+                <AgentSwitch
+                  label={m.join_share_comments()}
+                  note={m.join_share_comments_note()}
+                  isSelected={shareComments}
+                  onChange={setShareComments}
+                  isDisabled={!canShareComments}
+                />
               </section>
               <p className="docwalk-join-note">
                 <KeyRound aria-hidden size={18} />

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MirrorFeed } from "../annotate/mirrorFeed";
+import type { AgentComments } from "../comments/forAgents";
 import type { DeckController } from "../deck/controller";
 import type { LoadedDocument } from "../inputs/types";
 import type { Countdown } from "../presenter/pacing";
 import type { LevelOption } from "../sectioning/sectionize";
 import { JoinDialog } from "../remote/JoinDialog";
 import { useRemoteHost } from "../remote/host";
+import { useAgentPoint } from "../remote/useAgentPoint";
 import { m } from "../paraglide/messages.js";
 import { buildShareLink } from "../share/link";
 import type { Notice } from "./useDocument";
@@ -34,6 +36,10 @@ interface RemotePresenterProps {
   onOpenChange: (open: boolean) => void;
   /** Applies an agent's write the way an edit in the editor would (decision 59). */
   edit: (markdown: string) => void;
+  /** The document's comments, for the agents the presenter shares them with (decision 212). */
+  agentComments: AgentComments;
+  /** Told whether agents can read the comments now, for the status bar. */
+  onShareComments: (shared: boolean) => void;
   setNotice: (notice: Notice | null) => void;
 }
 
@@ -46,7 +52,9 @@ interface RemotePresenterProps {
  *
  * An agent's write (decision 59) becomes an ordinary edit, and a notice says
  * which agent made it; a write refused because agent edits are off says how
- * to allow them.
+ * to allow them. The same goes for the comments an agent asks for while they
+ * are not shared (decision 212). What an agent points at is boxed on the
+ * slide and said once in a polite status.
  */
 export function RemotePresenter({
   controller,
@@ -62,6 +70,8 @@ export function RemotePresenter({
   isOpen,
   onOpenChange,
   edit,
+  agentComments,
+  onShareComments,
   setNotice,
 }: RemotePresenterProps) {
   // Undefined until the first link is built, so followers wait instead of
@@ -103,6 +113,17 @@ export function RemotePresenter({
     [setNotice, onOpenChange],
   );
 
+  const onAgentCommentsRefused = useCallback(
+    (name: string) =>
+      setNotice({
+        message: m.agent_comments_refused({ name }),
+        tone: "info",
+        action: { label: m.remote_control(), run: () => onOpenChange(true) },
+      }),
+    [setNotice, onOpenChange],
+  );
+  const { point, said } = useAgentPoint({ controller, index: agentComments.index, mirror });
+
   const remote = useRemoteHost({
     controller,
     docLink,
@@ -111,6 +132,9 @@ export function RemotePresenter({
     markdown: doc?.markdown ?? null,
     onAgentEdit,
     onAgentEditRefused,
+    agentComments,
+    onAgentCommentsRefused,
+    onAgentPoint: point,
     mirror,
     countdown,
     mapView,
@@ -120,5 +144,18 @@ export function RemotePresenter({
     onMapGoTo,
   });
   useStageLaser(controller, remote.laser);
-  return <JoinDialog isOpen={isOpen} onOpenChange={onOpenChange} host={remote} />;
+  const { shareComments } = remote;
+  useEffect(() => {
+    onShareComments(shareComments);
+    return () => onShareComments(false);
+  }, [shareComments, onShareComments]);
+  return (
+    <>
+      <JoinDialog isOpen={isOpen} onOpenChange={onOpenChange} host={remote} />
+      {/* Mounted while the room is, so what an agent points at is announced (WCAG 4.1.3). */}
+      <p role="status" className="docwalk-board-status" data-testid="agent-points">
+        {said}
+      </p>
+    </>
+  );
 }

@@ -952,6 +952,30 @@ kbd {
   margin-inline-start: auto;
 }
 
+/* Agents can read the comments now (decision 212). Underlined, so it reads as a button in a row of text. */
+.docwalk-statusbar-agents {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+  min-height: 24px;
+  /* The bar's own padding makes room for the target, so the bar stays as tall as it was. */
+  margin-block: calc(-1 * var(--dw-space-xs));
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.docwalk-statusbar-agents[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 /* ---- Sidebar: outline and level ------------------------------------------ */
 
 .docwalk-sidebar {

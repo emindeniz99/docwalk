@@ -1,7 +1,9 @@
 import { connectRoom, type RemoteStatus, type SocketFactory } from "../../src/remote/client.ts";
 import { parseJoinFragment, randomId } from "../../src/remote/crypto.ts";
 import type {
+  AgentComment,
   AgentError,
+  AgentPlace,
   AgentSlide,
   RemoteMessage,
   RoomCredentials,
@@ -40,7 +42,20 @@ const ERROR_TEXT: Record<AgentError, string> = {
     "The document changed since you read it. Call get_document again and make your edit on the new text.",
   "no-document": "The presenter's document is still loading. Try again in a moment.",
   "too-large": "The document is over docwalk's 2 MB limit.",
+  "comments-off":
+    'The presenter does not share the comments. Ask them to switch on "Share comments with agents" in docwalk\'s Remote control dialog, then try again. The switch goes off when they open another document.',
+  "no-place":
+    "The document has no such place. A heading's id is its GitHub anchor (`## Retry budget` is retry-budget, a second one retry-budget-1), a node's id is the one written in the Mermaid source, and diagrams and code blocks are counted from 1 under their heading. Comments attach to a heading or a node only.",
+  elsewhere: "That place is on another slide than the one the presenter shows.",
+  "not-shown":
+    "The presenter is not showing the slide now: the map, the document view, a whiteboard or a zoomed-in block is up. Nothing was pointed at.",
+  "too-many":
+    "Too many at once. Pointing works once a second; at most ten comments a minute can be proposed and twenty can wait for the presenter.",
+  declined: "The presenter dropped this comment before. Do not propose it again.",
 };
+
+/** What the tools of decision 212 add when nobody answers: an older app drops their requests. */
+const MAYBE_OLD = " It may also be older than this tool: ask the presenter to reload docwalk.";
 
 /** A failure the agent should read: the presenter refused, or nobody answered. */
 export class RoomError extends Error {
@@ -89,6 +104,8 @@ export class RoomAgent {
   private readonly pending = new Set<Pending>();
   private readonly opened = new Set<() => void>();
   private readonly conn;
+  /** False for a link without the state key, which cannot check the presenter's signature. */
+  private readonly verifies: boolean;
   private readonly timeoutMs: number;
   private readonly gotoSettleMs: number;
 
@@ -110,6 +127,7 @@ export class RoomAgent {
         "That is the follow along link, which can only watch the deck. Copy the phone remote link from the Remote control dialog: it ends in #room=…&k=….",
       );
     }
+    this.verifies = parsed.creds.verify != null;
     this.timeoutMs = timeoutMs;
     this.gotoSettleMs = gotoSettleMs;
     this.conn = connectRoom({
@@ -167,6 +185,39 @@ export class RoomAgent {
     }));
     if (reply.type !== "slides") throw failure(reply);
     return { current: reply.current, slides: reply.slides };
+  }
+
+  /** The open comments, while the presenter shares them (decision 212); `name` is shown when they do not. */
+  async listComments(name: string): Promise<AgentComment[]> {
+    if (!this.verifies) {
+      throw new Error(
+        "This join link is too old to check who wrote the comments. Copy the phone remote link again: it ends in &p=….",
+      );
+    }
+    const reply = await this.request(
+      (request) => ({ type: "comments-get", request, from: this.conn.id, name }),
+      MAYBE_OLD,
+    );
+    if (reply.type !== "comments") throw failure(reply);
+    return reply.comments;
+  }
+
+  /** Offers the presenter a comment. Resolves once it waits in their panel, not once they answer. */
+  async proposeComment(place: AgentPlace, text: string, name: string): Promise<void> {
+    const reply = await this.request(
+      (request) => ({ type: "comment-add", request, from: this.conn.id, name, place, text }),
+      MAYBE_OLD,
+    );
+    if (reply.type !== "done") throw failure(reply);
+  }
+
+  /** Boxes a place on the slide the presenter shows, for a few seconds. */
+  async pointAt(place: AgentPlace, name: string): Promise<void> {
+    const reply = await this.request(
+      (request) => ({ type: "point", request, from: this.conn.id, name, place }),
+      MAYBE_OLD,
+    );
+    if (reply.type !== "done") throw failure(reply);
   }
 
   /**
@@ -232,16 +283,19 @@ export class RoomAgent {
     }
   }
 
-  private async request(build: (request: string) => RemoteMessage): Promise<RemoteMessage> {
+  private async request(
+    build: (request: string) => RemoteMessage,
+    unanswered = "",
+  ): Promise<RemoteMessage> {
     await this.whenOpen();
     const id = randomId();
-    const answer = this.wait((m) => "request" in m && m.request === id && "to" in m);
+    const answer = this.wait((m) => "request" in m && m.request === id && "to" in m, unanswered);
     const sent = await this.conn.send(build(id));
     if (sent === "too-large") throw new RoomError(ERROR_TEXT["too-large"], "too-large");
     return answer;
   }
 
-  private wait(accept: Pending["accept"]): Promise<RemoteMessage> {
+  private wait(accept: Pending["accept"], unanswered = ""): Promise<RemoteMessage> {
     return new Promise((resolve, reject) => {
       const entry: Pending = {
         accept,
@@ -255,7 +309,7 @@ export class RoomAgent {
         this.pending.delete(entry);
         reject(
           new RoomError(
-            "The presenter did not answer. Check that the docwalk tab that opened the room is still open and its Remote control is on.",
+            `The presenter did not answer. Check that the docwalk tab that opened the room is still open and its Remote control is on.${unanswered}`,
             "timeout",
           ),
         );
@@ -287,7 +341,9 @@ export class RoomAgent {
 }
 
 function failure(reply: RemoteMessage): RoomError {
-  if (reply.type === "result" && !reply.ok)
-    return new RoomError(ERROR_TEXT[reply.error], reply.error);
+  if (reply.type === "result" && !reply.ok) {
+    const go = reply.at === undefined ? "" : ` Call goto_slide with "${reply.at}" first.`;
+    return new RoomError(ERROR_TEXT[reply.error] + go, reply.error);
+  }
   return new RoomError("The presenter sent an unexpected answer.", "timeout");
 }

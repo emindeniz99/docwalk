@@ -22,7 +22,8 @@
  * or a document write. Those messages are addressed (`from` on a request,
  * `to` on its answer) and can be larger than a relay frame, so they travel as
  * encrypted `part`s (src/remote/parts.ts). The presenter applies a write only
- * while "Allow agent edits" is on.
+ * while "Allow agent edits" is on, and gives the open comments and takes a
+ * proposed one only while "Share comments with agents" is on (decision 212).
  */
 
 import type { MirrorOp } from "../annotate/mirrorTypes";
@@ -113,7 +114,35 @@ export type RemoteMessage =
     }
   /** Presenter -> one agent: the outcome of a `doc-write`, or why a request failed. */
   | { type: "result"; request: string; to: string; ok: true; revision: string }
-  | { type: "result"; request: string; to: string; ok: false; error: AgentError }
+  | {
+      type: "result";
+      request: string;
+      to: string;
+      ok: false;
+      error: AgentError;
+      /** With `elsewhere`: the address of the slide that shows the place. */
+      at?: string;
+    }
+  /**
+   * Agent -> presenter: send me the open comments (decision 212). `name` is
+   * shown to the presenter when the comments are not shared.
+   */
+  | { type: "comments-get"; request: string; from: string; name: string }
+  /** Presenter -> one agent: the open comments. Signed; an agent drops an unsigned one. */
+  | { type: "comments"; request: string; to: string; comments: AgentComment[] }
+  /** Agent -> presenter: offer this comment; it waits until the presenter adds or drops it. */
+  | {
+      type: "comment-add";
+      request: string;
+      from: string;
+      name: string;
+      place: AgentPlace;
+      text: string;
+    }
+  /** Agent -> presenter: box this place on the current slide for a moment. */
+  | { type: "point"; request: string; from: string; name: string; place: AgentPlace }
+  /** Presenter -> one agent: the proposal waits, or the place is boxed. */
+  | { type: "done"; request: string; to: string }
   /** One piece of a message too large for a relay frame, for one participant (parts.ts). */
   | { type: "part"; to: string; id: string; seq: number; total: number; data: string }
   /**
@@ -131,13 +160,55 @@ export interface AgentSlide {
 }
 
 /**
+ * A place in the document as an agent names it (decision 212), readable from
+ * the Markdown: a heading's anchor (`""` above the first heading), the
+ * number of a diagram or code block under that heading, a node id from the
+ * Mermaid source, a line of the code block. Numbers start at 1.
+ */
+export interface AgentPlace {
+  heading: string;
+  diagram?: number;
+  node?: string;
+  code?: number;
+  line?: number;
+  /** The words a comment is about, when it is on selected words (decision 208). */
+  quote?: string;
+}
+
+/** An open comment as an agent sees it: no name, no time, no id. */
+export interface AgentComment {
+  place: AgentPlace;
+  /** True when the place is no longer in the document. */
+  orphaned: boolean;
+  text: string;
+}
+
+/**
  * Why the presenter refused an agent's request:
  * - `edits-off`: "Allow agent edits" is off in the remote dialog.
  * - `conflict`: the document changed since the revision the agent edited.
  * - `no-document`: the presenter's document is still loading.
  * - `too-large`: the answer or the write is over the size limits.
+ * - `comments-off`: "Share comments with agents" is off in the remote dialog.
+ * - `no-place`: the document has no such place, or a comment cannot attach to it.
+ * - `elsewhere`: the place is on another slide than the one showing.
+ * - `not-shown`: no slide is showing (the map, the document view, a whiteboard, a focus view).
+ * - `too-many`: over the rate limit, or too many proposals wait already.
+ * - `declined`: the presenter dropped this proposal before.
  */
-export type AgentError = "edits-off" | "conflict" | "no-document" | "too-large";
+export const AGENT_ERRORS = [
+  "edits-off",
+  "conflict",
+  "no-document",
+  "too-large",
+  "comments-off",
+  "no-place",
+  "elsewhere",
+  "not-shown",
+  "too-many",
+  "declined",
+] as const;
+export type AgentError = (typeof AGENT_ERRORS)[number];
 
 /**
  * The frame id the room's state names (decision 153): the map's current frame

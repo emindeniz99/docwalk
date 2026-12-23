@@ -1,5 +1,12 @@
 {
   "agent_changed": "{name} belgeyi değiştirdi.",
+  "agent_comments_refused": "{name} yorumlarınızı kullanmak istedi. İzin vermek için Uzaktan kumanda penceresinde yorumları ajanlarla paylaşmayı açın.",
+  "agent_points_code": "{name} bir kod bloğunu gösteriyor.",
+  "agent_points_diagram": "{name} bir diyagramı gösteriyor.",
+  "agent_points_heading": "{name} şu başlığı gösteriyor: {label}.",
+  "agent_points_line": "{name} bir kod bloğunun {line}. satırını gösteriyor.",
+  "agent_points_node": "{name} bir diyagramda şunu gösteriyor: {label}.",
+  "agent_proposed": "{count, plural, one {{name} bir yorum öneriyor. Yorum, yorumlar panelinde bekliyor.} other {Ajanların önerdiği # yorum, yorumlar panelinde bekliyor.}}",
   "agent_refused": "{name} belgeyi değiştirmeye çalıştı. İzin vermek için Uzaktan kumanda penceresinde ajan düzenlemelerini açın.",
   "alert_caution": "Dikkat",
   "alert_important": "Önemli",
@@ -41,6 +48,7 @@
   "app_slide_has_note": "not içeriyor",
   "app_stage_empty": "Henüz gösterilecek bir şey yok. Slayt oluşturmak için bir başlığın altına metin ekleyin.",
   "app_status": "Durum",
+  "app_status_comments_shared": "Ajanlar yorumlarınızı okuyabilir",
   "app_status_diagram_errors": "{count, plural, other {# diyagram hatası}}",
   "app_status_level": "Slayt düzeyi: {level}",
   "app_status_notes": "{count, plural, other {# taşma uyarısı}}",
@@ -199,6 +207,12 @@
   "diagram_load_failed": "diyagram kodu yüklenemedi. Diyagram hâlâ görünmüyorsa sayfayı yeniden yükleyin.",
   "diagram_label": "Diyagram. Tam ekranda açmak için Enter tuşuna basın.",
   "code_label": "Kod. Tam ekranda açmak için Enter tuşuna basın.",
+  "comments_agent_author": "{name} (ajan)",
+  "comments_full": "Bir belgede en çok {max} yorum tutulur. Yer açmak için birini silin.",
+  "comments_proposal_drop": "Öneriyi sil",
+  "comments_proposals": "{count, plural, other {Ajanların önerdiği # yorum}}",
+  "comments_proposals_drop_all": "Tüm önerileri sil",
+  "comments_proposals_dropped": "{count, plural, one {Öneri silindi.} other {# öneri silindi.}}",
   "more_stylus": "Dokunmatik kalem çizer, parmak slayt değiştirir",
   "more_tone": "Slayt her değiştiğinde ses çal",
   "share_comments_names": "Bir adla yazılmış yorumlar bağlantıda o adı açık metin olarak taşır.",
@@ -679,5 +693,7 @@
   "ws_zip_too_large": "Zip dosyası {mb} MB sınırından büyük.",
   "ws_zip_too_many": "Zip dosyasında {count} girdiden fazlası var.",
   "ws_zip_unpacked_too_large": "Zip dosyası açıldığında {mb} MB sınırını aşıyor.",
-  "comments_would_delete": "{count, plural, other {Ayrıca buradaki yorumlarınızdan # tanesini siliyor; siz silmedikçe yerinde kalır.}}"
+  "comments_would_delete": "{count, plural, other {Ayrıca buradaki yorumlarınızdan # tanesini siliyor; siz silmedikçe yerinde kalır.}}",
+  "join_share_comments": "Yorumları ajanlarla paylaş",
+  "join_share_comments_note": "Ajanlar bu belgedeki açık yorumlarınızın metnini ve her birinin neyle ilgili olduğunu okuyabilir, yorum da önerebilir; öneriler siz ekleyene veya silene kadar yorumlar panelinde bekler. Adlar ve çözülen yorumlar burada kalır. Telefon kumandası bağlantısına sahip herkes de bunları okuyabilir. Başka bir belge açtığınızda paylaşım o belge için kapalıdır."
 }

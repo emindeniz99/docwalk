@@ -59,7 +59,8 @@ export interface CommentsApi {
   setAuthor: (name: string) => void;
   /** Call before handing an editor change to the document: an edit keeps the document's identity. */
   markEdit: (markdown: string) => void;
-  add: (anchor: Anchor, text: string) => boolean;
+  /** `author` stands in for the display name typed here: an agent's comment carries the agent's. */
+  add: (anchor: Anchor, text: string, author?: string) => boolean;
   update: (id: string, text: string) => void;
   remove: (id: string) => void;
   setResolved: (id: string, resolved: boolean) => void;
@@ -498,11 +499,11 @@ export function useComments({
   );
 
   const add = useCallback(
-    (anchor: Anchor, text: string) => {
+    (anchor: Anchor, text: string, author?: string) => {
       const { key, comments } = stateRef.current;
       if (key === null || text.trim() === "" || comments.length >= MAX_COMMENTS) return false;
       const now = Date.now();
-      const name = cleanAuthor(authorRef.current);
+      const name = cleanAuthor(author ?? authorRef.current);
       change((set) => ({
         ...set,
         comments: [

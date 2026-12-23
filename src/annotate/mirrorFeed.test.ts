@@ -8,6 +8,7 @@ import {
   MAX_SLIDE_POINTS,
   MAX_SLIDE_STROKES,
   MAX_STROKE_POINTS,
+  POINT_ID,
   STROKE_FLUSH_MS,
   type MarkEvent,
   type MarkStroke,
@@ -1017,6 +1018,84 @@ describe("the whiteboard and the shapes (decision 110)", () => {
     feed.resync();
     expect(sent.some((o) => o.op === "board-open")).toBe(true);
     for (const op of sent) expect(v.is(MirrorMessageSchema, { type: "mirror", ...op })).toBe(true);
+  });
+});
+
+describe("an agent's point (decision 212)", () => {
+  const BOX = [100, 200, 900, 600] as const;
+
+  test("is the rectangle stroke followers already draw, taken back with a drop", () => {
+    // No new op: a follower built before the row shows the box too.
+    const { feed, sent } = setup();
+    feed.point("one/1", BOX);
+    feed.pointOff();
+    expect(sent).toEqual([
+      {
+        op: "stroke",
+        slide: "one/1",
+        id: POINT_ID,
+        tool: "rect",
+        color: "focus",
+        from: 0,
+        points: [...BOX],
+        end: true,
+      },
+      { op: "drop", slide: "one/1", ids: [POINT_ID] },
+    ]);
+    for (const op of sent) {
+      expect(v.safeParse(MirrorMessageSchema, { type: "mirror", ...op }).success).toBe(true);
+    }
+    feed.pointOff();
+    expect(sent, "nothing to take back twice").toHaveLength(2);
+  });
+
+  test("the presenter's own marks come and go without touching it", () => {
+    const { feed, sent } = setup();
+    const store = new MirrorStore();
+    feed.addSink((op) => store.apply(op));
+    feed.ingest({ kind: "marks", slide: "one/1", strokes: [mark(1), mark(2)], reset: true });
+    feed.point("one/1", BOX);
+    feed.ingest({ kind: "marks", slide: "one/1", strokes: [mark(1)], reset: false });
+    expect(store.strokes("one/1").map((s) => s.id)).toEqual([1, POINT_ID]);
+    feed.pointOff();
+    expect(store.strokes("one/1").map((s) => s.id)).toEqual([1]);
+    expect(sent.filter((op) => op.op === "clear")).toHaveLength(1);
+  });
+
+  test("a follower that joins while it shows gets it, and one that missed the drop loses it at the next resync", () => {
+    const { feed } = setup();
+    feed.ingest({ kind: "marks", slide: "one/1", strokes: [mark(1)], reset: true });
+    feed.point("one/1", BOX);
+    const late = new MirrorStore();
+    feed.resync((op) => late.apply(op));
+    expect(late.strokes("one/1").map((s) => s.id)).toEqual([1, POINT_ID]);
+    // `late` hears nothing of the drop.
+    feed.pointOff();
+    feed.resync((op) => late.apply(op));
+    expect(late.strokes("one/1").map((s) => s.id)).toEqual([1]);
+  });
+
+  test("a slide full of marks still resyncs within a receiver's limits", () => {
+    const { feed, sent } = setup();
+    const strokes = Array.from({ length: MAX_SLIDE_STROKES }, (_, i) => mark(i + 1));
+    feed.ingest({ kind: "marks", slide: "one/1", strokes, reset: true });
+    feed.point("one/1", BOX);
+    sent.length = 0;
+    feed.resync();
+    const keep = sent.find((op) => op.op === "keep");
+    expect(keep?.op === "keep" && keep.ids).toHaveLength(MAX_SLIDE_STROKES);
+  });
+
+  test("the slide is covered while the whiteboard or a focus view is up, so an agent is told nobody sees it", () => {
+    const { feed } = setup();
+    expect(feed.covered).toBe(false);
+    feed.ingest({ kind: "board", slide: "one/1" });
+    expect(feed.covered).toBe(true);
+    feed.ingest({ kind: "board", slide: null });
+    feed.focus({ kind: "open", slide: "one/1", block: "code", n: 1 });
+    expect(feed.covered).toBe(true);
+    feed.focus({ kind: "close" });
+    expect(feed.covered).toBe(false);
   });
 });
 

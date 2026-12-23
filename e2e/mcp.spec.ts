@@ -26,7 +26,9 @@ async function startRelay() {
   const rooms = new Map<WebSocket, string>();
   const oversized: number[] = [];
   server.on("connection", (socket, request) => {
-    rooms.set(socket, request.url ?? "");
+    // Followers send no `?seat=`: the room is the path, as in the Worker.
+    const own = new URL(request.url ?? "", "ws://relay").pathname;
+    rooms.set(socket, own);
     socket.on("message", (data) => {
       const frame = data.toString();
       if (frame.length > MAX_FRAME_BYTES) {
@@ -34,7 +36,7 @@ async function startRelay() {
         return;
       }
       for (const [peer, room] of rooms) {
-        if (peer !== socket && room === request.url && peer.readyState === WebSocket.OPEN) {
+        if (peer !== socket && room === own && peer.readyState === WebSocket.OPEN) {
           peer.send(frame);
         }
       }
@@ -126,7 +128,8 @@ async function agentLink(page: Page, relayPort: number) {
 
 const dialogOf = (page: Page) => page.getByRole("dialog", { name: "Remote control" });
 /** The switch's visible label; React Aria keeps the input itself visually hidden. */
-const switchLabel = (page: Page) => dialogOf(page).locator("label.docwalk-switch");
+const switchLabel = (page: Page) =>
+  dialogOf(page).locator("label.docwalk-switch", { hasText: "Allow agent edits" });
 
 test("the presenter's switch gates agent writes, and the notice says which agent tried", async ({
   context,
@@ -250,6 +253,177 @@ test("an agent's tool calls rewrite and steer the presenter's deck, a long doc i
     expect(
       results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" | ")}`),
     ).toEqual([]);
+  } finally {
+    agent.stop();
+    relay.close();
+  }
+});
+
+const TALK = [
+  "# Round trip",
+  "",
+  "## First point",
+  "",
+  "Alpha.",
+  "",
+  "## Flow",
+  "",
+  "```mermaid",
+  "flowchart LR",
+  "  a[Client] --> api[API gateway]",
+  "```",
+  "",
+].join("\n");
+
+test("an agent reads the comments only while they are shared, and its own waits for the presenter (decision 212)", async ({
+  context,
+}) => {
+  const relay = await startRelay();
+  await fullMode(context, relay.port);
+  const page = await context.newPage();
+  await ready(page, docLink(TALK));
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(3);
+  await page.getByRole("button", { name: "Comments", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Comments" });
+  await panel.getByRole("textbox", { name: "Your name" }).fill("Reviewer A");
+  await panel.getByRole("textbox", { name: "New comment" }).fill("Which region is this?");
+  await panel.getByRole("button", { name: "Add comment" }).click();
+  await expect(panel.locator(".docwalk-comments-item")).toHaveCount(1);
+  await panel.getByRole("button", { name: "Close comments" }).click();
+
+  const link = await agentLink(page, relay.port);
+  const share = dialogOf(page).getByRole("switch", { name: "Share comments with agents" });
+  await expect(share).not.toBeChecked();
+  await dialogOf(page).getByRole("button", { name: "Close" }).click();
+  const chip = page.getByRole("button", { name: "Agents can read your comments" });
+  await expect(chip).toHaveCount(0);
+
+  const agent = await startAgent(link, "e2e-agent");
+  try {
+    const refused = await agent.call("list_comments");
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("Share comments with agents");
+    expect(refused.text).not.toContain("region");
+    const notice = page.locator(".docwalk-notice");
+    await expect(notice).toContainText("e2e-agent asked to use your comments");
+    await notice.getByRole("button", { name: "Remote control" }).click();
+    await dialogOf(page).locator("label.docwalk-switch", { hasText: "Share comments" }).click();
+    await expect(share).toBeChecked();
+    await dialogOf(page).getByRole("button", { name: "Close" }).click();
+    // The page says so for as long as it is on.
+    await expect(chip).toBeVisible();
+
+    const listed = await agent.call("list_comments");
+    expect(JSON.parse(listed.content[1]!.text!)).toEqual([
+      { heading: "round-trip", text: "Which region is this?" },
+    ]);
+    expect(listed.text).not.toContain("Reviewer A");
+
+    // While the talk runs a proposal stays off the screen, notice included.
+    await page.getByRole("button", { name: "Present", exact: true }).click();
+    await expect(page.locator('.docwalk-app[data-view="present"]')).toBeVisible();
+    await notice.getByRole("button", { name: "Dismiss" }).click();
+    const text = "Name the queue behind it.";
+    const proposed = await agent.call("propose_comment", { heading: "flow", node: "api", text });
+    expect(proposed.isError).toBeFalsy();
+    expect(proposed.text).toContain("waits for the presenter");
+    await expect(notice).toHaveCount(0);
+    await page.getByRole("button", { name: "Exit" }).click();
+    await expect(notice).toContainText("e2e-agent proposes a comment");
+    await notice.getByRole("button", { name: "Show comments" }).click();
+    const proposal = panel.getByRole("region", { name: "1 comment proposed by an agent" });
+    await expect(proposal).toContainText(text);
+    await expect(proposal).toContainText("API gateway (api)");
+    const results = await new AxeBuilder({ page })
+      .include(".docwalk-comments")
+      .include(".docwalk-statusbar")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(
+      results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" | ")}`),
+    ).toEqual([]);
+    await proposal.getByRole("button", { name: "Add comment" }).click();
+    await expect(proposal).toHaveCount(0);
+    await expect(panel.locator(".docwalk-comments-item", { hasText: text })).toContainText(
+      "e2e-agent (agent)",
+    );
+    const missing = await agent.call("propose_comment", { heading: "flow", node: "zz", text });
+    expect(missing.isError).toBe(true);
+    expect(missing.text).toContain("no such place");
+
+    // Off again from the status bar: the next request is refused.
+    await chip.click();
+    await dialogOf(page).locator("label.docwalk-switch", { hasText: "Share comments" }).click();
+    await dialogOf(page).getByRole("button", { name: "Close" }).click();
+    await expect(chip).toHaveCount(0);
+    expect((await agent.call("list_comments")).isError).toBe(true);
+  } finally {
+    agent.stop();
+    relay.close();
+  }
+});
+
+test("what an agent points at is boxed on the presenter's slide and a follower's, and nothing moves (decision 212)", async ({
+  context,
+}) => {
+  const relay = await startRelay();
+  await fullMode(context, relay.port);
+  const page = await context.newPage();
+  await ready(page, docLink(TALK));
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(3);
+  const link = await agentLink(page, relay.port);
+  const followUrl = await dialogOf(page)
+    .getByRole("textbox", { name: "Follow along link" })
+    .inputValue();
+  await dialogOf(page).getByRole("button", { name: "Close" }).click();
+  await page.locator(".docwalk-outline-item").first().click();
+
+  const follower = await context.newPage();
+  await follower.setViewportSize({ width: 900, height: 600 });
+  await ready(follower, followUrl);
+  await expect(follower.locator(".docwalk-preview-head strong")).toHaveText("1 / 3");
+
+  const agent = await startAgent(link, "e2e-agent");
+  try {
+    const place = { heading: "flow", node: "api" };
+    const elsewhere = await agent.call("point_at", place);
+    expect(elsewhere.isError).toBe(true);
+    expect(elsewhere.text).toContain('goto_slide with "flow/1"');
+    await expect(page.locator(".docwalk-preview-head strong")).toHaveText("1 / 3");
+
+    await agent.call("goto_slide", { slide: "flow/1" });
+    await expect(follower.locator(".docwalk-preview-head strong")).toHaveText("3 / 3");
+    await page.locator(".docwalk-outline-item").last().focus();
+    const pointed = await agent.call("point_at", place);
+    expect(pointed.isError, pointed.text).toBeFalsy();
+
+    for (const screen of [page, follower]) {
+      const box = screen.locator('.docwalk-mirror rect[data-tool="rect"]');
+      await expect(box).toBeVisible();
+      const drawn = (await box.boundingBox())!;
+      const node = (await screen
+        .locator("section.present g.node", { hasText: "API gateway" })
+        .boundingBox())!;
+      // Around the node on each screen's own diagram, a few pixels out at most.
+      expect(node.x - drawn.x).toBeGreaterThan(-1);
+      expect(node.x - drawn.x).toBeLessThan(16);
+      expect(drawn.x + drawn.width - node.x - node.width).toBeGreaterThan(-1);
+      expect(drawn.x + drawn.width - node.x - node.width).toBeLessThan(16);
+    }
+    await expect(page.getByTestId("agent-points")).toHaveText(
+      "e2e-agent points at API gateway in a diagram.",
+    );
+    await expect(page.locator(".docwalk-outline-item").last()).toBeFocused();
+    // It goes by itself on every screen.
+    for (const screen of [page, follower]) {
+      await expect(screen.locator(".docwalk-mirror rect")).toHaveCount(0, { timeout: 8000 });
+    }
+    await expect(page.getByTestId("agent-points")).toBeEmpty();
+
+    await page.getByRole("radio", { name: "Map" }).click();
+    const hidden = await agent.call("point_at", place);
+    expect(hidden.isError).toBe(true);
+    expect(hidden.text).toContain("not showing the slide");
   } finally {
     agent.stop();
     relay.close();

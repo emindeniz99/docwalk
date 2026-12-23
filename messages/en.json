@@ -1,5 +1,12 @@
 {
   "agent_changed": "{name} changed the document.",
+  "agent_comments_refused": "{name} asked to use your comments. Switch on Share comments with agents in Remote control to let it.",
+  "agent_points_code": "{name} points at a code block.",
+  "agent_points_diagram": "{name} points at a diagram.",
+  "agent_points_heading": "{name} points at the heading {label}.",
+  "agent_points_line": "{name} points at line {line} of a code block.",
+  "agent_points_node": "{name} points at {label} in a diagram.",
+  "agent_proposed": "{count, plural, one {{name} proposes a comment. It waits in the comments panel.} other {# comments that agents propose wait in the comments panel.}}",
   "agent_refused": "{name} tried to change the document. Allow agent edits in Remote control to let it.",
   "alert_caution": "Caution",
   "alert_important": "Important",
@@ -41,6 +48,7 @@
   "app_slide_has_note": "has a note",
   "app_stage_empty": "Nothing to show yet. Add text under a heading to make a slide.",
   "app_status": "Status",
+  "app_status_comments_shared": "Agents can read your comments",
   "app_status_diagram_errors": "{count, plural, one {# diagram error} other {# diagram errors}}",
   "app_status_level": "Slides at {level}",
   "app_status_notes": "{count, plural, one {# overflow note} other {# overflow notes}}",
@@ -199,6 +207,12 @@
   "diagram_load_failed": "the diagram code could not be loaded. Reload the page if it stays missing.",
   "diagram_label": "Diagram. Press Enter to open it full screen.",
   "code_label": "Code. Press Enter to open it full screen.",
+  "comments_agent_author": "{name} (agent)",
+  "comments_full": "A document keeps at most {max} comments. Delete one to make room.",
+  "comments_proposal_drop": "Drop",
+  "comments_proposals": "{count, plural, one {# comment proposed by an agent} other {# comments proposed by agents}}",
+  "comments_proposals_drop_all": "Drop all",
+  "comments_proposals_dropped": "{count, plural, one {Proposal dropped.} other {# proposals dropped.}}",
   "more_stylus": "Stylus draws, fingers change slides",
   "more_tone": "Play a tone on each slide change",
   "share_comments_names": "Comments written under a name carry that name in the link, in the clear.",
@@ -679,5 +693,7 @@
   "ws_zip_too_large": "The zip file is larger than {mb} MB.",
   "ws_zip_too_many": "The zip file has more than {count} entries.",
   "ws_zip_unpacked_too_large": "The zip file unpacks to more than {mb} MB.",
-  "comments_would_delete": "{count, plural, one {It also deletes # of your comments here; it stays unless you delete it.} other {It also deletes # of your comments here; they stay unless you delete them.}}"
+  "comments_would_delete": "{count, plural, one {It also deletes # of your comments here; it stays unless you delete it.} other {It also deletes # of your comments here; they stay unless you delete them.}}",
+  "join_share_comments": "Share comments with agents",
+  "join_share_comments_note": "Agents can then read the text of your open comments on this document and what each is about, and propose comments, which wait in the comments panel until you add or drop them. Names and resolved comments stay here. Anyone with the phone remote link could read them too. Opening another document switches this off for it."
 }

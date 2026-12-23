@@ -5,7 +5,8 @@ import { mirrorFrameBytes, resyncGapMs, type MirrorOp } from "../annotate/mirror
 import type { DeckController } from "../deck/controller";
 import { sameCountdown, toRemoteCountdown, type Countdown } from "../presenter/pacing";
 import type { LevelOption } from "../sectioning/sectionize";
-import { answerAgent, isAgentRequest, type AgentHostContext } from "./agent";
+import type { AgentComments } from "../comments/forAgents";
+import { agentLimits, answerAgent, isAgentRequest, type AgentHostContext } from "./agent";
 import { connectRoom, type RemoteStatus, type RoomConnection, type SocketFactory } from "./client";
 import {
   createPresenterCredentials,
@@ -27,7 +28,9 @@ import type { RemoteMessage } from "./types";
  * change the document only while the presenter has "Allow agent edits" on.
  * Both, and every step or goto, need the control key of the phone remote
  * link; the follow link carries only the view key (decision 68).
- * The switch belongs to the room and starts off, also after a reload.
+ * The switch belongs to the room and starts off, also after a reload. So
+ * does "Share comments with agents" (decision 212), which also belongs to the
+ * document it was switched on for.
  *
  * The countdown of the presenter window (decision 112) goes to remotes as a
  * message of its own under the control key: on every change, after the state
@@ -90,6 +93,12 @@ interface RemoteHostOptions {
   onAgentEdit?: (markdown: string, name: string) => void;
   /** An agent tried to write while agent edits are off. */
   onAgentEditRefused?: (name: string) => void;
+  /** The document's comments and where agents propose one (decision 212); null when there are none to share. */
+  agentComments?: AgentComments | null;
+  /** An agent asked for the comments, or proposed one, while they are not shared. */
+  onAgentCommentsRefused?: (name: string) => void;
+  /** Boxes the place an agent points at on the current slide (decision 212). */
+  onAgentPoint?: AgentHostContext["point"];
   /**
    * What the presenter mirrors to followers (decisions 88 and 106): the
    * laser, marks and the diagram, code, table and image focus views. The
@@ -154,6 +163,11 @@ export interface RemoteHost {
   /** "Allow agent edits" for this room; off until the presenter turns it on. */
   allowAgentEdits: boolean;
   setAllowAgentEdits: (allow: boolean) => void;
+  /** "Share comments with agents" for this room and document; off until the presenter turns it on. */
+  shareComments: boolean;
+  setShareComments: (share: boolean) => void;
+  /** False while the document has no comments to share: it loads, or this browser cannot keep any. */
+  canShareComments: boolean;
   /** The last write an agent made in this room, for "changed by". */
   lastAgentEdit: { name: string; at: number } | null;
 }
@@ -257,6 +271,9 @@ export function useRemoteHost({
   markdown = null,
   onAgentEdit,
   onAgentEditRefused,
+  agentComments = null,
+  onAgentCommentsRefused,
+  onAgentPoint,
   mirror = null,
   countdown = null,
   mapView = false,
@@ -276,6 +293,11 @@ export function useRemoteHost({
   // Keyed by room, so a new room (a duplicated tab) starts with edits off.
   const [agentEdits, setAgentEdits] = useState<{ room: string; allow: boolean } | null>(null);
   const allowAgentEdits = creds !== null && agentEdits?.room === creds.room && agentEdits.allow;
+  // Keyed by room and document: another document's comments were not agreed to (decision 212).
+  const [sharing, setSharing] = useState<{ room: string; document: string } | null>(null);
+  const documentKey = agentComments?.key ?? null;
+  const shareComments =
+    creds !== null && sharing?.room === creds.room && sharing.document === documentKey;
   const [lastAgentEdit, setLastAgentEdit] = useState<RemoteHost["lastAgentEdit"]>(null);
   const [laser, setLaser] = useState<{ x: number; y: number } | null>(null);
   const [docLinkTooLong, setDocLinkTooLong] = useState(false);
@@ -301,10 +323,19 @@ export function useRemoteHost({
   const builtForRef = useRef(controller ? markdown : null);
   const deckWaiters = useRef(new Set<() => void>());
   const allowRef = useRef(allowAgentEdits);
+  const commentsRef = useRef({ share: shareComments, source: agentComments });
   const countdownRef = useRef(countdown);
   /** What the phones were last sent: null for nothing or a cleared clock, undefined when a send did not go out. */
   const sentCountdownRef = useRef<Countdown | null | undefined>(null);
-  const callbacks = useRef({ onAgentEdit, onAgentEditRefused, onMapStep, onMapGoTo, mapNow });
+  const callbacks = useRef({
+    onAgentEdit,
+    onAgentEditRefused,
+    onAgentCommentsRefused,
+    onAgentPoint,
+    onMapStep,
+    onMapGoTo,
+    mapNow,
+  });
   useLayoutEffect(() => {
     if (controller !== controllerRef.current) builtForRef.current = controller ? markdown : null;
     controllerRef.current = controller;
@@ -312,8 +343,17 @@ export function useRemoteHost({
     // An applied write sets the ref at once; the prop catches up a render later.
     markdownRef.current = markdown;
     allowRef.current = allowAgentEdits;
+    commentsRef.current = { share: shareComments, source: agentComments };
     countdownRef.current = countdown;
-    callbacks.current = { onAgentEdit, onAgentEditRefused, onMapStep, onMapGoTo, mapNow };
+    callbacks.current = {
+      onAgentEdit,
+      onAgentEditRefused,
+      onAgentCommentsRefused,
+      onAgentPoint,
+      onMapStep,
+      onMapGoTo,
+      mapNow,
+    };
   });
   useEffect(() => {
     if (!controller || builtForRef.current !== markdownRef.current) return;
@@ -446,24 +486,26 @@ export function useRemoteHost({
       else send();
     };
 
+    const settled = () =>
+      new Promise<void>((resolve) => {
+        const answer = () => {
+          clearTimeout(timer);
+          deckWaiters.current.delete(answer);
+          resolve();
+        };
+        // Past the wait, the agent gets the deck as it is rather than nothing.
+        const timer = setTimeout(answer, DECK_WAIT_MS);
+        deckWaiters.current.add(answer);
+        if (controllerRef.current && builtForRef.current === markdownRef.current) answer();
+      });
     const agentContext: AgentHostContext = {
       markdown: () => markdownRef.current,
-      slides: () =>
-        new Promise((resolve) => {
-          const answer = () => {
-            clearTimeout(timer);
-            deckWaiters.current.delete(answer);
-            const deck = controllerRef.current;
-            resolve({
-              current: deck?.current()?.address ?? null,
-              slides: deck?.slides() ?? [],
-            });
-          };
-          // Past the wait, the agent gets the deck as it is rather than nothing.
-          const timer = setTimeout(answer, DECK_WAIT_MS);
-          deckWaiters.current.add(answer);
-          if (controllerRef.current && builtForRef.current === markdownRef.current) answer();
-        }),
+      settled,
+      slides: async () => {
+        await settled();
+        const deck = controllerRef.current;
+        return { current: deck?.current()?.address ?? null, slides: deck?.slides() ?? [] };
+      },
       allowEdits: () => allowRef.current,
       apply: (next, name) => {
         markdownRef.current = next;
@@ -471,6 +513,16 @@ export function useRemoteHost({
         callbacks.current.onAgentEdit?.(next, name);
       },
       refused: (name) => callbacks.current.onAgentEditRefused?.(name),
+      sharesComments: () => commentsRef.current.share,
+      comments: () => commentsRef.current.source?.list() ?? [],
+      propose: (place, text, name) =>
+        commentsRef.current.source?.propose(place, text, name) ?? null,
+      commentsRefused: (name) => callbacks.current.onAgentCommentsRefused?.(name),
+      point: (place, name) =>
+        callbacks.current.onAgentPoint
+          ? callbacks.current.onAgentPoint(place, name)
+          : { error: "not-shown" },
+      limits: agentLimits(),
     };
     // One request at a time: a write checks its base revision against the
     // document the previous write left, not one that is about to change.
@@ -557,6 +609,8 @@ export function useRemoteHost({
         case "doc":
         case "slides":
         case "result":
+        case "comments":
+        case "done":
         case "part":
         case "mirror":
           // Only the presenter announces state and answers agents; another tab claiming to is ignored.
@@ -645,6 +699,16 @@ export function useRemoteHost({
     [roomId],
   );
 
+  const setShareComments = useCallback(
+    (share: boolean) =>
+      setSharing(
+        share && roomId !== null && documentKey !== null
+          ? { room: roomId, document: documentKey }
+          : null,
+      ),
+    [roomId, documentKey],
+  );
+
   const joinBase = base ?? globalThis.location.href;
   return {
     joinUrls:
@@ -660,6 +724,9 @@ export function useRemoteHost({
     docLinkTooLong,
     allowAgentEdits,
     setAllowAgentEdits,
+    shareComments,
+    setShareComments,
+    canShareComments: documentKey !== null,
     lastAgentEdit,
   };
 }

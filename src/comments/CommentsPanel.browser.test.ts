@@ -9,6 +9,7 @@ import { CommentsPanel } from "./CommentsPanel";
 import { cleanAuthor } from "./schema";
 import type { Anchor, DocComment } from "./types";
 import type { CommentsApi } from "./useComments";
+import type { ProposalsApi } from "./useProposals";
 
 /**
  * Keyboard and screen-reader users post a comment with Tab and Enter. The
@@ -24,6 +25,14 @@ const index: AnchorIndex = {
   headings: [{ slug: "goals", title: "Goals", depth: 2, sectionId: "goals" }],
   bySlug: new Map([["goals", { slug: "goals", title: "Goals", depth: 2, sectionId: "goals" }]]),
   diagrams: [],
+};
+
+/** No agent has proposed anything. */
+const NO_PROPOSALS: ProposalsApi = {
+  items: [],
+  propose: () => null,
+  accept: () => false,
+  drop: () => {},
 };
 
 function Harness({ sheet, unreadable = false }: { sheet: boolean; unreadable?: boolean }) {
@@ -66,6 +75,7 @@ function Harness({ sheet, unreadable = false }: { sheet: boolean; unreadable?: b
     declineOffers: () => {},
   };
   return h(CommentsPanel, {
+    proposals: NO_PROPOSALS,
     isOpen: true,
     onClose: () => {},
     sheet,
@@ -191,6 +201,7 @@ function showList(comments: DocComment[], over: Partial<CommentsApi> = {}) {
   act(() =>
     root!.render(
       h(CommentsPanel, {
+        proposals: NO_PROPOSALS,
         isOpen: true,
         onClose: () => {},
         sheet: false,
@@ -364,6 +375,7 @@ describe("a newer text a link or a file brought (decision 196)", () => {
     function Live() {
       const [offers, setOffers] = useState([offerFor(a, "Theirs")]);
       return h(CommentsPanel, {
+        proposals: NO_PROPOSALS,
         isOpen: true,
         onClose: () => {},
         sheet: false,
@@ -436,6 +448,7 @@ describe("comments on the nodes of one diagram (decision 132)", () => {
     act(() =>
       root!.render(
         h(CommentsPanel, {
+          proposals: NO_PROPOSALS,
           isOpen: true,
           onClose: () => {},
           sheet: false,

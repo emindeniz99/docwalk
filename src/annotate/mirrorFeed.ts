@@ -7,10 +7,12 @@ import {
   MAX_STROKE_POINTS,
   MIRROR_FOCUS_VIEW_MS,
   MIRROR_LASER_MS,
+  POINT_ID,
   STROKE_FLUSH_MS,
   focusOpenOp,
   isFreehand,
   markedLines,
+  pointStroke,
   tourPath,
   type FocusEvent,
   type FocusPlace,
@@ -74,6 +76,9 @@ export class MirrorFeed {
   /** The page the whiteboard covers, as receivers were last told (decision 110). */
   private board: string | null = null;
 
+  /** The box an agent points with, while it shows (decision 212). */
+  private pointed: { slide: string; op: MirrorOp } | null = null;
+
   private focusOpen: FocusPlace | null = null;
   private focusView: { scale: number; x: number; y: number } | null = null;
   /** The marked lines of an open code view, as last sent. */
@@ -110,6 +115,27 @@ export class MirrorFeed {
     if (!this.laserShown) return;
     this.laserShown = false;
     this.emit({ op: "laser-off" });
+  }
+
+  /** True while the whiteboard or a focus view is over the slide. */
+  get covered(): boolean {
+    return this.board !== null || this.focusOpen !== null;
+  }
+
+  /**
+   * An agent's box around something on `slide` (decision 212). It takes the
+   * place of the last one and stays until `pointOff`.
+   */
+  point(slide: string, corners: readonly [number, number, number, number]): void {
+    if (this.pointed && this.pointed.slide !== slide) this.pointOff();
+    this.pointed = { slide, op: pointStroke(slide, corners) };
+    this.emit(this.pointed.op);
+  }
+
+  pointOff(): void {
+    if (!this.pointed) return;
+    this.emit({ op: "drop", slide: this.pointed.slide, ids: [POINT_ID] });
+    this.pointed = null;
   }
 
   ingest(event: MarkEvent): void {
@@ -218,17 +244,20 @@ export class MirrorFeed {
         .filter(([, stroke]) => stroke.slide === slide && stroke.sent > 0)
         .map(([id, stroke]) => ({ id, ...stroke, points: stroke.points.slice(0, stroke.sent) }));
       const livePoints = live.reduce((n, stroke) => n + stroke.points.length / 2, 0);
+      const pointed = this.pointed?.slide === slide ? [POINT_ID] : [];
       const done = this.fit(
         strokes,
-        MAX_SLIDE_STROKES - live.length,
-        MAX_SLIDE_POINTS - livePoints,
+        MAX_SLIDE_STROKES - live.length - pointed.length,
+        MAX_SLIDE_POINTS - livePoints - 2 * pointed.length,
       );
       // First: a receiver at its stroke limit then has room for these, and a
       // resync cut off part way leaves no stale mark behind.
-      emit({ op: "keep", slide, ids: [...done, ...live].map((stroke) => stroke.id) });
+      const kept = [...done, ...live].map((stroke) => stroke.id);
+      emit({ op: "keep", slide, ids: [...kept, ...pointed] });
       for (const stroke of done) this.sendChunks(emit, slide, stroke, 0, true);
       for (const stroke of live) this.sendChunks(emit, slide, stroke, 0, false);
     }
+    if (this.pointed) emit(this.pointed.op);
     if (this.focusOpen) {
       emit(focusOpenOp(this.focusOpen));
       if (this.focusView) emit({ op: "focus-view", ...this.focusView });

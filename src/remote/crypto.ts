@@ -1,9 +1,16 @@
 import * as v from "valibot";
 import { MirrorMessageSchema } from "../annotate/mirrorSchema";
+import { MAX_CODE_LINES, MAX_FOCUS_BLOCKS } from "../annotate/mirrorTypes";
+import { MAX_COMMENT_CHARS, MAX_COMMENTS } from "../comments/types";
 import { MAX_DOCUMENT_BYTES } from "../inputs/types";
 import { MAX_SPENT_MS, MAX_TARGET_MINUTES, MIN_TARGET_MINUTES } from "../presenter/pacing";
 import { SECTION_ID } from "../url/sectionId";
-import type { EncryptedFrame, RemoteMessage, RoomCredentials } from "./types";
+import {
+  AGENT_ERRORS,
+  type EncryptedFrame,
+  type RemoteMessage,
+  type RoomCredentials,
+} from "./types";
 
 /**
  * End-to-end encryption for remote control (decision 8). The room keys live
@@ -24,7 +31,7 @@ import type { EncryptedFrame, RemoteMessage, RoomCredentials } from "./types";
  * state that does not verify. The presenter's mirror messages (laser, marks,
  * the focus views; decisions 88 and 106) are signed the same way, and so is
  * its countdown, which phones check with the `p=` of the remote link
- * (decision 117).
+ * (decision 117), and the comments it gives an agent (decision 212).
  *
  * This file uses no DOM types, so the Node-run unit tests can import it.
  */
@@ -49,6 +56,12 @@ const MAX_SLIDES = 10_000;
 const MAX_LINK_CHARS = 16 * 1024;
 export const MAX_NOTE_CHARS = 1000;
 export const MAX_AGENT_NAME_CHARS = 64;
+/** Longest comment an agent may propose (decision 212): a review note, and one relay frame in any script. */
+export const MAX_PROPOSAL_CHARS = 2000;
+/** The limits of a comment's anchor (src/comments/schema.ts) and of a comment's quote (decision 208). */
+const MAX_HEADING_CHARS = 512;
+const MAX_NODE_CHARS = 200;
+const MAX_QUOTE_CHARS = 300;
 
 /**
  * Parts (parts.ts): a message larger than a relay frame is deflated and cut
@@ -230,6 +243,26 @@ const AgentSlideSchema = v.object({
   note: v.nullable(v.pipe(v.string(), v.maxLength(MAX_NOTE_CHARS))),
 });
 
+const BlockNumber = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_FOCUS_BLOCKS));
+/** An id from the document: no control characters. */
+const NAME = /^[^\p{Cc}]*$/u;
+/** A place an agent names, or is told a comment is on (decision 212). It is looked up and never drawn. */
+const Place = v.object({
+  heading: v.pipe(v.string(), v.maxLength(MAX_HEADING_CHARS), v.regex(NAME)),
+  diagram: v.exactOptional(BlockNumber),
+  node: v.exactOptional(
+    v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_NODE_CHARS), v.regex(NAME)),
+  ),
+  code: v.exactOptional(BlockNumber),
+  line: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_CODE_LINES))),
+  quote: v.exactOptional(v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_QUOTE_CHARS))),
+});
+const AgentCommentSchema = v.object({
+  place: Place,
+  orphaned: v.boolean(),
+  text: v.pipe(v.string(), v.maxLength(MAX_COMMENT_CHARS)),
+});
+
 /** A slide level as the URL writes it: "auto", one depth, or two or more distinct depths in order. */
 const Level = v.union([
   v.literal("auto"),
@@ -338,9 +371,31 @@ export const RemoteMessageSchema = v.variant("type", [
       request: Id,
       to: Id,
       ok: v.literal(false),
-      error: v.picklist(["edits-off", "conflict", "no-document", "too-large"]),
+      error: v.picklist(AGENT_ERRORS),
+      at: v.exactOptional(Address),
     }),
   ]),
+  v.object({ type: v.literal("comments-get"), request: Id, from: Id, name: AgentName }),
+  v.object({
+    type: v.literal("comments"),
+    request: Id,
+    to: Id,
+    comments: v.pipe(v.array(AgentCommentSchema), v.maxLength(MAX_COMMENTS)),
+  }),
+  v.object({
+    type: v.literal("comment-add"),
+    request: Id,
+    from: Id,
+    name: AgentName,
+    place: Place,
+    text: v.pipe(
+      v.string(),
+      v.maxLength(MAX_PROPOSAL_CHARS),
+      v.check((text) => text.trim() !== "", "empty comment"),
+    ),
+  }),
+  v.object({ type: v.literal("point"), request: Id, from: Id, name: AgentName, place: Place }),
+  v.object({ type: v.literal("done"), request: Id, to: Id }),
   v.pipe(
     v.object({
       type: v.literal("part"),

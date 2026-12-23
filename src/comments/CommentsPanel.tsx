@@ -51,9 +51,11 @@ import {
   type AnchorIndex,
   type DiagramNodes,
 } from "./anchors";
+import { ProposalList } from "./ProposalList";
 import { serializeComments } from "./schema";
 import { MAX_AUTHOR_CHARS, MAX_COMMENT_CHARS, type Anchor, type DocComment } from "./types";
 import type { CommentNotice, CommentsApi } from "./useComments";
+import type { ProposalsApi } from "./useProposals";
 import "./comments.css";
 
 interface CommentsPanelProps {
@@ -62,6 +64,8 @@ interface CommentsPanelProps {
   /** Phone and narrow layouts show the panel as a modal sheet. */
   sheet: boolean;
   api: CommentsApi;
+  /** Comments agents propose, which wait for an answer here (decision 212). */
+  proposals: ProposalsApi;
   index: AnchorIndex;
   nodes: DiagramNodes;
   /** What a new comment is about unless the user picks something else: the current slide's heading. */
@@ -221,6 +225,7 @@ function SidePanel(props: CommentsPanelProps & { titleId: string; drafts: Drafts
 
 function PanelBody({
   api,
+  proposals,
   index,
   nodes,
   defaultAnchor,
@@ -363,6 +368,14 @@ function PanelBody({
           setShow("open");
           announce({ message: m.comments_added(), tone: "info" });
         }}
+      />
+
+      <ProposalList
+        proposals={proposals}
+        index={index}
+        nodes={nodes}
+        announce={announce}
+        answered={removed}
       />
 
       <ToggleButtonGroup

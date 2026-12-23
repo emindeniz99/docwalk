@@ -1,7 +1,15 @@
-import { describe, expect, test, vi } from "vitest";
-import { answerAgent, isAgentRequest, revisionOf, type AgentHostContext } from "./agent";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  agentLimits,
+  answerAgent,
+  isAgentRequest,
+  MAX_PROPOSALS_PER_MINUTE,
+  POINT_GAP_MS,
+  revisionOf,
+  type AgentHostContext,
+} from "./agent";
 import { decrypt, encrypt, importKey, createRoomCredentials } from "./crypto";
-import type { AgentSlide, RemoteMessage } from "./types";
+import type { AgentComment, AgentSlide, RemoteMessage } from "./types";
 
 /**
  * The presenter's side of decision 59. The rules that matter to the person
@@ -11,6 +19,15 @@ import type { AgentSlide, RemoteMessage } from "./types";
  */
 
 const FROM = "AgentAgentAg";
+
+const COMMENTS: AgentComment[] = [
+  { place: { heading: "one" }, orphaned: false, text: "Which region?" },
+  { place: { heading: "two", diagram: 1, node: "api" }, orphaned: false, text: "One more." },
+];
+
+/** The clock the rate limits read. */
+let clock = 0;
+beforeEach(() => (clock = 1_000_000));
 
 function context(overrides: Partial<AgentHostContext> = {}) {
   let markdown: string | null = "# Deck\n\n## One\n\nA.\n";
@@ -26,6 +43,13 @@ function context(overrides: Partial<AgentHostContext> = {}) {
       markdown = md;
     }),
     refused: vi.fn<(name: string) => void>(),
+    settled: async () => {},
+    sharesComments: () => false,
+    comments: () => COMMENTS,
+    propose: vi.fn<AgentHostContext["propose"]>(() => null),
+    point: vi.fn<AgentHostContext["point"]>(() => null),
+    commentsRefused: vi.fn<(name: string) => void>(),
+    limits: agentLimits(() => clock),
     ...overrides,
   };
   return { ctx, setMarkdown: (md: string | null) => (markdown = md) };
@@ -131,6 +155,107 @@ describe("answering an agent", () => {
   });
 });
 
+const list = { type: "comments-get", request: "ListListList", from: FROM, name: "codex" } as const;
+const propose = (text = "Name the region.") =>
+  ({
+    type: "comment-add",
+    request: "AddAddAddAdd",
+    from: FROM,
+    name: "codex",
+    place: { heading: "one" },
+    text,
+  }) as const;
+const point = {
+  type: "point",
+  request: "PointPointPo",
+  from: FROM,
+  name: "codex",
+  place: { heading: "two", diagram: 1, node: "api" },
+} as const;
+
+describe("comments and pointing (decision 212)", () => {
+  test("comments stay in the browser until the presenter shares them, and the presenter hears who asked", async () => {
+    // Allowing edits is another consent: it must not open what the team wrote about the text.
+    const { ctx } = context({ allowEdits: () => true });
+    const refusal = { type: "result", to: FROM, ok: false, error: "comments-off" };
+    expect(await answerAgent(list, ctx)).toEqual({ ...refusal, request: list.request });
+    expect(await answerAgent(propose(), ctx)).toEqual({ ...refusal, request: "AddAddAddAdd" });
+    expect(ctx.propose).not.toHaveBeenCalled();
+    expect(ctx.commentsRefused).toHaveBeenCalledTimes(2);
+    expect(ctx.commentsRefused).toHaveBeenCalledWith("codex");
+  });
+
+  test("shared, the open comments go to the agent that asked and to no other", async () => {
+    const { ctx } = context({ sharesComments: () => true });
+    expect(await answerAgent(list, ctx)).toEqual({
+      type: "comments",
+      request: list.request,
+      to: FROM,
+      comments: COMMENTS,
+    });
+  });
+
+  test("the switch is read when the answer is made, so one switched off while the deck builds shares nothing", async () => {
+    let shared = true;
+    const { ctx } = context({
+      sharesComments: () => shared,
+      settled: async () => {
+        shared = false;
+      },
+    });
+    expect(await answerAgent(list, ctx)).toMatchObject({ ok: false, error: "comments-off" });
+  });
+
+  test("a proposal reaches the presenter with the agent's name, and its refusal reaches the agent", async () => {
+    const { ctx } = context({ sharesComments: () => true });
+    expect(await answerAgent(propose(), ctx)).toEqual({
+      type: "done",
+      request: "AddAddAddAdd",
+      to: FROM,
+    });
+    expect(ctx.propose).toHaveBeenCalledWith({ heading: "one" }, "Name the region.", "codex");
+    vi.mocked(ctx.propose).mockReturnValue("no-place");
+    expect(await answerAgent(propose(), ctx)).toMatchObject({ ok: false, error: "no-place" });
+  });
+
+  test("an agent in a loop proposes ten times a minute at most", async () => {
+    const { ctx } = context({ sharesComments: () => true });
+    for (let i = 0; i < MAX_PROPOSALS_PER_MINUTE; i++) {
+      expect(await answerAgent(propose(`Note ${i}`), ctx)).toMatchObject({ type: "done" });
+    }
+    expect(await answerAgent(propose("One more"), ctx)).toMatchObject({ error: "too-many" });
+    expect(ctx.propose).toHaveBeenCalledTimes(MAX_PROPOSALS_PER_MINUTE);
+    clock += 60_000;
+    expect(await answerAgent(propose("Later"), ctx)).toMatchObject({ type: "done" });
+  });
+
+  test("pointing needs no switch, as moving the slide needs none, and says where a hidden place is", async () => {
+    const { ctx } = context();
+    expect(await answerAgent(point, ctx)).toMatchObject({ type: "done" });
+    expect(ctx.point).toHaveBeenCalledWith(point.place, "codex");
+    clock += POINT_GAP_MS;
+    vi.mocked(ctx.point).mockReturnValueOnce({ error: "elsewhere", at: "two/2" });
+    expect(await answerAgent(point, ctx)).toEqual({
+      type: "result",
+      request: point.request,
+      to: FROM,
+      ok: false,
+      error: "elsewhere",
+      at: "two/2",
+    });
+    // Nothing flashed, so once the agent has moved there it can point at once.
+    expect(await answerAgent(point, ctx)).toMatchObject({ type: "done" });
+  });
+
+  test("two points in one second would flash on every screen: the second is refused", async () => {
+    const { ctx } = context();
+    await answerAgent(point, ctx);
+    clock += POINT_GAP_MS - 1;
+    expect(await answerAgent(point, ctx)).toMatchObject({ ok: false, error: "too-many" });
+    expect(ctx.point).toHaveBeenCalledTimes(1);
+  });
+});
+
 const SEAL = { sender: "SenderSender", counter: 1 };
 
 describe("agent messages on the wire", () => {
@@ -152,9 +277,62 @@ describe("agent messages on the wire", () => {
       { type: "result", request: "WriteWriteWr", to: FROM, ok: true, revision: "r".repeat(22) },
       { type: "result", request: "WriteWriteWr", to: FROM, ok: false, error: "edits-off" },
       { type: "part", to: FROM, id: "PartPartPart", seq: 0, total: 1, data: "AAAA" },
+      list,
+      { type: "comments", request: "ListListList", to: FROM, comments: COMMENTS },
+      propose(),
+      point,
+      { ...point, place: { heading: "", code: 2, line: 14 } },
+      { type: "done", request: "PointPointPo", to: FROM },
+      {
+        type: "result",
+        request: "PointPointPo",
+        to: FROM,
+        ok: false,
+        error: "elsewhere",
+        at: "a/2",
+      },
     ];
     for (const message of messages)
       expect((await decrypt(key, await encrypt(key, message, SEAL)))?.message).toEqual(message);
+  });
+
+  test("a comment on selected words needs no new message: its quote travels, and any other field is dropped (decision 208)", async () => {
+    // docwalk-mcp and the app update apart, so today's agent must be able to show the words
+    // a later app sends.
+    const key = await importKey(createRoomCredentials().key);
+    const place = { heading: "one", quote: "the second region" };
+    const answer = (extra: object) =>
+      ({
+        type: "comments",
+        request: "ListListList",
+        to: FROM,
+        comments: [{ place: { ...place, ...extra }, orphaned: false, text: "Which?" }],
+      }) as RemoteMessage;
+    const opened = await decrypt(key, await encrypt(key, answer({ later: 1 }), SEAL));
+    expect(opened?.message).toEqual(answer({}));
+  });
+
+  test("a place is a heading and numbers from 1, and a proposal is short and says something", async () => {
+    const key = await importKey(createRoomCredentials().key);
+    const passes = async (message: unknown) =>
+      (await decrypt(key, await encrypt(key, message as RemoteMessage, SEAL))) !== null;
+    for (const place of [
+      {},
+      { heading: "a\u0007" },
+      { heading: "h".repeat(513) },
+      { heading: "a", diagram: 0 },
+      { heading: "a", diagram: 1.5 },
+      { heading: "a", code: 1001 },
+      { heading: "a", line: 100_001 },
+      { heading: "a", node: "" },
+      { heading: "a", quote: "q".repeat(301) },
+    ]) {
+      expect(await passes({ ...point, place }), `${JSON.stringify(place)}`).toBe(false);
+    }
+    expect(await passes(propose("x".repeat(2000)))).toBe(true);
+    for (const text of ["x".repeat(2001), " \n ", ""]) {
+      expect(await passes(propose(text))).toBe(false);
+    }
   });
 
   test("an agent name cannot carry control characters or run long, since the presenter's notice shows it", async () => {

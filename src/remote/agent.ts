@@ -1,15 +1,60 @@
 import { MAX_NOTE_CHARS, MAX_TITLE_CHARS, toBase64Url } from "./crypto";
-import type { AgentSlide, RemoteMessage } from "./types";
+import type { AgentComment, AgentError, AgentPlace, AgentSlide, RemoteMessage } from "./types";
 
 /**
  * The presenter's answers to an agent (decision 59): the document, the slide
  * list and document writes. Kept apart from the React hook (host.ts) so the
  * rules are tested without a deck: a write is applied only while the
  * presenter allows agent edits, and only onto the revision the agent read
- * when it names one.
+ * when it names one. Comments are given, and a proposed one taken, only
+ * while the presenter shares them; pointing needs no switch, like moving
+ * the slide (decision 212).
  */
 
-type AgentRequest = Extract<RemoteMessage, { type: "doc-get" | "doc-write" | "slides-get" }>;
+const REQUESTS = [
+  "doc-get",
+  "doc-write",
+  "slides-get",
+  "comments-get",
+  "comment-add",
+  "point",
+] as const;
+type AgentRequest = Extract<RemoteMessage, { type: (typeof REQUESTS)[number] }>;
+
+/** Agents in a loop: proposals a minute, and the least time between two boxes on the slide. */
+export const MAX_PROPOSALS_PER_MINUTE = 10;
+export const POINT_GAP_MS = 1000;
+
+/** Runs `work` unless `max` runs that did something fell within the last `perMs`. */
+class RateLimit {
+  private times: number[] = [];
+  constructor(
+    private readonly max: number,
+    private readonly perMs: number,
+    private readonly now: () => number,
+  ) {}
+  /** A refused request shows the presenter nothing, so it does not count. */
+  run(work: () => PointRefusal | null): PointRefusal | null {
+    const now = this.now();
+    this.times = this.times.filter((at) => at > now - this.perMs);
+    if (this.times.length >= this.max) return { error: "too-many" };
+    const refusal = work();
+    if (!refusal) this.times.push(now);
+    return refusal;
+  }
+}
+
+/** The room's limits: every agent shares them, since a `from` can be made up. */
+export const agentLimits = (now: () => number = Date.now) => ({
+  proposals: new RateLimit(MAX_PROPOSALS_PER_MINUTE, 60_000, now),
+  points: new RateLimit(1, POINT_GAP_MS, now),
+});
+
+/** Why the presenter's tab did not box a place, and with `elsewhere` the slide that shows it. */
+export interface PointRefusal {
+  error: AgentError;
+  at?: string;
+}
 
 export interface AgentHostContext {
   /** The presenter's document, or null while it loads. */
@@ -22,6 +67,18 @@ export interface AgentHostContext {
   apply(markdown: string, name: string): void;
   /** A write arrived while edits are off. */
   refused(name: string): void;
+  /** Resolves once the deck shows the current document, or after a wait. */
+  settled(): Promise<void>;
+  /** The "Share comments with agents" switch for this room and document. */
+  sharesComments(): boolean;
+  comments(): AgentComment[];
+  /** Holds a proposed comment for the presenter; null when it waits now. */
+  propose(place: AgentPlace, text: string, name: string): AgentError | null;
+  /** Boxes a place on the current slide; null when it shows now. */
+  point(place: AgentPlace, name: string): PointRefusal | null;
+  /** An agent asked for the comments, or proposed one, while they are not shared. */
+  commentsRefused(name: string): void;
+  limits: ReturnType<typeof agentLimits>;
 }
 
 const encoder = new TextEncoder();
@@ -37,9 +94,7 @@ export async function revisionOf(markdown: string): Promise<string> {
 }
 
 export function isAgentRequest(message: RemoteMessage): message is AgentRequest {
-  return (
-    message.type === "doc-get" || message.type === "doc-write" || message.type === "slides-get"
-  );
+  return (REQUESTS as readonly string[]).includes(message.type);
 }
 
 /** The presenter's reply to `request`. */
@@ -48,6 +103,12 @@ export async function answerAgent(
   ctx: AgentHostContext,
 ): Promise<RemoteMessage> {
   const reply = { request: request.request, to: request.from };
+  const refuse = (refusal: PointRefusal): RemoteMessage => ({
+    type: "result",
+    ...reply,
+    ok: false,
+    ...refusal,
+  });
   switch (request.type) {
     case "doc-get": {
       const markdown = ctx.markdown();
@@ -79,6 +140,27 @@ export async function answerAgent(
       }
       ctx.apply(request.markdown, request.name);
       return { type: "result", ...reply, ok: true, revision: await revisionOf(request.markdown) };
+    }
+    case "comments-get":
+    case "comment-add": {
+      // The switch is read after the wait, so one turned off meanwhile shares nothing.
+      await ctx.settled();
+      if (!ctx.sharesComments()) {
+        ctx.commentsRefused(request.name);
+        return refuse({ error: "comments-off" });
+      }
+      if (request.type === "comments-get")
+        return { type: "comments", ...reply, comments: ctx.comments() };
+      const refusal = ctx.limits.proposals.run(() => {
+        const error = ctx.propose(request.place, request.text, request.name);
+        return error && { error };
+      });
+      return refusal ? refuse(refusal) : { type: "done", ...reply };
+    }
+    case "point": {
+      await ctx.settled();
+      const refusal = ctx.limits.points.run(() => ctx.point(request.place, request.name));
+      return refusal ? refuse(refusal) : { type: "done", ...reply };
     }
   }
 }

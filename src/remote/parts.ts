@@ -31,8 +31,13 @@ export const MAX_OPEN_TRANSFERS = 4;
 /** A transfer with no new part for this long is dropped. */
 export const TRANSFER_IDLE_MS = 30_000;
 
-/** Only these may be split: the messages that carry a document or a slide list. */
-const SPLITTABLE: ReadonlySet<RemoteMessage["type"]> = new Set(["doc", "doc-write", "slides"]);
+/** Only these may be split: the messages that carry a document, a slide list or the comments. */
+const SPLITTABLE: ReadonlySet<RemoteMessage["type"]> = new Set([
+  "doc",
+  "doc-write",
+  "slides",
+  "comments",
+]);
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });

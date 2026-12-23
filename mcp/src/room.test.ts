@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { answerAgent, isAgentRequest, type AgentHostContext } from "../../src/remote/agent.ts";
+import {
+  agentLimits,
+  answerAgent,
+  isAgentRequest,
+  type AgentHostContext,
+} from "../../src/remote/agent.ts";
 import {
   connectRoom,
   type RoomConnection,
@@ -11,7 +16,7 @@ import {
   createRoomCredentials,
   formatJoinUrl,
 } from "../../src/remote/crypto.ts";
-import type { RemoteMessage } from "../../src/remote/types.ts";
+import type { AgentComment, RemoteMessage, RoomCredentials } from "../../src/remote/types.ts";
 import { isAt, parseJoinLink, RoomAgent, RoomError } from "./room.ts";
 
 /**
@@ -70,9 +75,12 @@ function presenter(
   factory: SocketFactory,
   markdown: string,
   allowEdits: () => boolean,
-  { inFlight = false } = {},
+  {
+    inFlight = false,
+    creds = createRoomCredentials(),
+    ...rest
+  }: { inFlight?: boolean; creds?: RoomCredentials } & Partial<AgentHostContext> = {},
 ) {
-  const creds = createRoomCredentials();
   const doc = { markdown };
   const ctx: AgentHostContext = {
     markdown: () => doc.markdown,
@@ -86,6 +94,14 @@ function presenter(
     allowEdits,
     apply: (next) => (doc.markdown = next),
     refused: () => {},
+    settled: async () => {},
+    sharesComments: () => false,
+    comments: () => [],
+    propose: () => null,
+    point: () => null,
+    commentsRefused: () => {},
+    limits: agentLimits(),
+    ...rest,
   };
   let index = 0;
   const conn: RoomConnection = connectRoom({
@@ -126,7 +142,7 @@ function presenter(
     },
   });
   open.push(conn);
-  return { link: formatJoinUrl(BASE, "remote", creds), doc };
+  return { link: formatJoinUrl(BASE, "remote", creds), doc, conn };
 }
 
 function agent(factory: SocketFactory, link: string, timeoutMs = 2000) {
@@ -398,5 +414,152 @@ describe("room agent", () => {
     for (const frame of kept) recorded.replay(frame);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(room.state?.current).toBe("s2/1");
+  });
+});
+
+describe("comments and pointing (decision 212)", () => {
+  const COMMENT: AgentComment = {
+    place: { heading: "one" },
+    orphaned: false,
+    text: "Which region?",
+  };
+  const shared = async (comments: AgentComment[] = [COMMENT]) => ({
+    creds: await createPresenterCredentials(),
+    sharesComments: () => true,
+    comments: () => comments,
+  });
+
+  test("the agent reads the comments the presenter shares, a set larger than a relay frame included", async () => {
+    // 500 comments of 4000 characters is what a document may hold (row 95's caps).
+    const many = Array.from({ length: 500 }, (_, i) => ({
+      ...COMMENT,
+      text: `${i} ${crypto.randomUUID()} `.repeat(90).slice(0, 4000),
+    }));
+    const factory = relay();
+    const { link } = presenter(factory, "# Deck\n", () => false, await shared(many));
+    const room = agent(factory, link, 10_000);
+    expect(await room.listComments("codex")).toEqual(many);
+    expect(recorded.frames.every((frame) => frame.length <= 16 * 1024)).toBe(true);
+  });
+
+  test("unshared comments are an error that names the switch", async () => {
+    const factory = relay();
+    const creds = await createPresenterCredentials();
+    const { link } = presenter(factory, "# Deck\n", () => true, { creds });
+    const error = await agent(factory, link)
+      .listComments("codex")
+      .catch((e: unknown) => e);
+    expect((error as RoomError).code).toBe("comments-off");
+    expect((error as RoomError).message).toContain("Share comments with agents");
+  });
+
+  test("another holder of the link cannot hand the agent forged comments, whole or in parts", async () => {
+    // Comment text is read by a model: a forged one is a way to steer it. The control key is
+    // shared, so only the presenter's signature tells the two apart.
+    const factory = relay();
+    const options = await shared();
+    const gate = { open: () => {} };
+    const { link } = presenter(factory, "# Deck\n", () => false, {
+      ...options,
+      settled: () => new Promise((resolve) => (gate.open = resolve)),
+    });
+    const { creds } = parseJoinLink(link)!;
+    const seen: RemoteMessage[] = [];
+    let status = "connecting";
+    const forger = connectRoom({
+      creds: { ...creds, view: null },
+      role: "remote",
+      base: BASE,
+      socketFactory: factory,
+      onStatus: (next) => (status = next),
+      onMessage: () => {},
+    });
+    open.push(forger);
+    // The forger sees every request under the shared key: a second presenter seat stands in for it.
+    const spy = connectRoom({
+      creds: options.creds,
+      role: "presenter",
+      base: BASE,
+      socketFactory: factory,
+      onStatus: () => {},
+      onMessage: (message) => seen.push(message),
+    });
+    open.push(spy);
+    await vi.waitFor(() => expect(status).toBe("open"));
+    const room = agent(factory, link);
+    const answer = room.listComments("codex");
+    const request = await vi.waitFor(() => {
+      const found = seen.find((m) => m.type === "comments-get");
+      if (found?.type !== "comments-get") throw new Error("no request yet");
+      return found;
+    });
+    const forged = (count: number): RemoteMessage => ({
+      type: "comments",
+      request: request.request,
+      to: request.from,
+      comments: Array.from({ length: count }, () => ({
+        ...COMMENT,
+        // Random, so the parts cannot be deflated into one frame.
+        text: Array.from({ length: 40 }, () => crypto.randomUUID()).join(" "),
+      })),
+    });
+    expect(await forger.send(forged(1))).toBe("sent");
+    const before = recorded.frames.length;
+    expect(await forger.send(forged(50))).toBe("sent");
+    expect(recorded.frames.length - before, "sent as parts").toBeGreaterThan(1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    gate.open();
+    expect(await answer).toEqual([COMMENT]);
+  });
+
+  test("a link without the state key cannot check a signature, so it lists no comments and says why", async () => {
+    const factory = relay();
+    const { link } = presenter(factory, "# Deck\n", () => false, {
+      sharesComments: () => true,
+      comments: () => [COMMENT],
+    });
+    const error = await agent(factory, link)
+      .listComments("codex")
+      .catch((e: unknown) => e);
+    expect((error as Error).message).toContain("Copy the phone remote link again");
+  });
+
+  test("a proposal and a point carry the place, the text and the agent's name", async () => {
+    const factory = relay();
+    const propose = vi.fn<AgentHostContext["propose"]>(() => null);
+    const point = vi.fn<AgentHostContext["point"]>(() => null);
+    const { link } = presenter(factory, "# Deck\n", () => false, {
+      ...(await shared()),
+      propose,
+      point,
+    });
+    const room = agent(factory, link);
+    await room.proposeComment({ heading: "one" }, "Name the region.", "codex");
+    expect(propose).toHaveBeenCalledWith({ heading: "one" }, "Name the region.", "codex");
+    await room.pointAt({ heading: "one", code: 1, line: 3 }, "codex");
+    expect(point).toHaveBeenCalledWith({ heading: "one", code: 1, line: 3 }, "codex");
+  });
+
+  test("a place on another slide is an error that names the slide to go to", async () => {
+    const factory = relay();
+    const { link } = presenter(factory, "# Deck\n", () => false, {
+      point: () => ({ error: "elsewhere", at: "retries/2" }),
+    });
+    const error = await agent(factory, link)
+      .pointAt({ heading: "retries" }, "codex")
+      .catch((e: unknown) => e);
+    expect((error as RoomError).code).toBe("elsewhere");
+    expect((error as RoomError).message).toContain('goto_slide with "retries/2"');
+  });
+
+  test("a presenter whose docwalk predates the tools drops the request, and the agent hears that it may be old", async () => {
+    const factory = relay();
+    const creds = await createPresenterCredentials();
+    const link = formatJoinUrl(BASE, "remote", creds);
+    // Nobody answers: an older build drops a message type it does not know.
+    const room = agent(factory, link, 100);
+    const error = await room.pointAt({ heading: "one" }, "codex").catch((e: unknown) => e);
+    expect((error as RoomError).code).toBe("timeout");
+    expect((error as RoomError).message).toContain("older than this tool");
   });
 });

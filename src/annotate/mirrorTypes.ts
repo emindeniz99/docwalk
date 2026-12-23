@@ -46,6 +46,11 @@ export const MAX_SLIDE_ADDRESS_CHARS = 2048;
 export const MAX_FOCUS_BLOCKS = 1000;
 /** Marked lines in one `focus-lines` (decision 106): a presenter who marks more mirrors the first ones. */
 export const MAX_MARKED_LINES = 256;
+/**
+ * The stroke id of the box an agent points with (decision 212): the highest a
+ * stroke may have, so no mark of the presenter's, numbered from 1, meets it.
+ */
+export const POINT_ID = 2 ** 31 - 1;
 /** The highest line number a `focus-lines` may name. */
 export const MAX_CODE_LINES = 100_000;
 
@@ -253,6 +258,24 @@ export type MirrorOp =
    */
   | { op: "focus-tour"; path: number[] }
   | { op: "focus-close" };
+
+/**
+ * An agent's box around something on `slide` (decision 212): two corners on
+ * the grid, as the rectangle stroke that receivers draw already.
+ */
+export const pointStroke = (
+  slide: string,
+  corners: readonly [number, number, number, number],
+): MirrorOp => ({
+  op: "stroke",
+  slide,
+  id: POINT_ID,
+  tool: "rect",
+  color: "focus",
+  from: 0,
+  points: [...corners],
+  end: true,
+});
 
 /** A mark as the layer reports it (src/annotate/layer.ts) and the feed keeps it. */
 export interface MarkStroke {

@@ -13,6 +13,7 @@ import {
   type MarkStroke,
 } from "../annotate/mirrorTypes";
 import { API_LIMITS } from "../api/types";
+import type { AgentComments } from "../comments/forAgents";
 import type { DeckController, SlideInfo } from "../deck/controller";
 import type { Countdown } from "../presenter/pacing";
 import {
@@ -1346,6 +1347,75 @@ describe("presenter host and agents (decision 59)", () => {
     const reply = await agentReply(agent, "SlidesSlides");
     expect(reply.type === "slides" && reply.slides).toHaveLength(5);
   });
+
+  /** The comments of the document `key`, with one whose text names it. */
+  const commentsOf = (key: string | null): AgentComments => ({
+    key,
+    index: { headings: [], bySlug: new Map(), diagrams: [] },
+    list: () => [{ place: { heading: "one" }, orphaned: false, text: `About ${key}` }],
+    propose: () => null,
+  });
+  const ask = async (agent: Peer, request: string) => {
+    await agent.conn.send({ type: "comments-get", request, from: agent.conn.id, name: "codex" });
+    return agentReply(agent, request);
+  };
+
+  test("the comments are shared per document and room, and closed again at once (decision 212)", async () => {
+    // A yes for one document is no yes for the next: its comments may be about anything.
+    const onAgentCommentsRefused = vi.fn<(name: string) => void>();
+    const { host, agent, render } = await mountAgentHost({
+      controller: fakeController(),
+      agentComments: commentsOf("ledger"),
+      onAgentCommentsRefused,
+    });
+    await opened(agent);
+    const off = { type: "result", ok: false, error: "comments-off" };
+    act(() => host.current!.setAllowAgentEdits(true));
+    expect(await ask(agent, "AskOneAskOne")).toMatchObject(off);
+    expect(onAgentCommentsRefused).toHaveBeenCalledWith("codex");
+
+    act(() => host.current!.setShareComments(true));
+    expect(host.current!.shareComments).toBe(true);
+    expect(await ask(agent, "AskTwoAskTwo")).toMatchObject({
+      type: "comments",
+      comments: [{ text: "About ledger" }],
+    });
+
+    render({ agentComments: commentsOf("payroll") });
+    expect(host.current!.shareComments).toBe(false);
+    expect(await ask(agent, "AskThreeAskT")).toMatchObject(off);
+    // While a document loads it has no key, and null is not a document anyone agreed to.
+    render({ agentComments: commentsOf(null) });
+    expect(host.current!.canShareComments).toBe(false);
+    act(() => host.current!.setShareComments(true));
+    expect(await ask(agent, "AskFourAskFo")).toMatchObject(off);
+
+    render({ agentComments: commentsOf("ledger") });
+    act(() => host.current!.setShareComments(true));
+    act(() => host.current!.setShareComments(false));
+    expect(await ask(agent, "AskFiveAskFi")).toMatchObject(off);
+  });
+
+  test("a phone and a follower in the room never get the comments an agent reads (decision 212)", async () => {
+    const { relay, host, agent } = await mountAgentHost({
+      controller: fakeController(),
+      agentComments: commentsOf("ledger"),
+    });
+    const phone = peer(relay, await joinCreds(host, "remote"), "remote");
+    const follower = peer(relay, await joinCreds(host, "follow"), "follower");
+    for (const p of [agent, phone, follower]) await opened(p);
+    act(() => host.current!.setShareComments(true));
+    expect(await ask(agent, "AskOneAskOne")).toMatchObject({ type: "comments" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(ofType(phone, "comments")).toEqual([]);
+    expect(ofType(follower, "comments")).toEqual([]);
+    // The follow link's key does not open the frame at all.
+    const view = await importKey((await joinCreds(host, "follow")).view!);
+    for (const frame of relay.wire) {
+      const sealed = await decrypt(view, JSON.parse(frame));
+      expect(sealed?.message.type).not.toBe("comments");
+    }
+  });
 });
 
 /** A state with an attacker's document link, as a forging follower would send it. */
@@ -2202,6 +2272,9 @@ describe("join dialog", () => {
     docLinkTooLong: false,
     allowAgentEdits: false,
     setAllowAgentEdits: () => {},
+    shareComments: false,
+    setShareComments: vi.fn<(share: boolean) => void>(),
+    canShareComments: true,
     lastAgentEdit: null,
   };
 
@@ -2280,6 +2353,9 @@ describe("join dialog: agents", () => {
     docLinkTooLong: false,
     allowAgentEdits: false,
     setAllowAgentEdits: vi.fn<(allow: boolean) => void>(),
+    shareComments: false,
+    setShareComments: vi.fn<(share: boolean) => void>(),
+    canShareComments: true,
     lastAgentEdit: null,
   };
 
@@ -2296,6 +2372,30 @@ describe("join dialog: agents", () => {
     expect(dialog().textContent).toContain("1 agent connected");
     await userEvent.click(label);
     expect(host.setAllowAgentEdits).toHaveBeenCalledWith(true);
+  });
+
+  test("sharing comments is a switch of its own, off by default, and says what leaves and what stays (decision 212)", async () => {
+    mount(h(JoinDialog, { isOpen: true, onOpenChange: () => {}, host }));
+    const toggles = [...dialog().querySelectorAll<HTMLInputElement>('input[role="switch"]')];
+    const toggle = toggles.find(
+      (t) => t.closest("label")?.textContent === "Share comments with agents",
+    )!;
+    expect(toggle.checked).toBe(false);
+    const note = document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent;
+    expect(note).toContain("Names and resolved comments stay here");
+    expect(note).toContain("Anyone with the phone remote link could read them too");
+    await userEvent.click(toggle.closest("label")!);
+    expect(host.setShareComments).toHaveBeenCalledWith(true);
+    // Allowing edits is not touched by it.
+    expect(toggles).toHaveLength(2);
+    mount(
+      h(JoinDialog, {
+        isOpen: true,
+        onOpenChange: () => {},
+        host: { ...host, canShareComments: false },
+      }),
+    );
+    expect(dialog().querySelectorAll('input[role="switch"]:disabled')).toHaveLength(1);
   });
 
   test("shows which agent changed the document last", () => {

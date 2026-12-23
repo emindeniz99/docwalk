@@ -1,4 +1,5 @@
 import {
+  Bot,
   Download,
   FileText,
   LayoutGrid,
@@ -320,6 +321,8 @@ export function App() {
     onFollowUpdate,
     onFollowDocument,
   } = useRemoteRoom({ follow, health, loadFromLink, setNotice, setLevel });
+  // Whether agents in the room can read the comments now, as RemotePresenter reports it (decision 212).
+  const [commentsShared, setCommentsShared] = useState(false);
   // A follow screen shows the map while the presenter's state says map (decision 150), once
   // the presenter's document is here; its deck stays mounted, hidden, on the presenter's slide.
   const followState = followUpdate.state;
@@ -1121,6 +1124,13 @@ export function App() {
           {report ? m.app_status_notes({ count: slides.filter((s) => s.flagged).length }) : ""}
         </span>
         <span>{report ? m.app_status_diagram_errors({ count: report.diagramErrors }) : ""}</span>
+        {commentsShared && (
+          // Shown for as long as agents can read them, and one press from the switch (decision 212).
+          <Button className="docwalk-statusbar-agents" onPress={openRemote}>
+            <Bot size={14} aria-hidden="true" />
+            {m.app_status_comments_shared()}
+          </Button>
+        )}
         <span className="docwalk-statusbar-end">{m.app_status_offline()}</span>
       </footer>
 
@@ -1184,6 +1194,8 @@ export function App() {
             isOpen={join.isOpen}
             onOpenChange={join.onOpenChange}
             edit={onEdit}
+            agentComments={comments.agents}
+            onShareComments={setCommentsShared}
             setNotice={setNotice}
           />
         )}

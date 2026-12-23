@@ -1,6 +1,6 @@
 import type { Root } from "mdast";
 import { MessageSquare } from "lucide-react";
-import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DeckController, SlideInfo } from "../deck/controller";
 import type { LoadedDocument } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
@@ -13,12 +13,14 @@ import { useMediaQuery } from "../shell/useMediaQuery";
 import { buildAnchorIndex, countBySection, type DiagramNodes } from "./anchors";
 import { collectDiagramNodes } from "./diagramNodes";
 import { CommentChip, CommentsToggle } from "./CommentControls";
+import { anchorFor, commentsForAgent, type AgentComments } from "./forAgents";
 import { markDiagramNodes, markHeadings } from "./markers";
 import { encodeComments } from "./payload";
 import { sidecarFileName } from "./sidecar";
 import { attachSlideMarkers } from "./slideMarkers";
 import type { Anchor } from "./types";
 import { useComments } from "./useComments";
+import { useProposals } from "./useProposals";
 
 // The panel (forms, lists, the sidecar writer) loads on first open, outside the first-load bundle.
 const CommentsPanel = lazyPart(() =>
@@ -146,6 +148,36 @@ export function useCommentsUi({
     markDiagramNodes(article.el, index, api.comments);
   }, [article, index, api.comments, show]);
 
+  // What an agent in the room gets and may propose (decision 212); the presenter's switch is host.ts's.
+  const proposals = useProposals(api);
+  const { items: proposed, propose } = proposals;
+  const agents: AgentComments = useMemo(
+    () => ({
+      key: api.key,
+      index,
+      list: () => commentsForAgent(api.comments, index, nodes),
+      propose: (place, text, name) => {
+        const anchor = anchorFor(place, index, nodes);
+        return anchor ? propose(anchor, text, name) : "no-place";
+      },
+    }),
+    [api.key, api.comments, index, nodes, propose],
+  );
+  // Said once per proposal, without its text. While the slides are presented comments are off
+  // the screen (decision 94), so the notice waits until the presenter is back.
+  const announced = useRef(new Set<string>());
+  useEffect(() => {
+    const fresh = proposed.filter((p) => !announced.current.has(p.id));
+    const last = fresh.at(-1);
+    if (!enabled || !last) return;
+    for (const p of fresh) announced.current.add(p.id);
+    setNotice({
+      message: m.agent_proposed({ count: fresh.length, name: last.name }),
+      tone: "info",
+      action: { label: m.comments_show(), run: () => show(true) },
+    });
+  }, [enabled, proposed, setNotice, show]);
+
   const defaultAnchor: Anchor | null =
     current && index.bySlug.has(current.sectionId)
       ? { kind: "heading", slug: current.sectionId }
@@ -183,6 +215,7 @@ export function useCommentsUi({
         onClose={() => show(false)}
         sheet={sheet}
         api={api}
+        proposals={proposals}
         index={index}
         nodes={nodes}
         defaultAnchor={defaultAnchor}
@@ -213,6 +246,7 @@ export function useCommentsUi({
     panel,
     outlineCounts: counts,
     share,
+    agents,
     markEdit: api.markEdit,
     /** The document's identity, which saved marks key by (decision 105). */
     documentKey: api.key,

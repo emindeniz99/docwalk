@@ -80,6 +80,7 @@ function Harness({ sheet, notice }: { sheet: boolean; notice?: CommentNotice }) 
     declineOffers: () => {},
   };
   return h(CommentsPanel, {
+    proposals: { items: [], propose: () => null, accept: () => false, drop: () => {} },
     isOpen: open,
     onClose: () => setOpen(false),
     sheet,
