@@ -1,6 +1,7 @@
 import GithubSlugger, { slug } from "github-slugger";
 import type { Heading } from "mdast";
 import { describe, expect, test } from "vitest";
+import { m } from "../paraglide/messages.js";
 import { anchoredHeadings, headingText, parseMarkdown, sectionize } from "../sectioning/sectionize";
 import {
   anchorKey,
@@ -194,6 +195,29 @@ describe("resolving anchors", () => {
     expect(resolveAnchor({ kind: "heading", slug: "architecture" }, renamed, nodes)).toEqual({
       status: "orphaned",
       label: "Heading #architecture",
+    });
+  });
+
+  test("a comment stored under GitHub's bare number for an empty slug says what kind of heading it was", () => {
+    // Before 132 the second `## 🚀` was "-1", and "Heading #-1" told the reader nothing. It stays
+    // orphaned: which of today's such headings it meant is a guess.
+    const index = indexFor("## 🚀\n\na\n\n## 🚀\n\nb\n");
+    const heading = { kind: "heading", slug: "-1" } as const;
+    const under = { kind: "node", heading: "-2", diagram: 0, node: "b" } as const;
+    expect(resolveAnchor(heading, index, nodes)).toEqual({
+      status: "orphaned",
+      label: "A heading without letters or digits",
+    });
+    expect(resolveAnchor(under, index, nodes)).toEqual({
+      status: "orphaned",
+      label: "Node b in diagram 1 under a heading without letters or digits",
+    });
+    expect(m.anchor_heading_unnamed({}, { locale: "tr" })).toBe(
+      "Harf ya da rakam içermeyen bir başlık",
+    );
+    // A slug that only ends in a number is a heading's own.
+    expect(resolveAnchor({ kind: "heading", slug: "goals-1" }, index, nodes)).toMatchObject({
+      label: "Heading #goals-1",
     });
   });
 

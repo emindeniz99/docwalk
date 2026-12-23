@@ -1052,9 +1052,9 @@ smallest first; each needs a failing test before code:
   heading added above, or a build before 107 that numbered top-level
   headings only, puts such a comment on the wrong heading, where today it
   lists as orphaned and nothing is lost (row 96 refuses the same kind of
-  guess). Two safe steps are the owner's call: re-attach a node comment whose
-  `sig` matches exactly one diagram under the empty-slug headings, or give
-  the orphans a clearer label than "Heading #-1".
+  guess). Decided by the lead, 2026-12-23: they are not re-attached, and such
+  an orphan reads "A heading without letters or digits" instead of
+  "Heading #-1".
 
 Still owed, by hand: the new features on a Mac trackpad, an iPhone and an
 iPad (focus views and their pan and zoom, the tour, the whiteboard and stylus,
