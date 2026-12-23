@@ -71,6 +71,18 @@ the note goes away.
    the slide had columns, over other content: the text and so the fingerprint
    were the same. The fingerprint must hold the layout.
 
+## Found while building it
+
+- **Charts drawn to the window.** Mermaid makes a Gantt chart as wide as the
+  page and a C4 chart as wide as the screen. The same Gantt source measured
+  390, 1000, 1440 and 2560 px in windows of those widths, and a C4 chart 516
+  to 1464 px; the other 20 types kept one width. A phone would set such a chart beside its text while
+  the presenter's screen would not, so both stay in one column. Their size, and
+  so a page break near them, already differs between screens today.
+- **A long word.** An identifier wider than the text column ran over the
+  diagram, and the body check saw nothing, because the word ended inside the
+  body. The code checks each text block's own width.
+
 ## Properties
 
 `--check` lays out 2,000 random slides (paragraphs, lists, sub-headings,
