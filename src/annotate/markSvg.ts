@@ -1,5 +1,11 @@
 import { getStroke } from "perfect-freehand";
-import { COORD_MAX, MIRROR_HEIGHT, MIRROR_WIDTH } from "./mirrorTypes";
+import {
+  COORD_MAX,
+  HIGHLIGHT_OPACITY,
+  HIGHLIGHT_WIDTH,
+  MIRROR_HEIGHT,
+  MIRROR_WIDTH,
+} from "./mirrorTypes";
 import { outlinePath } from "./outline";
 import type { SavedStroke } from "./savedMarks";
 
@@ -17,6 +23,20 @@ const PEN_SIZE = 4;
 /** drauu's arrowhead: a marker 4 stroke widths wide, 16 px at a stroke width of 4. */
 const HEAD_LENGTH = 16;
 const HEAD_HALF_WIDTH = 8;
+
+/**
+ * Gives a path the highlighter's look; the annotation layer calls it on the
+ * path drauu draws. The opacity is the element's, not the paint's, so a
+ * stroke that crosses itself keeps one tint.
+ */
+export function styleHighlight(path: SVGElement): void {
+  path.dataset["tool"] = "highlighter";
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke-width", String(HIGHLIGHT_WIDTH));
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  path.setAttribute("opacity", String(HIGHLIGHT_OPACITY));
+}
 
 /**
  * One stroke in a box `width` by `height` user units wide. With `paint` the
@@ -41,6 +61,20 @@ export function strokeElement(
     // Two opposite corners in either order (decision 110).
     if (points.length < 4) return null;
     element = shape(doc, stroke.tool, x(0), y(1), x(2), y(3), paint);
+  } else if (stroke.tool === "line") {
+    if (points.length < 4) return null;
+    element = straightLine(doc, x(0), y(1), x(2), y(3), paint);
+  } else if (stroke.tool === "highlighter") {
+    if (points.length < 2) return null;
+    element = doc.createElementNS(SVG_NS, "path");
+    // The centre line. A single point goes to itself, which its round caps draw as a dot.
+    let d = `M ${x(0)} ${y(1)}`;
+    for (let i = points.length > 2 ? 2 : 0; i + 1 < points.length; i += 2) {
+      d += ` L ${x(i)} ${y(i + 1)}`;
+    }
+    element.setAttribute("d", d);
+    styleHighlight(element);
+    if (paint) element.setAttribute("stroke", paint);
   } else {
     if (points.length < 2) return null;
     const pairs: number[][] = [];
@@ -97,13 +131,30 @@ function shape(
   return element;
 }
 
-function arrow(doc: Document, x1: number, y1: number, x2: number, y2: number, paint?: string) {
-  const group = doc.createElementNS(SVG_NS, "g");
+function straightLine(
+  doc: Document,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  paint?: string,
+) {
   const line = doc.createElementNS(SVG_NS, "line");
   line.setAttribute("x1", String(x1));
   line.setAttribute("y1", String(y1));
   line.setAttribute("x2", String(x2));
   line.setAttribute("y2", String(y2));
+  if (paint) {
+    line.setAttribute("stroke", paint);
+    line.setAttribute("stroke-width", String(PEN_SIZE));
+    line.setAttribute("stroke-linecap", "round");
+  }
+  return line;
+}
+
+function arrow(doc: Document, x1: number, y1: number, x2: number, y2: number, paint?: string) {
+  const group = doc.createElementNS(SVG_NS, "g");
+  const line = straightLine(doc, x1, y1, x2, y2, paint);
   const length = Math.hypot(x2 - x1, y2 - y1) || 1;
   const dx = (x2 - x1) / length;
   const dy = (y2 - y1) / length;
@@ -116,12 +167,7 @@ function arrow(doc: Document, x1: number, y1: number, x2: number, y2: number, pa
     "d",
     `M ${x2 + dx * half} ${y2 + dy * half} L ${baseX - dy * HEAD_HALF_WIDTH} ${baseY + dx * HEAD_HALF_WIDTH} L ${baseX + dy * HEAD_HALF_WIDTH} ${baseY - dx * HEAD_HALF_WIDTH} Z`,
   );
-  if (paint) {
-    line.setAttribute("stroke", paint);
-    line.setAttribute("stroke-width", String(PEN_SIZE));
-    line.setAttribute("stroke-linecap", "round");
-    head.setAttribute("fill", paint);
-  }
+  if (paint) head.setAttribute("fill", paint);
   group.append(line, head);
   return group;
 }

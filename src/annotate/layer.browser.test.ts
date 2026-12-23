@@ -787,9 +787,9 @@ describe("the highlighter (decision 205)", () => {
 
     const again = observeShapes({ saved: () => [{ tool, color, points }] });
     const back = again.host.querySelector<SVGPathElement>(`${DRAW} path`)!;
-    for (const side of ["x", "y", "width", "height"] as const) {
-      expect(Math.abs(back.getBBox()[side] - box[side]), side).toBeLessThanOrEqual(1);
-    }
+    const { x, y, width, height } = back.getBBox();
+    const moved = [x - box.x, y - box.y, width - box.width, height - box.height];
+    expect(Math.max(...moved.map(Math.abs))).toBeLessThanOrEqual(1);
     expect(getComputedStyle(back)).toMatchObject({
       fill: "none",
       stroke: rgbOf(again.host, "--dw-color-primary"),
@@ -839,7 +839,9 @@ describe("the straight line (decision 205)", () => {
     layer!.setMode("line");
     stroke(host, [40, 50], [...to]);
     key("keyup", { key: "Shift", shiftKey: false });
-    near(shapeEnds(events)[0]!.points, [gx(40), gy(50), gx(end[0]), gy(end[1])]);
+    const [done] = shapeEnds(events);
+    expect(done).toMatchObject({ tool: "line" });
+    near(done!.points, [gx(40), gy(50), gx(end[0]), gy(end[1])]);
   });
 
   test("undo, the eraser and a saved line work as for the other shapes", () => {

@@ -1074,13 +1074,13 @@ kbd {
   }
 
   /*
-   * All twelve tools need 524 px at 38 px: nine 4 px gaps and two 16 px gaps.
-   * Twelve need 452 px even at 32 px, more than the 354 px beside the comments
-   * panel at 1280 px, so a narrower head moves Rectangle, Ellipse, Whiteboard
-   * and Clear marks into the More tools menu. That leaves the nine controls
-   * the widths above count (decision 110).
+   * All fourteen tools need 608 px at 38 px: eleven 4 px gaps and two 16 px
+   * gaps. They need 524 px even at 32 px, more than the 354 px beside the
+   * comments panel at 1280 px, so a narrower head moves Highlighter, Line,
+   * Rectangle, Ellipse, Whiteboard and Clear marks into the More tools menu.
+   * That leaves the nine controls the widths above count (decisions 110 and 205).
    */
-  @container docwalk-preview-head (width < 524px) {
+  @container docwalk-preview-head (width < 608px) {
     .docwalk-app:not([data-view="present"]) .docwalk-preview-head .docwalk-annotate-overflow {
       display: none;
     }
@@ -1098,6 +1098,23 @@ kbd {
   display: none;
 }
 
+/*
+ * The widest group, eight tools, needs 380 px at touch size (44 px), and a
+ * group does not wrap: a narrower edit preview, such as a phone's, moves the
+ * same six controls into the menu (decision 205).
+ */
+@container docwalk-preview-head (width < 380px) {
+  .docwalk-app:not([data-view="present"]) .docwalk-preview-head .docwalk-annotate-overflow {
+    display: none;
+  }
+
+  .docwalk-app:not([data-view="present"])
+    .docwalk-preview-head
+    .docwalk-annotate-button.docwalk-annotate-more {
+    display: inline-flex;
+  }
+}
+
 /* It takes the active tool's look while that tool's button waits in its menu. */
 .docwalk-annotate-more[data-active] {
   border: 2px solid var(--fg);
@@ -1107,20 +1124,30 @@ kbd {
 
 /*
  * One row of presenting controls on a narrow head (decision 133). In full the
- * row needs about 960 px with a two-digit counter, and a phone in landscape
- * wrapped it to two rows that covered a third of the slide. Below 1000 px,
- * on touch and mouse alike, Rectangle, Ellipse, Whiteboard and Clear marks
- * move into the More tools menu, Exit becomes an icon, the slide address
- * leaves the bar (it stays in the URL and the overview, rule 7), and the side
- * padding and the gaps between the bar's parts narrow. Every control stays
- * 44 px; the row then needs about 645 px with a three-digit counter, so it
- * holds at a 667 px head with some 20 px to spare. The query reads
- * the deck pane, which the head spans edge to edge while presenting, because
- * a container cannot restyle its own padding. The edit preview keeps the
- * rules above (decisions 108 and 110).
+ * row needs about 1206 px with three-digit numbers: fourteen tools (decision
+ * 205), the address at its narrowest (96 px) and 183's "Section 3 of 8". A
+ * phone in landscape wrapped it to two rows that covered a third of the slide.
+ *
+ * Below 1220 px the slide address leaves the bar (it stays in the URL and the
+ * overview, rule 7), so a 1024 px screen keeps all fourteen tools in its row.
+ *
+ * Below 1000 px, on touch and mouse alike, Highlighter, Line, Rectangle,
+ * Ellipse, Whiteboard and Clear marks move into the More tools menu, Exit
+ * becomes an icon, and the side padding and the gaps between the bar's parts
+ * narrow. Every control stays 44 px; the row then needs about 645 px with a
+ * three-digit counter, so it holds at a 667 px head with some 20 px to spare.
+ * The query reads the deck pane, which the head spans edge to edge while
+ * presenting, because a container cannot restyle its own padding. The edit
+ * preview keeps the rules above (decisions 108 and 110).
  */
 .docwalk-app[data-view="present"] .docwalk-deck-pane {
   container: docwalk-present-pane / inline-size;
+}
+
+@container docwalk-present-pane (width < 1220px) {
+  .docwalk-app[data-view="present"] .docwalk-preview-address {
+    display: none;
+  }
 }
 
 @container docwalk-present-pane (width < 1000px) {
@@ -1129,7 +1156,6 @@ kbd {
     padding-inline: var(--dw-space-md);
   }
 
-  .docwalk-app[data-view="present"] .docwalk-preview-address,
   .docwalk-app[data-view="present"] .docwalk-preview-head .docwalk-annotate-overflow {
     display: none;
   }
@@ -1165,13 +1191,13 @@ kbd {
 /*
  * "Section 3 of 8" while presenting (decision 183), after the page counter.
  * It takes about 110 px with three-digit numbers, and the whole row with it
- * about 1110 px (decision 133's row without it: 985 px). So in landscape a
- * head under 1120 px shows "3/8" instead (decisions 188 and 194), and in
+ * about 1094 px once the address has left the bar. So in landscape a head
+ * under 1120 px shows "3/8" instead (decisions 188 and 194), and in
  * portrait the bar may take another row: a phone's stage has room above the
- * slide. Beside the counter even "140/140" needs 60 px that a 1024 px head
- * (with the address at its 96 px minimum) and a 667 px head (133's narrow
- * row) do not have, so it sits under the counter: two caption lines fit the
- * row's 44 px controls, and the pair is no wider than the counter alone.
+ * slide. Beside the counter even "140/140" needs 60 px that a 1000 px head
+ * (all fourteen tools) and a 667 px head (133's narrow row) do not have, so
+ * it sits under the counter: two caption lines fit the row's 44 px controls,
+ * and the pair is no wider than the counter alone.
  */
 .docwalk-preview-count {
   display: contents;

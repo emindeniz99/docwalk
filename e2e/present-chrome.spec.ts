@@ -392,20 +392,29 @@ for (const viewport of [
       await expect(app(page)).not.toHaveAttribute("data-view", "present");
     });
 
-    test("the More tools menu holds Rectangle, Ellipse, Whiteboard and Clear marks, and each works", async ({
+    test("the More tools menu holds Highlighter, Line, Rectangle, Ellipse, Whiteboard and Clear marks, and each works", async ({
       page,
     }) => {
       await present(page);
       await showChrome(page);
       const more = page.getByRole("button", { name: "More tools" });
       await expect(more).toBeVisible();
-      for (const name of ["Rectangle", "Ellipse", "Whiteboard", "Clear marks"])
+      for (const name of [
+        "Highlighter",
+        "Line",
+        "Rectangle",
+        "Ellipse",
+        "Whiteboard",
+        "Clear marks",
+      ])
         await expect(
           page.getByRole("radio", { name }).or(page.getByRole("button", { name })),
         ).toBeHidden();
 
       await more.tap();
       const menu = page.getByRole("menu", { name: "More tools" });
+      await expect(menu.getByRole("menuitemradio", { name: /^Highlighter/ })).toBeVisible();
+      await expect(menu.getByRole("menuitemradio", { name: /^Line/ })).toBeVisible();
       await expect(menu.getByRole("menuitemradio", { name: /^Rectangle/ })).toBeVisible();
       await expect(menu.getByRole("menuitemradio", { name: /^Ellipse/ })).toBeVisible();
       await expect(menu.getByRole("menuitemcheckbox", { name: /^Whiteboard/ })).toBeVisible();
@@ -474,16 +483,16 @@ for (const viewport of [
     test("a head wide enough for one row shows the bar as before", async ({ page }) => {
       await present(page);
       await showChrome(page);
-      // Exit with its word and its key, the address, and all twelve tools in the bar.
+      // Exit with its word and its key, the address, and all fourteen tools in the bar.
       await expect(page.locator(".docwalk-exit")).toHaveText("Exit Esc");
       await expect(page.locator(".docwalk-preview-address")).toBeVisible();
       await expect(page.getByRole("button", { name: "More tools" })).toBeHidden();
-      for (const name of ["Rectangle", "Ellipse"])
+      for (const name of ["Highlighter", "Line", "Rectangle", "Ellipse"])
         await expect(page.getByRole("radio", { name })).toBeVisible();
       for (const name of ["Whiteboard", "Clear marks"])
         await expect(page.getByRole("button", { name })).toBeVisible();
       const layout = await barLayout(page);
-      expect(layout.controls).toHaveLength(14);
+      expect(layout.controls).toHaveLength(16);
       expect(new Set(layout.controls.map((c) => Math.round(c.top))).size).toBe(1);
     });
 
@@ -507,6 +516,43 @@ for (const viewport of [
       expect(Math.abs(gap - columnGap), `gap ${gap}, column-gap ${columnGap}`).toBeLessThanOrEqual(
         0.5,
       );
+    });
+  });
+}
+
+/**
+ * A 1024 px screen (a tablet, a projector) between the two layouts above:
+ * the address gives its place to the tools of decision 205, so each stays
+ * one click away in the one row, with a three-digit counter too.
+ */
+for (const width of [1000, 1024, 1219]) {
+  test.describe(`presenting on a ${width} px head`, () => {
+    test.use({ viewport: { width, height: 768 } });
+
+    test("all fourteen tools share one row and the address leaves the bar (decision 205)", async ({
+      page,
+    }) => {
+      await refuseFullscreen(page);
+      await openDoc(page, LONG_DOC, 120);
+      await startPresenting(page);
+      await page.keyboard.press("End");
+      await expect(bar(page).locator("strong")).toHaveText("120 / 120");
+      await showChrome(page);
+      await expect(page.locator(".docwalk-exit")).toHaveText("Exit Esc");
+      await expect(page.locator(".docwalk-preview-address")).toBeHidden();
+      await expect(page.getByRole("button", { name: "More tools" })).toBeHidden();
+      const layout = await barLayout(page);
+      expect(layout.controls).toHaveLength(16);
+      expect(
+        new Set(layout.controls.map((c) => Math.round(c.top))).size,
+        JSON.stringify(layout.controls),
+      ).toBe(1);
+      for (const c of layout.controls) {
+        expect(c.width, c.name).toBeGreaterThanOrEqual(44 - 0.01);
+        expect(c.height, c.name).toBeGreaterThanOrEqual(44 - 0.01);
+      }
+      expect(layout.pageWidth).toBe(width);
+      expect(layout.headScroll).toBeLessThanOrEqual(0);
     });
   });
 }

@@ -3,8 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
-import { HIGHLIGHT_OPACITY } from "../annotate/markSvg";
-import { MARK_COLORS } from "../annotate/mirrorTypes";
+import { HIGHLIGHT_OPACITY, MARK_COLORS } from "../annotate/mirrorTypes";
 import { TOUR_DIM_OPACITY } from "../deck/tourModel";
 import { tokens } from "./tokens";
 
@@ -141,9 +140,8 @@ describe("text under a highlighter stroke stays readable (decision 205)", () => 
         (kind): [string, string] => [`code-${kind}`, "canvas"],
       ),
     ];
-    for (const [text, ground] of pairs) {
-      expect(under(pen, text, ground), text).toBeGreaterThanOrEqual(3);
-    }
+    const unreadable = pairs.filter(([text, ground]) => under(pen, text, ground) < 3);
+    expect(unreadable).toEqual([]);
   });
 
   test.each(MARK_COLORS)("%s still tints the slide enough to see", (pen) => {

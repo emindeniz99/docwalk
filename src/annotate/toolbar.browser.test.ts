@@ -877,6 +877,6 @@ describe("a control that slides under a resting pointer keeps its tooltip shut",
     await userEvent.keyboard("{ArrowRight}");
     await expect
       .poll(() => document.querySelector('[role="tooltip"]')?.textContent ?? "")
-      .toMatch(/Laser pointer/);
+      .toMatch(/Highlighter/);
   });
 });
