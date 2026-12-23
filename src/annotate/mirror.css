@@ -50,6 +50,7 @@
   fill: var(--docwalk-mark);
 }
 
+.docwalk-mirror line[data-mark],
 .docwalk-mirror g[data-mark] line {
   stroke: var(--docwalk-mark);
   stroke-width: 4;
@@ -61,4 +62,17 @@
   fill: none;
   stroke: var(--docwalk-mark);
   stroke-width: 4;
+}
+
+/* Its width and opacity are on the element (markSvg.ts). */
+.docwalk-mirror path[data-tool="highlighter"] {
+  fill: none;
+  stroke: var(--docwalk-mark);
+}
+
+/* Ink at 20% vanishes on a black canvas, so forced colours choose the tint (decision 205). */
+@media (forced-colors: active) {
+  .docwalk-mirror path[data-tool="highlighter"] {
+    stroke: Highlight;
+  }
 }

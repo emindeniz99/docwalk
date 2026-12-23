@@ -11,6 +11,7 @@ import {
   MIN_STEP_PX,
   MIRROR_HEIGHT,
   MIRROR_WIDTH,
+  isFreehand,
   quantize,
   type MarkColor,
   type MarkEvent,
@@ -18,7 +19,7 @@ import {
   type MarkTool,
 } from "./mirrorTypes";
 import { coverPage } from "./boardCover";
-import { strokeElement } from "./markSvg";
+import { drawHighlight, strokeElement } from "./markSvg";
 import {
   LASER_SIZE,
   LASER_TRAIL_MS,
@@ -39,6 +40,9 @@ const PEN_SIZE = 4;
 type DrawMode = MarkTool | "eraser";
 const DRAUU_MODE: Record<DrawMode, DrawingMode> = {
   pen: "stylus",
+  // The layer redraws its path from the points (drauu's "draw" smooths them away from the pointer).
+  highlighter: "stylus",
+  line: "line",
   arrow: "line",
   rect: "rectangle",
   ellipse: "ellipse",
@@ -48,7 +52,7 @@ const DRAUU_MODE: Record<DrawMode, DrawingMode> = {
 const attrNum = (el: Element | null, name: string) => Number(el?.getAttribute(name));
 
 const isMarkTool = (mode: AnnotationMode): mode is MarkTool =>
-  mode === "pen" || mode === "arrow" || mode === "rect" || mode === "ellipse";
+  mode !== "off" && mode !== "laser" && mode !== "eraser";
 
 function surface(kind: "draw" | "laser"): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, "svg");
@@ -75,7 +79,7 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Pen, arrow and eraser marks (drauu) plus a fading laser trail over `host`.
+ * Pen, highlighter, line, shape and eraser marks (drauu) plus a fading laser trail over `host`.
  * Marks live in memory per slide key; the layer writes nothing anywhere.
  * Observers (`observe`) hear the laser, strokes and the marks that are
  * visible, in slide units, so the mirror can send them on (decision 88) and
@@ -220,6 +224,12 @@ export function createAnnotationLayer(
     });
     drawing.on("changed", () => {
       if (drawing !== active) return;
+      if (drawing.drawing && capture?.tool === "highlighter") {
+        // drauu has just drawn a pen's outline here; no frame shows it.
+        const path = drawing.el?.lastElementChild;
+        const points = freehandPoints(drawing).flatMap(({ x, y }) => [x, y]);
+        if (path instanceof SVGElement) drawHighlight(path, points, color);
+      }
       if (drawing.drawing) growStroke(drawing);
       else reportMarks(false);
     });
@@ -242,17 +252,20 @@ export function createAnnotationLayer(
     return { x: x / width, y: y / height };
   }
 
-  /** The last point drauu's pen model holds, in slide units. */
-  function penPoint(drawing: Drauu): { x: number; y: number } | null {
-    const points = (drawing.model as unknown as { points?: { x: number; y: number }[] }).points;
-    const at = points?.at(-1);
+  /** The points drauu's stylus model holds of the stroke being drawn. */
+  const freehandPoints = (drawing: Drauu) =>
+    (drawing.model as unknown as { points?: { x: number; y: number }[] }).points ?? [];
+
+  /** The last of them, in slide units. */
+  function lastPoint(drawing: Drauu): { x: number; y: number } | null {
+    const at = freehandPoints(drawing).at(-1);
     return at ? unitPoint(at.x, at.y) : null;
   }
 
-  /** The pen's newest point joins the stroke when it is far enough from the last one. */
+  /** A freehand stroke's newest point joins the stroke when it is far enough from the last one. */
   function growStroke(drawing: Drauu) {
-    if (!capture || capture.tool !== "pen") return;
-    const unit = penPoint(drawing);
+    if (!capture || !isFreehand(capture.tool)) return;
+    const unit = lastPoint(drawing);
     if (!unit || capture.points.length >= 2 * MAX_STROKE_POINTS) return;
     const { last } = capture;
     if (
@@ -281,13 +294,13 @@ export function createAnnotationLayer(
   }
 
   /**
-   * The two corners of a drawn shape (decision 110): an arrow's two ends in
-   * the order it was drawn, or the box of a `<rect>` or `<ellipse>`, top-left
+   * The two corners of a drawn shape (decision 110): a line's or an arrow's
+   * two ends in the order it was drawn, or the box of a `<rect>` or `<ellipse>`, top-left
    * first. Null when the element is none of those or has no size yet.
    */
   function cornersOf(node: Element): number[] | null {
     let box: [number, number, number, number];
-    const line = node.querySelector("line");
+    const line = node.localName === "line" ? node : node.querySelector("line");
     if (line) {
       box = [attrNum(line, "x1"), attrNum(line, "y1"), attrNum(line, "x2"), attrNum(line, "y2")];
     } else if (node.localName === "rect") {
@@ -313,9 +326,9 @@ export function createAnnotationLayer(
     const done = capture;
     capture = null;
     if (!done || !node) return;
-    if (done.tool === "pen") {
+    if (isFreehand(done.tool)) {
       // The release point always counts, whatever the spacing rule said.
-      const unit = penPoint(drawing);
+      const unit = lastPoint(drawing);
       const n = done.points.length;
       if (unit && n < 2 * MAX_STROKE_POINTS) {
         const x = quantize(unit.x);

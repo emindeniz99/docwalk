@@ -426,10 +426,9 @@ Later rounds:
 - Whiteboard (decision 110): one board per section, keyed by the
   section id, so renaming the heading leaves the board behind and a
   numbered or positional id (`demo-1`, `slide-N`) can move it to another
-  section; a follower cannot close it; no highlighter or plain line on it;
-  closing it keeps the pen that opening chose; a pen's eraser end does
-  nothing; the first-pen notice shifts the page once. Apple Pencil on a
-  real iPad (Scribble, hover, palm) is untested.
+  section; a follower cannot close it; closing it keeps the pen that opening
+  chose; a pen's eraser end does nothing; the first-pen notice shifts the
+  page once. Apple Pencil on a real iPad (Scribble, hover, palm) is untested.
 - Follow screens (decision 113): no Full screen button, no wake
   lock and no frame switch on the follow page; the frame follows what this
   browser chose in another docwalk tab.
@@ -923,6 +922,12 @@ smallest first; each needs a failing test before code:
     after; 0 of 25 with four): the preview waits for its image `x`, a
     request to the Vitest server that took up to 1.03 s against a 1 s poll.
     The test waits for that request's answer, then for the preview.
+- Highlighter and straight line, built 2026-12-23 on `feat/highlighter`
+  (decision 205, not merged; the row waits for the owner): H draws a 28 px
+  see-through stroke, S a line that Shift holds to 45 degree steps. Both are
+  mirrored, saved and exported. `e2e/shapes.spec.ts` covers them. Open: two
+  separate strokes over each other still add up; the tint on a real
+  projector and paper printed from Firefox and Safari are unchecked.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
