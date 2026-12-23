@@ -51,55 +51,67 @@ function comments(html: string): { texts: string[]; rest: string } {
 
 interface Found {
   notes: string[];
-  /** True when the nodes hold comments and nothing else (directives and empty comments count). */
-  onlyComments: boolean;
+  /** The text beside the comments when the nodes hold comments and text alone, else null. */
+  beside: string | null;
 }
+
+/**
+ * Something other than Markdown's whitespace (space, tab, CR, LF). `trim()`
+ * would also drop a no-break space or U+3000, which GitHub renders: `&nbsp;`
+ * between two breaks is the usual blank slide (decision 202).
+ */
+const SHOWN = /[^ \t\r\n]/;
 
 function scan(nodes: readonly RootContent[]): Found {
   const root: Root = { type: "root", children: nodes as RootContent[] };
   const notes: string[] = [];
-  let commentsOnly = true;
+  let beside: string | null = "";
   visit(root, (node) => {
     if (node.type === "html") {
       const { texts, rest } = comments((node as Html).value);
-      if (rest.trim() !== "") commentsOnly = false;
+      if (beside !== null) beside += rest;
       for (const raw of texts) {
         const text = raw.trim();
         if (text !== "" && !isToolDirective(text)) notes.push(text);
       }
     } else if (node.type === "text") {
-      if (node.value.trim() !== "") commentsOnly = false;
+      if (beside !== null) beside += node.value;
     } else if (node.type !== "root" && node.type !== "paragraph") {
-      commentsOnly = false;
+      beside = null;
     }
   });
-  return { notes, onlyComments: commentsOnly };
+  return { notes, beside };
 }
 
 /** True when `nodes` hold closed comments and whitespace only (directives and empty comments count). */
 export function onlyComments(nodes: readonly RootContent[]): boolean {
-  return scan(nodes).onlyComments;
+  const { beside } = scan(nodes);
+  return beside !== null && !SHOWN.test(beside);
+}
+
+/**
+ * `onlyComments` for the parts above the first heading (decision 107): a
+ * no-break space there counts as nothing, since a README that spaces its title
+ * with `&nbsp;` asks for no blank first slide.
+ */
+export function onlyCommentsOrSpace(nodes: readonly RootContent[]): boolean {
+  return scan(nodes).beside?.trim() === "";
 }
 
 /**
  * The notes of each section that has any, by section id. A note belongs to
- * the section whose nodes hold it. The comments that open the document open
- * no slide (decision 107), so their notes go to the first slide, and a
- * note above the cover reaches the cover. A later slide with no heading and
- * nothing but comments passes its notes to the next slide.
+ * the section whose nodes hold it. A part with nothing but comments opens no
+ * slide, so its notes go to the next section, or to the last one when none
+ * follows (decisions 79 and 202). The comments that open the document go to
+ * the first slide shown, also after a choice of sections (decision 107).
  */
 export function speakerNotes(plan: SectionPlan): Map<string, string[]> {
   const result = new Map<string, string[]>();
   let carried = scan(plan.leadingComments).notes;
-  for (const section of plan.sections) {
-    const found = scan(section.nodes);
-    const notes = [...carried, ...found.notes];
+  for (const { id, commentsBefore = [], nodes } of plan.sections) {
+    const notes = [...carried, ...scan([...commentsBefore, ...nodes]).notes];
     carried = [];
-    if (section.heading === null && found.onlyComments) carried = notes;
-    else if (notes.length > 0) result.set(section.id, notes);
+    if (notes.length > 0) result.set(id, notes);
   }
-  // Nothing follows the last slide, so what it could not pass on stays with it.
-  const last = plan.sections.at(-1);
-  if (last && carried.length > 0) result.set(last.id, carried);
   return result;
 }

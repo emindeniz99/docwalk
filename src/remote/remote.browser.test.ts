@@ -869,6 +869,53 @@ describe("presenter host", () => {
       expect(ofType(remote, "state").at(-1)?.title, "on the slides").toBe("Title 0");
     });
 
+    test("a report that keeps the frame and brings its title sends one state with that title (decisions 159 and 179)", async () => {
+      // A reloaded presenter names the link's frame with no title until its map reports
+      // (159). The report names the same frame, so only the title tells the phone anything.
+      const relay = new FakeRelay();
+      const controller = fakeController(3);
+      let now: { frame: string | null; title: string | null } = {
+        frame: "section-0-one",
+        title: null,
+      };
+      const props = { ...mapProps(relay, controller), mapNow: () => now, mapFrame: now.frame };
+      const host = mountHost(props);
+      const remote = peer(relay, await joinCreds(host, "remote"), "remote");
+      await vi.waitFor(() => expect(ofType(remote, "state").at(-1)?.frame).toBe("section-0-one"));
+      expect(ofType(remote, "state").at(-1)?.title).toBe("Title 0");
+      await new Promise((r) => setTimeout(r, 800));
+      const before = ofType(remote, "state").length;
+
+      now = { frame: "section-0-one", title: "Retries in detail" };
+      mountHost(props);
+      await vi.waitFor(() => expect(ofType(remote, "state").length).toBe(before + 1));
+      await new Promise((r) => setTimeout(r, 100));
+      expect(ofType(remote, "state").length, "one state for one report").toBe(before + 1);
+      expect(ofType(remote, "state").at(-1)).toMatchObject({
+        frame: "section-0-one",
+        title: "Retries in detail",
+      });
+    });
+
+    test("a report whose title the state already carries sends nothing (decision 179)", async () => {
+      // Entering the map sends a state before the map reports, so its title is the slide's.
+      // The map's first report, on the column's head, brings that same title: a state for
+      // it would repeat the last one word for word.
+      const relay = new FakeRelay();
+      let now: { frame: string | null; title: string | null } = { frame: null, title: null };
+      const props = { ...mapProps(relay, fakeController(3)), mapNow: () => now, mapFrame: null };
+      const host = mountHost(props);
+      const remote = peer(relay, await joinCreds(host, "remote"), "remote");
+      await vi.waitFor(() => expect(ofType(remote, "state").at(-1)?.title).toBe("Title 0"));
+      await new Promise((r) => setTimeout(r, 800));
+      const before = ofType(remote, "state").length;
+
+      now = { frame: null, title: "Title 0" };
+      mountHost(props);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(ofType(remote, "state").length, "no state for the same title").toBe(before);
+    });
+
     test("a phone remote gets the frame too: the state is the same for every receiver", async () => {
       const relay = new FakeRelay();
       const host = mountHost({ ...mapProps(relay, fakeController()), mapFrame: "section-0-one" });

@@ -3,7 +3,7 @@ import type { Heading, Root, RootContent } from "mdast";
 import { toString } from "mdast-util-to-string";
 import { SKIP, visit } from "unist-util-visit";
 import { settleInlineMath } from "./math";
-import { onlyComments } from "./notes";
+import { onlyComments, onlyCommentsOrSpace } from "./notes";
 import { markdownReader } from "./syntax";
 
 export type HeadingDepth = Heading["depth"];
@@ -30,6 +30,8 @@ export interface Section {
   breadcrumb: string[];
   /** Body nodes in document order, without the opening heading. */
   nodes: RootContent[];
+  /** The comment-only parts just before the section, which open no slide (decision 202). */
+  commentsBefore?: RootContent[];
   /** 1-based source line where the section starts, for editor sync. */
   line: number;
 }
@@ -311,13 +313,29 @@ export function sectionize(
   // cover) shows nothing, so the parts at the start that hold only comments
   // open no slide (decision 107).
   let lead = 0;
-  while (sections[lead]?.heading === null && onlyComments(sections[lead]!.nodes)) lead++;
+  while (sections[lead]?.heading === null && onlyCommentsOrSpace(sections[lead]!.nodes)) lead++;
   const leadingComments = sections.slice(0, lead).flatMap((s) => s.nodes);
-  // A title-level heading with no content of its own is a breadcrumb only,
-  // unless the caller asks for it (the map, decision 141).
-  const kept = sections
-    .slice(lead)
-    .filter((s) => emptyTitles || s.kind !== "title" || s.nodes.length > 0);
+  // A later part that holds only comments shows nothing either: the next slide
+  // takes them, or the last one when none follows (decisions 79 and 202). Ids
+  // were given above, so every other slide keeps its address.
+  const kept: Section[] = [];
+  let hidden: Section[] = [];
+  const keep = (section: Section) => {
+    if (hidden.length > 0) section.commentsBefore = hidden.flatMap((s) => s.nodes);
+    hidden = [];
+    kept.push(section);
+  };
+  for (const section of sections.slice(lead)) {
+    // A title-level heading with no content of its own is a breadcrumb only,
+    // unless the caller asks for it (the map, decision 141).
+    if (section.kind === "title" && section.nodes.length === 0 && !emptyTitles) continue;
+    if (section.heading === null && onlyComments(section.nodes)) hidden.push(section);
+    else keep(section);
+  }
+  const last = kept.at(-1);
+  if (last) last.nodes.push(...hidden.flatMap((s) => s.nodes));
+  // Nothing else to show: the part that carries the heading's title keeps its slide.
+  else if (hidden.length > 0) keep(hidden.pop()!);
   return { levels, titleHeading, sections: kept, headingIds: slugs, definitions, leadingComments };
 }
 
