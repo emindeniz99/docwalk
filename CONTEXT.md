@@ -13,10 +13,16 @@ by default; the switch is this browser's, in `localStorage` (183). Code:
 
 **Agent**: a coding agent in a room through `docwalk-mcp`. It may read the
 document and move the deck; it changes the document only while the
-presenter has **agent edits** on (59, 67). Code: `RoomAgent`, `answerAgent`.
+presenter has **agent edits** on (59, 67), and reads or proposes comments
+only while **shared comments** is on (212). Code: `RoomAgent`, `answerAgent`.
 
 **Agent edits**: the "Allow agent edits" switch in the remote dialog. Off in
 every new room and after a reload (67).
+
+**Agent's point**: the box an agent draws around a heading, diagram, node,
+code block or line of code for 5 s, on the presenter's slide and mirrored as a
+`rect` stroke (212). It moves nothing. Code: `useAgentPoint`, `pointTarget`,
+`POINT_ID`.
 
 **Anchor**: what a comment points at: a heading's GitHub slug, or a Mermaid
 node (nearest heading, diagram number under it, node id from the source).
@@ -162,6 +168,10 @@ Code: `usePresentChrome`, `data-chrome="hidden"`.
 **Revision**: 16 bytes of the SHA-256 of the document text. An agent's write
 that names an old revision is refused (67). Code: `revisionOf`.
 
+**Proposed comment**: a comment an agent offers (212). It waits in the
+comments panel, in the page's memory, and becomes a comment with "(agent)" in
+its author when the presenter adds it. Code: `useProposals`, `ProposalList`.
+
 **Saved marks**: the pen, highlighter, line, arrow and shape marks on a
 document's slides, kept in this browser's IndexedDB under the document
 identity comments use and the slide address. A slide shows them again only while its text is the text
@@ -193,6 +203,11 @@ Code: `applySelection`, `SectionPicker`.
 **Sketch**: a Mermaid diagram converted into an editable Excalidraw drawing
 (canvas mode), opened from the diagram focus view. It lives in the browser,
 keyed by document and diagram source, and never changes the Markdown (54, 64).
+
+**Shared comments**: the "Share comments with agents" switch in the remote
+dialog, for one room and one document; off in a new room and after a reload
+(212). Agents then read the open comments' text and place. Code:
+`commentsForAgent`, `shareComments`.
 
 **Sidecar**: `<name>.comments.json`, the file a document's comments export
 to and import from (55). The share link carries the same JSON.

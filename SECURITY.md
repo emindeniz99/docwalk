@@ -81,12 +81,21 @@ protects:
   cost, and answers hellos with at most one state per 250 ms. The join links
   appear once the presenter's socket is open, and a presenter whose room
   someone else reached first moves to a new room. Agent writes apply only
-  while the presenter has switched on "Allow agent edits".
+  while the presenter has switched on "Allow agent edits". Comments leave
+  the presenter's browser only while "Share comments with agents" is on for
+  the open document: the text and place of open ones, without names, sealed
+  under the control key and signed, so a follower cannot read them and another
+  holder of the control link cannot forge them to an agent. A comment an agent
+  proposes is plain text on the presenter's page until they add it. The box an
+  agent points with is a `rect` stroke the presenter's tab makes and signs.
 
 Known limits, by design:
 
 - Anyone holding a room's control link can read the document and steer the
-  deck. Share it like a password.
+  deck, and can read the open comments while the presenter shares them with
+  agents. Share it like a password.
+- An agent reads text that others wrote. The tools tell it to treat the
+  document and the comments as data, and a model can fail to do so.
 - Followers share one view key, but they take state only when the
   presenter's per-room signing key signed it; the public half is in the
   follow link. A follower, or the relay, can still repeat a frame the

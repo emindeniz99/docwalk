@@ -695,5 +695,5 @@
   "ws_zip_unpacked_too_large": "Zip dosyası açıldığında {mb} MB sınırını aşıyor.",
   "comments_would_delete": "{count, plural, other {Ayrıca buradaki yorumlarınızdan # tanesini siliyor; siz silmedikçe yerinde kalır.}}",
   "join_share_comments": "Yorumları ajanlarla paylaş",
-  "join_share_comments_note": "Ajanlar bu belgedeki açık yorumlarınızın metnini ve her birinin neyle ilgili olduğunu okuyabilir, yorum da önerebilir; öneriler siz ekleyene veya silene kadar yorumlar panelinde bekler. Adlar ve çözülen yorumlar burada kalır. Telefon kumandası bağlantısına sahip herkes de bunları okuyabilir. Başka bir belge açtığınızda paylaşım o belge için kapalıdır."
+  "join_share_comments_note": "Ajanlar bu belgedeki açık yorumlarınızın metnini ve her birinin neyle ilgili olduğunu okuyabilir, yorum da önerebilir; öneriler siz ekleyene veya silene kadar yorumlar panelinde bekler. Adlar ve çözülen yorumlar burada kalır. Telefon kumandası bağlantısına sahip herkes de bunları okuyabilir. Sonradan açtığınız belge paylaşılmaz."
 }

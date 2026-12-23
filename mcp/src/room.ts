@@ -43,7 +43,7 @@ const ERROR_TEXT: Record<AgentError, string> = {
   "no-document": "The presenter's document is still loading. Try again in a moment.",
   "too-large": "The document is over docwalk's 2 MB limit.",
   "comments-off":
-    'The presenter does not share the comments. Ask them to switch on "Share comments with agents" in docwalk\'s Remote control dialog, then try again. The switch goes off when they open another document.',
+    'The presenter does not share the comments. Ask them to switch on "Share comments with agents" in docwalk\'s Remote control dialog, then try again. It covers the document that was open when they switched it on.',
   "no-place":
     "The document has no such place. A heading's id is its GitHub anchor (`## Retry budget` is retry-budget, a second one retry-budget-1), a node's id is the one written in the Mermaid source, and diagrams and code blocks are counted from 1 under their heading. Comments attach to a heading or a node only.",
   elsewhere: "That place is on another slide than the one the presenter shows.",

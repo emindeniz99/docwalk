@@ -63,7 +63,7 @@ views (88, 106); chosen sections in the URL (100); math and emoji shortcodes (10
 IndexedDB, included in exports (105); diagram tour (109); whiteboard, rectangle, ellipse and stylus
 input (110); `docwalk-check` for CI (180, 192); page numbers, title footer and outline-friendly
 exports (181, 195); agenda slide and section progress (183, 194); `next_slide` and `previous_slide`
-in `docwalk-mcp` (179). Map mode (136, 174) is docwalk's own and has no row here.
+in `docwalk-mcp` (179), and its `list_comments`, `propose_comment` and `point_at` (212). Map mode (136, 174) is docwalk's own and has no row here.
 
 Confirmed **absent** on 2026-12-10: transitions (`transition: "none"` in `src/deck/Deck.tsx`); idle
 cursor hiding (wrong: reveal.js hid it over the slide's text after 5 s, decision 210); line numbers in code (ROADMAP, focus view);

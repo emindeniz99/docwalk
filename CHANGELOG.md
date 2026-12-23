@@ -153,7 +153,11 @@ The first release.
   file it cannot read, and the zip export refuses to leave out files past the
   listing cap.
 - `docwalk-mcp`, a local MCP server through which a coding agent reads the
-  presenter's document, moves the deck and, when allowed, edits it.
+  presenter's document, moves the deck and, when allowed, edits it. It can
+  box a heading, a diagram node or a line of code on the presenter's slide
+  and every follower's for a few seconds. While Share comments with agents is
+  on, it reads your open comments, without names, and proposes its own, which
+  wait in the comments panel until you add or drop them.
 - English and Turkish UI.
 - An installable app that presents offline after one visit and asks before
   updating. Installed in Chromium on the desktop, it opens Markdown files

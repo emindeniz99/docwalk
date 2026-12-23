@@ -695,5 +695,5 @@
   "ws_zip_unpacked_too_large": "The zip file unpacks to more than {mb} MB.",
   "comments_would_delete": "{count, plural, one {It also deletes # of your comments here; it stays unless you delete it.} other {It also deletes # of your comments here; they stay unless you delete them.}}",
   "join_share_comments": "Share comments with agents",
-  "join_share_comments_note": "Agents can then read the text of your open comments on this document and what each is about, and propose comments, which wait in the comments panel until you add or drop them. Names and resolved comments stay here. Anyone with the phone remote link could read them too. Opening another document switches this off for it."
+  "join_share_comments_note": "Agents can then read the text of your open comments on this document and what each is about, and propose comments, which wait in the comments panel until you add or drop them. Names and resolved comments stay here. Anyone with the phone remote link could read them too. A document you open later is not shared."
 }

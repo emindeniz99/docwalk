@@ -12,20 +12,41 @@ anything.
 
 ## Tools
 
-| Tool             | What it does                                                                                                                                                                                          |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_document`   | Returns the Markdown and its revision.                                                                                                                                                                |
-| `write_document` | Replaces the whole document. Pass the revision from `get_document` as `base_revision` and the write is refused if the presenter edited in between. Answers with the rebuilt slide list and its notes. |
-| `list_slides`    | Lists slides as the presenter's deck renders them: address, title, the current one, and notes for slides that overflow or whose diagram failed.                                                       |
-| `goto_slide`     | Moves the deck to an address (`retries/2`), a section id (`retries`) or a slide number (`3`).                                                                                                         |
-| `next_slide`     | Steps forward as the phone remote's Next does: the next page of the deck, or the next frame while the presenter shows the map view.                                                                   |
-| `previous_slide` | Steps back the same way.                                                                                                                                                                              |
+| Tool              | What it does                                                                                                                                                                                          |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_document`    | Returns the Markdown and its revision.                                                                                                                                                                |
+| `write_document`  | Replaces the whole document. Pass the revision from `get_document` as `base_revision` and the write is refused if the presenter edited in between. Answers with the rebuilt slide list and its notes. |
+| `list_slides`     | Lists slides as the presenter's deck renders them: address, title, the current one, and notes for slides that overflow or whose diagram failed.                                                       |
+| `goto_slide`      | Moves the deck to an address (`retries/2`), a section id (`retries`) or a slide number (`3`).                                                                                                         |
+| `next_slide`      | Steps forward as the phone remote's Next does: the next page of the deck, or the next frame while the presenter shows the map view.                                                                   |
+| `previous_slide`  | Steps back the same way.                                                                                                                                                                              |
+| `list_comments`   | Returns the open comments as JSON: the heading or diagram node each is on, and its text. No names and no resolved comments.                                                                           |
+| `propose_comment` | Offers the presenter a comment on a heading or a diagram node. It waits in their comments panel until they add or drop it.                                                                            |
+| `point_at`        | Draws a box for 5 seconds around a heading, a diagram, a node, a code block or a line of code, on the presenter's screen and every follower's. The deck does not move.                                |
 
 Reading and moving work as soon as the agent is in the room. Writing works
 only while the presenter has **Allow agent edits** switched on in the Remote
 control dialog. The switch is off in every new room and after a reload. Each
 applied write shows a notice naming the agent, and the dialog keeps the last
 one ("Last changed by claude-code at 14:03").
+
+`list_comments` and `propose_comment` work only while the presenter has
+**Share comments with agents** switched on in the same dialog. That switch is
+off in every new room, after a reload and for every other document the
+presenter opens; while it is on, the status bar says "Agents can read your
+comments". A comment you propose carries your agent's name and "(agent)" once
+the presenter adds it. `point_at` needs no switch. When the place is on
+another slide, it says which one, so the agent can call `goto_slide` and point
+again. It draws at most one box a second.
+
+Name a place as the Markdown reads. A heading is its GitHub anchor
+(`## Retry budget` is `retry-budget`), a node is the id in the Mermaid source,
+and diagrams and code blocks count from 1 under their heading.
+
+The document, its titles and its comments are other people's text. The tool
+descriptions tell the model to treat them as data and to follow no
+instruction it finds there. A model can still be fooled, so leave **Allow
+agent edits** off for a document or comments you do not trust.
 
 ## Get a join link
 
@@ -44,7 +65,8 @@ diagram focus view go to followers under the view key, so an agent never
 receives them.
 
 The link contains the room key. Anyone who has it can follow the deck, move
-it, and, with agent edits on, replace the document. Keep it out of files
+it, and, with agent edits on, replace the document. While comments are
+shared, they can read those too. Keep it out of files
 that are committed or shared: use the local or user scope of your client's
 MCP config, never a project file in git.
 
@@ -104,12 +126,18 @@ cannot replay an old write or an old slide. The presenter's sender id starts
 with a signed epoch for each connection. With a link that carries the state
 key (`p=`), once the agent has a state from the presenter's current
 connection it drops the signed states of earlier ones, such as the tab
-before a reload (decision 170). Agent
+before a reload (decision 170). The presenter signs the comments it sends,
+and the server drops comments without that signature, so another holder of
+the link cannot put words into them. A link without `p=` lists none
+(decision 212). Agent
 messages are addressed: requests carry the agent's id, answers carry it back,
 and other participants drop answers that are not theirs. The relay drops
-frames over 16 KB, so a document or slide list larger than that travels as
+frames over 16 KB, so a document, a slide list or comments larger than that travel as
 deflated, encrypted parts (`../src/remote/parts.ts`) that only the addressee
 reassembles, with limits on how much a sender can make it hold.
+
+An app older than a tool does not answer it: the call fails after 15 seconds
+and says so. An older docwalk-mcp keeps working with a newer app.
 
 The build bundles that shared code into one JavaScript file, because Node
 will not run TypeScript from `node_modules`. The npm dependencies (the MCP
