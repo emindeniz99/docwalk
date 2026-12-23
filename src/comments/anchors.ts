@@ -10,6 +10,7 @@ import type { Code, Heading, Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
 import { m } from "../paraglide/messages.js";
 import { headingText, type SectionPlan } from "../sectioning/sectionize";
+import { findQuote } from "./quotes";
 import type { Anchor, DocComment } from "./types";
 
 export interface HeadingTarget {
@@ -35,6 +36,11 @@ export interface AnchorIndex {
   headings: HeadingTarget[];
   bySlug: Map<string, HeadingTarget>;
   diagrams: DiagramTarget[];
+  /**
+   * The rendered text under a heading on one line (decision 208, `quoteText.ts`): what a
+   * comment's words are looked up in. Without it a comment on words stays with its heading.
+   */
+  textUnder?: ((slug: string) => string) | undefined;
 }
 
 export interface DiagramNode {
@@ -78,7 +84,10 @@ export function cyrb53(text: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 
-/** A string that is equal for two anchors exactly when they point at the same thing. */
+/**
+ * A string that is equal for two anchors exactly when they point at the same thing. A
+ * comment on words shares its heading's, so it counts and lists with that heading (208).
+ */
 export function anchorKey(anchor: Anchor): string {
   return anchor.kind === "heading"
     ? `h\u0000${anchor.slug}`
@@ -115,7 +124,11 @@ function sectionOfNodes(root: Root, plan: SectionPlan): Map<RootContent, string 
 }
 
 /** Every heading and Mermaid diagram a comment can point at, in document order. */
-export function buildAnchorIndex(root: Root, plan: SectionPlan): AnchorIndex {
+export function buildAnchorIndex(
+  root: Root,
+  plan: SectionPlan,
+  textUnder?: (slug: string) => string,
+): AnchorIndex {
   const sectionOf = sectionOfNodes(root, plan);
   // The ids sectionize gave (`headingIds`): GitHub's numbering over every
   // heading, nested ones too (decision 107), and a fallback id where GitHub's
@@ -148,7 +161,7 @@ export function buildAnchorIndex(root: Root, plan: SectionPlan): AnchorIndex {
       });
     });
   }
-  return { headings, bySlug: new Map(headings.map((h) => [h.slug, h])), diagrams };
+  return { headings, bySlug: new Map(headings.map((h) => [h.slug, h])), diagrams, textUnder };
 }
 
 export type Resolved =
@@ -163,6 +176,8 @@ const BARE_NUMBER = /^-\d+$/;
 
 /** How an anchor reads when its target is gone: what it pointed at, as written. */
 function describeAnchor(anchor: Anchor): string {
+  if (anchor.kind === "heading" && anchor.quote)
+    return m.anchor_quote({ quote: anchor.quote.text, slug: anchor.slug });
   if (anchor.kind === "heading")
     return BARE_NUMBER.test(anchor.slug)
       ? m.anchor_heading_unnamed()
@@ -180,9 +195,12 @@ function describeAnchor(anchor: Anchor): string {
  * anchor whose diagram moved gets the diagram's number now. The stored
  * anchor is never rewritten. `null` when the comment cannot be placed
  * without a guess: several diagrams under the heading are equal to the one
- * it was written on, and none sits at the recorded number.
+ * it was written on, and none sits at the recorded number. `null` too when the
+ * words a comment is about are gone, or their place is a guess (decision 208).
  */
 export function currentAnchor(anchor: Anchor, index: AnchorIndex): Anchor | null {
+  if (anchor.kind === "heading" && anchor.quote && index.textUnder)
+    return findQuote(index.textUnder(anchor.slug), anchor.quote) ? anchor : null;
   if (anchor.kind === "heading" || anchor.sig === undefined) return anchor;
   const same = index.diagrams.filter((d) => d.heading === anchor.heading && d.sig === anchor.sig);
   // No equal diagram (it was edited, or left the heading): the recorded number decides.
@@ -206,7 +224,7 @@ export function resolveAnchor(anchor: Anchor, index: AnchorIndex, nodes: Diagram
   if (anchor.kind === "heading") {
     const at = index.headings.findIndex((h) => h.slug === anchor.slug);
     const h = index.headings[at];
-    return h
+    return h && currentAnchor(anchor, index)
       ? { status: "attached", sectionId: h.sectionId, label: h.title || h.slug, order: at * 1000 }
       : { status: "orphaned", label: describeAnchor(anchor) };
   }

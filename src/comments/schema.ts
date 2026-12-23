@@ -12,6 +12,8 @@ import {
   MAX_AUTHOR_CHARS,
   MAX_COMMENT_CHARS,
   MAX_COMMENTS,
+  MAX_CONTEXT_CHARS,
+  MAX_QUOTE_CHARS,
   MAX_TOMBSTONES,
   SIDECAR_FORMAT,
   SIDECAR_VERSION,
@@ -24,10 +26,26 @@ import {
 /** No control characters (a slug or node id never has one), bounded length. */
 const NAME = /^[^\p{Cc}]*$/u;
 
+const ContextSchema = v.pipe(v.string(), v.maxLength(MAX_CONTEXT_CHARS), v.regex(NAME));
+
 const AnchorSchema = v.variant("kind", [
   v.object({
     kind: v.literal("heading"),
     slug: v.pipe(v.string(), v.minLength(1), v.maxLength(512), v.regex(NAME)),
+    // The selected words (decision 208): a field, not a `kind` of its own, because a build
+    // without it drops an unknown field and refuses the whole link or file for an unknown kind.
+    quote: v.optional(
+      v.object({
+        text: v.pipe(
+          v.string(),
+          v.maxLength(MAX_QUOTE_CHARS),
+          v.regex(NAME),
+          v.check((t) => t.trim() !== "", "empty quote"),
+        ),
+        before: ContextSchema,
+        after: ContextSchema,
+      }),
+    ),
   }),
   v.object({
     kind: v.literal("node"),
@@ -213,7 +231,19 @@ export function commentsFile(
       id: c.id,
       anchor:
         c.anchor.kind === "heading"
-          ? { kind: "heading", slug: c.anchor.slug }
+          ? {
+              kind: "heading",
+              slug: c.anchor.slug,
+              ...(c.anchor.quote === undefined
+                ? {}
+                : {
+                    quote: {
+                      text: c.anchor.quote.text,
+                      before: c.anchor.quote.before,
+                      after: c.anchor.quote.after,
+                    },
+                  }),
+            }
           : {
               kind: "node",
               heading: c.anchor.heading,
@@ -258,6 +288,18 @@ function sameTombstones(a: readonly Tombstone[], b: readonly Tombstone[]): boole
 }
 
 /**
+ * `kept`, with the words of `other` when both are the same comment on one
+ * heading and only `other` has them (decision 208). docwalk never changes the
+ * words a comment is about, so a copy without them passed through a build that
+ * dropped them.
+ */
+function withQuote(kept: DocComment, other: DocComment): DocComment {
+  const [a, b] = [kept.anchor, other.anchor];
+  if (a.kind !== "heading" || b.kind !== "heading" || a.slug !== b.slug) return kept;
+  return a.quote === undefined && b.quote !== undefined ? { ...kept, anchor: b } : kept;
+}
+
+/**
  * Merges incoming comments and deletions into what is already here
  * (decisions 65 and 95). A comment both sides have keeps the copy edited
  * last. A deletion beats a copy whose `updated` is not after it; a comment
@@ -276,7 +318,8 @@ export function mergeSets(local: CommentSet, incoming: CommentSet): MergeResult 
   const byId = new Map(mine);
   for (const c of incoming.comments) {
     const have = byId.get(c.id);
-    if (!have || c.updated > have.updated) byId.set(c.id, c);
+    if (!have) byId.set(c.id, c);
+    else byId.set(c.id, c.updated > have.updated ? withQuote(c, have) : withQuote(have, c));
   }
   for (const [id, c] of byId) {
     const gone = times.get(id);
@@ -287,10 +330,8 @@ export function mergeSets(local: CommentSet, incoming: CommentSet): MergeResult 
   if (byId.size > MAX_COMMENTS) return null;
 
   let changed = 0;
-  for (const c of byId.values()) {
-    const had = mine.get(c.id);
-    if (!had || c.updated > had.updated) changed++;
-  }
+  // A comment that kept its time and got its words back is a new object too.
+  for (const c of byId.values()) if (mine.get(c.id) !== c) changed++;
   let removed = 0;
   for (const id of mine.keys()) if (!byId.has(id)) removed++;
   changed += removed;

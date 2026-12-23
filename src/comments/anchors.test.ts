@@ -15,6 +15,7 @@ import {
   type DiagramNodes,
 } from "./anchors";
 import { contentKey, sourceKey } from "./identity";
+import { quoteAt } from "./quotes";
 import { sidecarFileName } from "./sidecar";
 import type { DocComment } from "./types";
 
@@ -408,5 +409,47 @@ describe("sidecar name", () => {
   test("a document without a file name is named after its title, never with path characters", () => {
     expect(sidecarFileName({ kind: "paste" }, "Q3 / plan: v2")).toBe("q3-plan-v2.comments.json");
     expect(sidecarFileName({ kind: "fragment" }, "")).toBe("document.comments.json");
+  });
+});
+
+describe("comments on selected words (decision 208)", () => {
+  const TEXT = "Storage We keep every entry in one table. Writes go to the primary.";
+  const quote = quoteAt(TEXT, TEXT.indexOf("one table"), TEXT.indexOf("one table") + 9)!;
+  const words = at({ anchor: { kind: "heading", slug: "storage", quote } });
+  /** The index of a document whose text under `## Storage` is `text`. */
+  const withText = (text: string) => {
+    const root = parseMarkdown("## Storage\n\nx\n\n## Risks\n\ny\n");
+    return buildAnchorIndex(root, sectionize(root), (slug) => (slug === "storage" ? text : ""));
+  };
+
+  test("counts and groups with its heading while the words are there", () => {
+    const index = withText(TEXT);
+    expect(resolveAnchor(words.anchor, index, new Map())).toMatchObject({
+      status: "attached",
+      sectionId: "storage",
+      label: "Storage",
+    });
+    expect(anchorKey(words.anchor)).toBe(anchorKey({ kind: "heading", slug: "storage" }));
+    expect(openCounts([words, at({ anchor: { kind: "heading", slug: "storage" } })], index)).toEqual(
+      new Map([[anchorKey(words.anchor), 2]]),
+    );
+    expect(countBySection([words], index, new Map())).toEqual(new Map([["storage", 1]]));
+  });
+
+  test("is orphaned with its words when they are gone, and marks nothing", () => {
+    // Left on the heading it would read as a comment about the whole section.
+    const index = withText("Storage We split entries by month.");
+    const lost = resolveAnchor(words.anchor, index, new Map());
+    expect(lost).toMatchObject({ status: "orphaned" });
+    expect(lost.label).toContain("one table");
+    expect(lost.label).toContain("storage");
+    expect(openCounts([words], index).size).toBe(0);
+    expect(countBySection([words], index, new Map()).size).toBe(0);
+  });
+
+  test("is orphaned when its heading is gone", () => {
+    const root = parseMarkdown("## Store\n\nWe keep every entry in one table.\n");
+    const index = buildAnchorIndex(root, sectionize(root), () => TEXT);
+    expect(resolveAnchor(words.anchor, index, new Map()).status).toBe("orphaned");
   });
 });
