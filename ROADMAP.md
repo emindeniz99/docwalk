@@ -1092,7 +1092,7 @@ then code.
    it, and `<section>/<n>` past the last page opens the section's last page.
    In the note's five documents 7 of 41 pages change and 5 diagrams of the 7
    that were too small to read become readable; the sample goes from 52 pages
-   to 51. Tests: `src/deck/columns.browser.test.ts` (21, 300 random slides
+   to 51. Tests: `src/deck/columns.browser.test.ts` (22, 300 random slides
    among them), `e2e/columns.spec.ts` (8, three engines), one each in
    `e2e/check.spec.ts`, `markKeys.browser.test.ts` and
    `paginate.browser.test.ts`, three in `controller.browser.test.ts`.

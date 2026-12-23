@@ -81,6 +81,8 @@ export function tryColumns(
   if (scale < least) return null;
 
   lay(blocks);
+  // The body now also holds the footnotes the blocks cite, and one can hold code.
+  if (!sideOf([...body.children])) return null;
   showColumns(body, { side, scale });
   const figure = [...body.children].find(isDiagram) as HTMLElement;
   // The height under the titles, read in the grid, where the margins of an H2

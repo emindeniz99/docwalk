@@ -29,6 +29,7 @@ afterEach(() => {
 const diagram = (width: number, height: number) => `\`\`\`mermaid\n${width}x${height}\n\`\`\``;
 /** Taller than a slide: one column shows it at 60% of the height, too small to read. */
 const TALL = diagram(400, 700);
+const CODE_NOTE = `[^n]: Run it.\n\n    \`\`\`\n    ${"retry --all ".repeat(6)}\n    \`\`\``;
 const SENTENCE = "The projector sorts events by scan time before it applies the rules below.";
 
 function slideFor(markdown: string): HTMLElement {
@@ -174,6 +175,7 @@ describe("text beside a diagram (decision 203)", () => {
     ["an image", `![Region map](https://parcels.example/map.png)\n\n${TALL}`],
     ["display math", `${SENTENCE}\n\n$$\na + b\n$$\n\n${TALL}`],
     ["a <details> block", `<details><summary>More</summary>Text</details>\n\n${TALL}`],
+    ["a cited footnote with code", `${`${SENTENCE} `.repeat(6)}[^n]\n\n${TALL}\n\n${CODE_NOTE}`],
     ["a later sub-heading", `Short.\n\n### Later\n\nShort.\n\n${diagram(400, 500)}`],
     ["text taller than its column", `${`${SENTENCE} `.repeat(22)}\n\n${TALL}`],
     ["a word wider than its column", `${"verylongidentifier_".repeat(4)}\n\n${TALL}`],
