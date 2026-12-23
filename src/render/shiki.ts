@@ -116,7 +116,7 @@ function blockKey(language: string, text: string): string {
 
 /**
  * A client owns at most one highlighting worker at a time. A crash, a refused
- * start or a worker silent for `silenceMs` while blocks wait drops it; the
+ * start or a worker silent for `silenceMs` while it is on a block drops it; the
  * next build starts another. The worker answers in the order it was asked, so
  * when it falls silent the oldest block still waiting is the one it is stuck
  * on: the client remembers it and never sends it again. Tests pass their own
@@ -148,11 +148,17 @@ export function createShikiClient({
     let due = 0;
     let rearmed = false;
 
-    /** Starts the wait again, or stops it when nothing waits. */
+    /**
+     * Starts the wait again, or stops it while the worker is on no block. A grammar load
+     * is not a block (decision 201): it compiles one of docwalk's own grammars and warms it
+     * on docwalk's own text, so its time depends on the grammar and the machine, never on
+     * the document. Blocks queued behind a load start their wait when the load answers.
+     */
     const watch = (): void => {
       clearTimeout(timer);
       timer = undefined;
-      if (waiting.size === 0) return;
+      const oldest = waiting.values().next().value;
+      if (!oldest || oldest.key === null) return;
       due = performance.now() + silenceMs;
       rearmed = false;
       timer = setTimeout(onSilence, silenceMs);

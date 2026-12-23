@@ -13,7 +13,10 @@ import type { ShikiReply, ShikiRequest } from "./shikiTokens";
 
 const SILENCE_MS = 200;
 
-/** A worker that answers one message at a time, `stepMs` apart, and never again once it meets `stuck`. */
+/**
+ * A worker that answers one message at a time, `stepMs` apart, and never again once it meets
+ * `stuck`. A grammar load takes `loadMs`.
+ */
 class FakeWorker extends EventTarget {
   static started: FakeWorker[] = [];
   messages: ShikiRequest[] = [];
@@ -23,6 +26,7 @@ class FakeWorker extends EventTarget {
     private readonly stepMs: number,
     private readonly stuck: string | null,
     private readonly lines: (text: string) => unknown = (text) => [[{ text, kind: null }]],
+    private readonly loadMs = 0,
   ) {
     super();
     FakeWorker.started.push(this);
@@ -37,18 +41,24 @@ class FakeWorker extends EventTarget {
   private async answer(message: ShikiRequest): Promise<void> {
     if (message.kind === "tokenize" && message.text === this.stuck) await new Promise(() => {});
     if (message.kind === "tokenize") await new Promise((r) => setTimeout(r, this.stepMs));
+    if (message.kind === "load") await new Promise((r) => setTimeout(r, this.loadMs));
     if (this.terminated) return;
     const data: ShikiReply =
       message.kind === "load"
-        ? { kind: "loaded", id: message.id, languages: ["typescript"] }
+        ? { kind: "loaded", id: message.id, languages: message.grammars.flat().map((g) => g.name) }
         : ({ kind: "tokens", id: message.id, lines: this.lines(message.text) } as ShikiReply);
     this.dispatchEvent(new MessageEvent("message", { data }));
   }
 }
 
-function client(stepMs: number, stuck: string | null = null, lines?: (text: string) => unknown) {
+function client(
+  stepMs: number,
+  stuck: string | null = null,
+  lines?: (text: string) => unknown,
+  loadMs = 0,
+) {
   return createShikiClient({
-    createWorker: () => new FakeWorker(stepMs, stuck, lines),
+    createWorker: () => new FakeWorker(stepMs, stuck, lines, loadMs),
     silenceMs: SILENCE_MS,
   });
 }
@@ -88,6 +98,30 @@ test("a block that never returns stops the worker; the next build does not send 
   expect(FakeWorker.started).toHaveLength(2);
   const sent = FakeWorker.started[1]!.messages.filter((m) => m.kind === "tokenize");
   expect(sent.map((m) => (m.kind === "tokenize" ? m.text : ""))).toEqual(["after"]);
+});
+
+// Decision 201. A load compiles one of docwalk's own grammars and warms it on docwalk's own
+// text (173): no document text reaches it, so it cannot be a stuck block. The cpp grammar took
+// over 5 s on a busy machine, and a worker stopped mid-load left every C++ block plain.
+test("a grammar that loads for longer than the wait is not taken for a stuck block", async () => {
+  FakeWorker.started = [];
+  const shiki = client(5, null, undefined, SILENCE_MS * 3);
+  const tokenize = await shiki.loadTokenizer(["cpp"]);
+  expect(FakeWorker.started[0]?.terminated).toBe(false);
+  expect(await tokenize("int a;", "cpp")).toEqual([[{ text: "int a;", kind: null }]]);
+});
+
+test("a block sent while a grammar loads starts its wait when the load answers", async () => {
+  FakeWorker.started = [];
+  const shiki = client(5, null, undefined, SILENCE_MS * 3);
+  const typescript = await shiki.loadTokenizer(["typescript"]);
+  // The worker answers in order: the block below waits behind the cpp load.
+  const cpp = shiki.loadTokenizer(["cpp"]);
+  const block = typescript("const a = 1;", "typescript");
+  expect(await block).toEqual([[{ text: "const a = 1;", kind: null }]]);
+  await cpp;
+  expect(FakeWorker.started).toHaveLength(1);
+  expect(FakeWorker.started[0]?.terminated).toBe(false);
 });
 
 test("a reply that is not tokens of the known kinds leaves the block plain", async () => {

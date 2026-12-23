@@ -13,6 +13,7 @@ import { Deck, type DeckReport } from "../deck/Deck";
 import { purifyHtml } from "../deck/purify";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { codeLanguage, highlightCode, TOKEN_KINDS } from "./highlight";
+import { loadTokenizer } from "./shiki";
 import { nodesToHtml } from "./toHtml";
 
 /**
@@ -163,6 +164,11 @@ describe("languages", () => {
   ];
 
   test.each(SAMPLES)("%s blocks are coloured", async (lang, code) => {
+    // The grammar first: a cold one is a chunk to fetch and a grammar to compile and warm in
+    // the worker (decision 173), 1.5 s for cpp alone on an idle machine. On a busy one that
+    // outlasts `HIGHLIGHT_TIMEOUT_MS`, and the deck then measures plain blocks (decision 115),
+    // which is not what this test is about.
+    await loadTokenizer([codeLanguage(lang)!]);
     const box = render(fence(lang, code));
     await highlightCode(box);
     const block = box.querySelector("pre > code")!;

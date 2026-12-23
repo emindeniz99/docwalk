@@ -58,11 +58,24 @@ function renderView(channel?: ChannelFactory): HTMLElement {
   return container;
 }
 
-/** A channel the test drives by hand, to play an audience that goes away or misbehaves. */
-function fakeChannel() {
+/**
+ * A channel the test drives by hand, to play an audience that goes away or misbehaves.
+ * By default the audience says nothing after what the test delivers, so the window reads it
+ * as gone after `DISCONNECT_AFTER_MS`. With `answersHellos` it answers each of the window's
+ * hellos with the last thing delivered, as a live audience tab does (`startPresenterBridge`).
+ */
+function fakeChannel({ answersHellos = false } = {}) {
   const listeners: ((data: unknown) => void)[] = [];
+  let last: unknown = null;
   const factory: ChannelFactory = () => ({
-    postMessage: () => {},
+    postMessage: (message) => {
+      if (!answersHellos || last === null || (message as { type?: unknown }).type !== "hello") {
+        return;
+      }
+      queueMicrotask(() => {
+        for (const listener of listeners) listener(last);
+      });
+    },
     listen: (listener) => listeners.push(listener),
     close: () => {
       listeners.length = 0;
@@ -73,6 +86,7 @@ function fakeChannel() {
     /** Delivers once the view has connected: React runs effects after the first paint. */
     async deliver(data: unknown) {
       await expect.poll(() => listeners.length).toBeGreaterThan(0);
+      last = data;
       for (const listener of listeners) listener(data);
     },
   };
@@ -254,6 +268,17 @@ describe("presenter view", () => {
       "[link](javascript:globalThis.docwalkPwned=1)",
     ].join("\n");
     const addresses = sectionize(parseMarkdown(markdown), "auto").sections.map((s) => `${s.id}/1`);
+    // A preview is built once its images have loaded or failed (`settled`), and `x` is a
+    // request to the test server: 0.8 to 1.0 s beside two other test files on two busy
+    // cores, the whole of the poll below. Wait for that answer, then for the preview.
+    let imageAnswered = false;
+    const requests = new PerformanceObserver((list) => {
+      if (list.getEntries().some((e) => new URL(e.name).pathname.endsWith("/x"))) {
+        imageAnswered = true;
+      }
+    });
+    requests.observe({ type: "resource" });
+    cleanups.push(() => requests.disconnect());
     const channel = fakeChannel();
     const el = renderView(channel.factory);
     await channel.deliver({
@@ -264,6 +289,7 @@ describe("presenter view", () => {
       addresses,
       startedAt: Date.now(),
     });
+    await expect.poll(() => imageAnswered, { timeout: 10_000 }).toBe(true);
     await expect.poll(() => previewHeading(el, "docwalk-presenter-current")).toBe("Alpha section");
     const canvas = el.querySelector(".docwalk-presenter-current .docwalk-presenter-canvas");
     expect(canvas?.querySelector("[onerror], script, a[href^='javascript']")).toBeNull();
@@ -288,6 +314,8 @@ describe("presenter view", () => {
       ]).flat(),
     ].join("\n");
     const addresses = sectionize(parseMarkdown(markdown), "auto").sections.map((s) => `${s.id}/1`);
+    // The audience answers the window's hellos: a build that outlasts `DISCONNECT_AFTER_MS`
+    // on a busy machine must not read as a lost audience, which the status line puts first.
     const stateAt = (current: string) => ({
       type: "state",
       markdown,
@@ -302,7 +330,7 @@ describe("presenter view", () => {
     // for seconds; and the presenter, who needs only two of them to go on,
     // waited for all of them.
     test("shows the slides the presenter is on before the rest are built, and says it is still rendering", async () => {
-      const channel = fakeChannel();
+      const channel = fakeChannel({ answersHellos: true });
       const el = renderView(channel.factory);
       const shown = whenPreviewShows(el, "docwalk-presenter-current", "Part 30", () => ({
         status: status(el),
@@ -320,7 +348,7 @@ describe("presenter view", () => {
     }, 40_000);
 
     test("brings forward the slide the presenter moves to while the rest are still building", async () => {
-      const channel = fakeChannel();
+      const channel = fakeChannel({ answersHellos: true });
       const el = renderView(channel.factory);
       await channel.deliver(stateAt(addresses[1] as string));
       await expect.poll(() => previewHeading(el, "docwalk-presenter-current")).toBe("Part 1");
@@ -335,7 +363,7 @@ describe("presenter view", () => {
     // or the window is closing) only takes turns from the deck and from the
     // build that matters. Both cases stop the build the same way.
     test("stops building as soon as the previews are no longer wanted", async () => {
-      const channel = fakeChannel();
+      const channel = fakeChannel({ answersHellos: true });
       const el = renderView(channel.factory);
       await channel.deliver(stateAt(addresses[1] as string));
       await expect.poll(() => previewHeading(el, "docwalk-presenter-current")).toBe("Part 1");
