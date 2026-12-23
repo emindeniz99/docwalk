@@ -87,16 +87,22 @@ export function slideBodySize(size: { width: number; height: number }): {
  */
 export function fitDiagrams(root: ParentNode, body: { width: number; height: number }): void {
   for (const host of root.querySelectorAll<HTMLElement>(".docwalk-diagram")) {
-    const svg = host.querySelector("svg");
     const width = Number(host.dataset["naturalWidth"]);
     const height = Number(host.dataset["naturalHeight"]);
-    if (!svg || !width || !height) continue;
+    if (!host.querySelector("svg") || !width || !height) continue;
     const scale = Math.min(1, body.width / width, (body.height * DIAGRAM_HEIGHT_SHARE) / height);
-    svg.style.width = `${Math.floor(width * scale)}px`;
-    svg.style.height = `${Math.floor(height * scale)}px`;
-    svg.style.maxWidth = "none";
-    host.dataset["scale"] = scale.toFixed(3);
+    sizeDiagram(host, scale);
   }
+}
+
+/** Shows a rendered diagram at `scale` of its natural size and records the scale. */
+export function sizeDiagram(host: HTMLElement, scale: number): void {
+  const svg = host.querySelector("svg");
+  if (!svg) return;
+  svg.style.width = `${Math.floor(Number(host.dataset["naturalWidth"]) * scale)}px`;
+  svg.style.height = `${Math.floor(Number(host.dataset["naturalHeight"]) * scale)}px`;
+  svg.style.maxWidth = "none";
+  host.dataset["scale"] = scale.toFixed(3);
 }
 
 function withOffscreenBox<T>(
