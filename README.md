@@ -182,7 +182,7 @@ request job and the limits.
 
 ## Develop
 
-You need Node 24.22.2 and pnpm 12.16.1 (with [mise](https://mise.jdx.dev),
+You need Node 24.24.0 and pnpm 12.29.0 (with [mise](https://mise.jdx.dev),
 `mise install` reads both from `package.json`).
 
 ```bash

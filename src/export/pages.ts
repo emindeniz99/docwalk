@@ -229,13 +229,14 @@ function pageFooter({ current, total }: SlidePlace, options: ExportOptions): HTM
 /** `el` sanitized with DOMPurify under `policy` and imported into `doc`. */
 function sanitized(doc: Document, el: HTMLElement, policy: ResourcePolicy, what: string) {
   activePolicy = policy;
-  let clean: DocumentFragment;
+  let clean: DocumentFragment | null;
   try {
     clean = purifier.sanitize(el, PURIFY_CONFIG);
   } finally {
     activePolicy = offline;
   }
-  const result = clean.firstElementChild;
+  // Null when DOMPurify built nothing (src/deck/purify.ts): the export fails, not the page.
+  const result = clean?.firstElementChild;
   if (!(result instanceof Element)) throw new Error(`docwalk: ${what} was empty after sanitizing`);
   return doc.importNode(result, true) as HTMLElement;
 }

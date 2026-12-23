@@ -1,21 +1,35 @@
 import DOMPurify from "dompurify";
+import { m } from "../paraglide/messages.js";
 
 /**
  * Second sanitizer pass in the browser, after rehype-sanitize. Two passes
  * because each catches what the other's model misses: rehype-sanitize works
  * on the syntax tree, DOMPurify on what the browser's own parser builds
  * (mutation XSS lives in that gap).
+ *
+ * DOMPurify returns null when the parser builds no `<body>`: for a
+ * `<frameset>` before any text, or when parsing throws. rehype-sanitize
+ * keeps no frameset, so no document should get here; if one does, the slide
+ * shows the source as text rather than nothing, and no element is made.
  */
 export function purifyHtml(html: string): DocumentFragment {
-  return DOMPurify.sanitize(html, {
+  const clean = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
     FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
     FORBID_ATTR: ["style"],
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#|\/|\.{0,2}\/|[^:]*$)/i,
   });
+  if (clean) return clean;
+  const source = document.createDocumentFragment();
+  source.append(html);
+  return source;
 }
 
-/** Mermaid output: SVG only. `htmlLabels` is off, so no HTML inside the SVG is expected or allowed. */
+/**
+ * Mermaid output: SVG only. `htmlLabels` is off, so no HTML inside the SVG is
+ * expected or allowed. Throws where DOMPurify returns null (see `purifyHtml`),
+ * and `renderDiagram` then shows its error note beside the source.
+ */
 export function purifySvg(svg: string): DocumentFragment {
   const fragment = DOMPurify.sanitize(svg, {
     RETURN_DOM_FRAGMENT: true,
@@ -24,6 +38,7 @@ export function purifySvg(svg: string): DocumentFragment {
     ADD_TAGS: ["style"],
     FORBID_TAGS: ["image", "foreignObject", "script", "a"],
   });
+  if (!fragment) throw new Error(m.diagram_error_unknown());
   for (const style of fragment.querySelectorAll("style")) {
     style.textContent = cssWithoutFetches(style.textContent ?? "");
     // reveal.js announces a slide by its text nodes and skips only hidden
