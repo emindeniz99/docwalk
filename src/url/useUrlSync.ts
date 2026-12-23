@@ -75,10 +75,10 @@ function replaceUrl(state: Partial<ViewerUrlState>): void {
   });
 }
 
-/** Goes to an address; a page that no longer exists falls back to the section's first page. False when neither exists. */
+/** Goes to an address, unless the deck is there already. False when the deck has no such section. */
 function goTo(controller: DeckController, address: string): boolean {
   if (controller.current()?.address === address) return true;
-  return controller.goTo(address) || controller.goTo(address.slice(0, address.lastIndexOf("/")));
+  return controller.goTo(address);
 }
 
 /** The slide the viewer was on in the deck before a rebuild. */

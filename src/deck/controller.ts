@@ -32,9 +32,9 @@ export interface DeckController {
   slides(): SlideInfo[];
   current(): SlideInfo | null;
   /**
-   * Go to a slide by address; a bare section id goes to its first page, and
-   * a sub-heading's anchor to the page that holds that heading. Returns
-   * false when unknown.
+   * Go to a slide by address; a bare section id goes to its first page, a
+   * page past a section's last to that last one, and a sub-heading's anchor
+   * to the page that holds that heading. Returns false when unknown.
    */
   goTo(address: string): boolean;
   next(): void;
@@ -80,6 +80,19 @@ interface RevealLike {
   off(type: string, listener: () => void): void;
 }
 
+/**
+ * The page to show for an `<section>/<n>` the deck does not have: the last
+ * one before it. A section can have fewer pages than the address counted:
+ * after an edit, on another engine, or since text stands beside its diagram
+ * (decision 203). Its first page would be further from what `<n>` showed.
+ */
+function pageBefore(slides: SlideInfo[], address: string): SlideInfo | undefined {
+  const cut = address.lastIndexOf("/");
+  if (cut < 0) return undefined;
+  const pages = slides.filter((s) => s.sectionId === address.slice(0, cut));
+  return pages.findLast((s) => s.page <= Number(address.slice(cut + 1))) ?? pages[0];
+}
+
 export function createDeckController(
   reveal: RevealLike,
   pages: HTMLElement[],
@@ -119,7 +132,11 @@ export function createDeckController(
     slides: () => infos,
     current,
     goTo(address) {
-      const target = byAddress.get(address) ?? byAddress.get(`${address}/1`) ?? byAnchor(address);
+      const target =
+        byAddress.get(address) ??
+        byAddress.get(`${address}/1`) ??
+        pageBefore(infos, address) ??
+        byAnchor(address);
       if (!target) return false;
       reveal.slide(target.index);
       return true;

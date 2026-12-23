@@ -47,27 +47,6 @@ export interface RemoteFollower {
   state: FollowState | null;
 }
 
-/**
- * Goes to the presenter's slide. Pagination is measured per viewport
- * (decision 21), so a follower on another screen may split a section into
- * fewer pages and lack `<section>/<n>`: it then shows the last page of that
- * section it has, rather than staying on a stale slide.
- */
-function followAddress(controller: DeckController, address: string): void {
-  if (controller.goTo(address)) return;
-  const cut = address.lastIndexOf("/");
-  if (cut < 0) return;
-  const sectionId = address.slice(0, cut);
-  const page = Number(address.slice(cut + 1));
-  let target: string | null = null;
-  for (const slide of controller.slides()) {
-    if (slide.sectionId !== sectionId) continue;
-    // Pages come in order, so the last one at or below `page` wins; page 1 when none is.
-    if (target === null || slide.page <= page) target = slide.address;
-  }
-  if (target) controller.goTo(target);
-}
-
 /** `followedDocument` when the presenter has no link to send. */
 export const NO_DOC_LINK = "none";
 
@@ -151,7 +130,7 @@ export function useRemoteFollower({
 
   // Runs for each new state and again when the deck becomes ready or is rebuilt.
   useEffect(() => {
-    if (controller && state) followAddress(controller, state.current);
+    if (controller && state) controller.goTo(state.current);
   }, [controller, state]);
 
   return { status: room && view && verify ? status : "closed", state };

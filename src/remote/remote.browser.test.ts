@@ -13,7 +13,7 @@ import {
   type MarkStroke,
 } from "../annotate/mirrorTypes";
 import { API_LIMITS } from "../api/types";
-import type { DeckController, SlideInfo } from "../deck/controller";
+import { createDeckController, type DeckController, type SlideInfo } from "../deck/controller";
 import type { Countdown } from "../presenter/pacing";
 import {
   connectRoom,
@@ -150,23 +150,20 @@ type FakeController = DeckController & {
   goTo: Mock<(address: string) => boolean>;
 };
 
-/** `count` one-page sections, or the given `[sectionId, page]` slides in order. */
-function fakeController(count = 10, pages?: Array<[string, number]>): FakeController {
+/** `count` one-page sections. */
+function fakeController(count = 10): FakeController {
   let index = 0;
   const listeners = new Set<(slide: SlideInfo) => void>();
-  const layout =
-    pages ?? Array.from({ length: count }, (_, i): [string, number] => [`section-${i}`, 1]);
-  const slides: SlideInfo[] = layout.map(([sectionId, page], i) => ({
+  const slides: SlideInfo[] = Array.from({ length: count }, (_, i) => ({
     index: i,
-    address: `${sectionId}/${page}`,
-    sectionId,
-    page,
+    address: `section-${i}/1`,
+    sectionId: `section-${i}`,
+    page: 1,
     title: `Title ${i}`,
     flagged: false,
     note: null,
     text: "",
   }));
-  count = slides.length;
   const emit = () => listeners.forEach((l) => l(slides[index]!));
   return {
     slides: () => slides,
@@ -193,6 +190,25 @@ function fakeController(count = 10, pages?: Array<[string, number]>): FakeContro
     },
     stage: () => document.body,
   };
+}
+
+/** The deck's own controller over bare pages, where a test needs its rule for a page that is gone. */
+function deckController(addresses: string[]): DeckController {
+  const pages = addresses.map((address) => {
+    const page = document.createElement("section");
+    [page.dataset["docwalkId"], page.dataset["page"]] = address.split("/");
+    return page;
+  });
+  let shown = 0;
+  const reveal = {
+    getIndices: () => ({ h: shown }),
+    slide: (index: number) => void (shown = index),
+    next() {},
+    prev() {},
+    on() {},
+    off() {},
+  };
+  return createDeckController(reveal, pages, document.body);
 }
 
 let root: Root | null = null;
@@ -1409,11 +1425,7 @@ describe("follower", () => {
     const relay = new FakeRelay();
     const creds = await createPresenterCredentials();
     const presenter = peer(relay, creds, "presenter");
-    const controller = fakeController(0, [
-      ["intro", 1],
-      ["intro", 2],
-      ["retries", 1],
-    ]);
+    const controller = deckController(["intro/1", "intro/2", "retries/1"]);
     mountFollower({ creds, controller, socketFactory: relay.factory, base: BASE });
     await vi.waitFor(() => expect(ofType(presenter, "hello")).toHaveLength(1));
     await presenter.conn.send({
@@ -1426,8 +1438,7 @@ describe("follower", () => {
       docLinkTooLong: false,
       level: "auto",
     });
-    await vi.waitFor(() => expect(controller.goTo).toHaveBeenLastCalledWith("intro/2"));
-    expect(controller.current()?.address).toBe("intro/2");
+    await vi.waitFor(() => expect(controller.current()?.address).toBe("intro/2"));
   });
 
   test("ignores a doc link to another site: a key holder must not steer followers off docwalk", async () => {

@@ -65,3 +65,49 @@ describe("clonePages: what the exporters receive", () => {
     expect(() => clonePages(controller)).toThrow(/gone\/1/);
   });
 });
+
+/** A controller over `pages` that records where reveal.js was sent. */
+function deckOf(pages: { id: string; page: number; text: string }[]) {
+  const { stage, sections } = stageWith(pages);
+  const shown: number[] = [];
+  const deck = { ...reveal, slide: (h: number) => void shown.push(h) };
+  return { controller: createDeckController(deck, sections, stage), shown };
+}
+
+describe("goTo: an address whose page is gone", () => {
+  const RULES = [
+    { id: "intro", page: 1, text: "A" },
+    // A heading's own anchor is its section's id, as in the real deck.
+    { id: "rules", page: 1, text: '<b id="user-content-rules">B</b>' },
+    { id: "rules", page: 2, text: "C" },
+    { id: "next", page: 1, text: 'See <b id="user-content-detail">D</b>' },
+  ];
+
+  test("a page past the last opens the section's last page, so a link to page 3 lands where that text went", () => {
+    // Columns (decision 203), an edit or another screen can leave a section
+    // with fewer pages than the link counted. The first page, which the
+    // heading's anchor used to win, holds the text furthest from it.
+    const { controller, shown } = deckOf(RULES);
+    expect(controller.goTo("rules/3")).toBe(true);
+    expect(shown).toEqual([2]);
+  });
+
+  test("a missing page between two others opens the one before it, as a follower does", () => {
+    const { controller, shown } = deckOf([
+      { id: "rules", page: 1, text: "A" },
+      { id: "rules", page: 4, text: "B" },
+    ]);
+    expect(controller.goTo("rules/3")).toBe(true);
+    expect(shown).toEqual([0]);
+  });
+
+  test("a sub-heading's anchor still opens the page that holds it, and an unknown address nothing", () => {
+    const { controller, shown } = deckOf(RULES);
+    expect(controller.goTo("detail/1")).toBe(true);
+    expect(controller.goTo("rules")).toBe(true);
+    expect(shown).toEqual([3, 1]);
+    expect(controller.goTo("nowhere/2")).toBe(false);
+    expect(controller.goTo("nowhere")).toBe(false);
+    expect(shown).toEqual([3, 1]);
+  });
+});

@@ -1,7 +1,7 @@
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { DeckController, SlideInfo } from "../deck/controller";
+import { createDeckController, type DeckController, type SlideInfo } from "../deck/controller";
 import { readInitialSections, useUrlSync, type UrlSyncOptions } from "./useUrlSync";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -46,6 +46,25 @@ function fakeController(addresses: string[]) {
     stage: () => document.body,
   };
   return controller;
+}
+
+/** The deck's own controller over bare pages, where a test needs its rule for a page that is gone. */
+function deckController(addresses: string[]): DeckController {
+  const pages = addresses.map((address) => {
+    const page = document.createElement("section");
+    [page.dataset["docwalkId"], page.dataset["page"]] = address.split("/");
+    return page;
+  });
+  let shown = 0;
+  const reveal = {
+    getIndices: () => ({ h: shown }),
+    slide: (index: number) => void (shown = index),
+    next() {},
+    prev() {},
+    on() {},
+    off() {},
+  };
+  return createDeckController(reveal, pages, document.body);
 }
 
 const DECK = ["intro/1", "failure-handling/1", "failure-handling/2", "rollout/1"];
@@ -124,11 +143,12 @@ describe("useUrlSync", () => {
     expect(window.location.hash).toBe("#rollout/1");
   });
 
-  test("a page that no longer exists after repagination falls back to its section", () => {
+  test("a page that no longer exists after repagination opens its section's last page", () => {
     openAt("", "#failure-handling/7");
-    const controller = fakeController(DECK);
+    const controller = deckController(DECK);
     mount({ controller });
-    expect(controller.current()?.address).toBe("failure-handling/1");
+    expect(controller.current()?.address).toBe("failure-handling/2");
+    expect(window.location.hash).toBe("#failure-handling/2");
   });
 
   test("each slide change replaces the history entry, so Back leaves the deck instead of stepping slides", () => {
