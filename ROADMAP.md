@@ -490,6 +490,9 @@ Later rounds:
   1.66.0. 1.65 drove a Firefox 159 build that crashed under axe; 1.66.0
   drives Firefox 162, which reads `ariaLabelledByElements` on the share
   dialog's link field. The Dependabot rules that held it are deleted.
+  Its WebKit (build 2405) collapsed the deck pane when the controls hid; the
+  pane now has an explicit height. Open: whether a released Safari does the
+  same without the fix, and a small reproduction to report to WebKit.
   `docs/research/2026-12-03-firefox-159-aria-crash.md`.
 - Done 2026-12-23 (`deps/2026-12-23`): the follow-up on Paraglide 3. 3.5.1
   gives Vitest and `vite dev` locale modules again and keeps virtual modules
