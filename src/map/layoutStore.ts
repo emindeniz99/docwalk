@@ -123,8 +123,8 @@ let unidentified: LayoutStore | null = null;
  * The page's layout store, opened once: it outlives the map, so places that
  * are not saved last until the page closes and not until the reader looks at
  * another view (decision 158). A database closed under it (site data cleared,
- * another tab's upgrade) is opened again for the next map. A document with no lasting identity gets the
- * memory store.
+ * another tab's upgrade) is opened again for the next map. A document with no
+ * lasting identity gets the memory store.
  */
 export function pageLayoutStore(hasIdentity: boolean): Promise<LayoutStore> {
   if (hasIdentity)
