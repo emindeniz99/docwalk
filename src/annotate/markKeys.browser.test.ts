@@ -54,4 +54,18 @@ describe("the fingerprint of a slide's text", () => {
     expect(slideFingerprint(section)).toBe("c799bb9b");
     expect(slideFingerprints(document.body)).toEqual(new Map([["intro/1", "c799bb9b"]]));
   });
+
+  test("the same text beside its diagram gives another fingerprint, so marks from one column stay away", () => {
+    // Decision 203: a circle around a line of the one-column page would sit
+    // on other words once the text moved into its own column.
+    const text = `<h2>Data model</h2><p>One parcel has many events.</p><figure class="docwalk-diagram"></figure>`;
+    const one = page(text);
+    const beside = page(text);
+    beside.querySelector<HTMLElement>(".docwalk-slide-body")!.dataset["columns"] = "end";
+    // Pinned from before columns: saved marks of one-column slides come back.
+    expect(slideFingerprint(one)).toBe("6c39fb69");
+    expect(slideFingerprint(beside)).not.toBe(slideFingerprint(one));
+    expect(slideFingerprint(beside)).toMatch(/^[0-9a-f]{1,8}$/);
+    expect(slideFingerprint(beside.cloneNode(true) as HTMLElement)).toBe(slideFingerprint(beside));
+  });
 });

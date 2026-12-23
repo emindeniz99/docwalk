@@ -11,7 +11,9 @@ import { markKey } from "./savedMarks";
  * chrome that follows the UI language (the "· continued" marker, the hidden
  * "Footnotes" label, the note under the body, a failed diagram's note) and
  * Mermaid's per-render `<style>` blocks are left out, so a language switch or
- * a re-render alone never drops a mark.
+ * a re-render alone never drops a mark. Text beside its diagram (decision
+ * 203) counts as other content, since the same words sit elsewhere; a slide
+ * in one column hashes its text alone, as it always has.
  */
 export function markKeys(stage: HTMLElement): Map<string, string> {
   const keys = new Map<string, string>();
@@ -33,9 +35,10 @@ export function slideFingerprints(stage: HTMLElement): Map<string, string> {
   return prints;
 }
 
-/** The fingerprint of one page's text, from the page or a copy of it (an export's clone). */
+/** The fingerprint of one page's text and layout, from the page or a copy of it (an export's clone). */
 export function slideFingerprint(page: HTMLElement): string {
-  return hash(contentText(page));
+  const columns = page.querySelector<HTMLElement>(".docwalk-slide-body")?.dataset["columns"];
+  return hash(contentText(page) + (columns ? `\ncolumns: ${columns}` : ""));
 }
 
 function contentText(page: HTMLElement): string {
