@@ -585,15 +585,19 @@ function mountMap(
   /** The last press began a frame drag: its click is swallowed even if the mode ended since. */
   let arrangePress = false;
   /**
-   * The frame being dragged (decision 158): its pointer, where it is drawn and
-   * where the press began; `moved` once the pointer has gone `TAP_SLOP`.
+   * The frame being dragged (decision 158): its pointer, the point of the
+   * frame it holds, in map units from the frame's corner, and where the press
+   * began and the pointer is now, in the pane; `moved` once the pointer has
+   * gone `TAP_SLOP`. The held point stays under the pointer whatever moves
+   * meanwhile: a frame above that grows, or the camera with it (155).
    */
   let frameDrag: {
     id: string;
     pointerId: number;
     el: HTMLElement;
-    start: Place;
+    grab: Point;
     from: Point;
+    at: Point;
     moved: boolean;
   } | null = null;
 
@@ -606,6 +610,17 @@ function mountMap(
     // The status asks for Escape, which only the pane hears: a roam by the wheel or a
     // finger leaves focus on <body> or the bar, so the pane takes it.
     if (!pane.contains(document.activeElement)) pane.focus({ preventScroll: true });
+  };
+
+  /** Where the dragged frame goes: its held point under the pointer, as the camera shows the map. */
+  const dropPlace = ({ grab, at }: NonNullable<typeof frameDrag>, by: Camera): Place =>
+    clampPlace({ x: (at.x - by.x) / by.scale - grab.x, y: (at.y - by.y) / by.scale - grab.y });
+  /** Draws the dragged frame there, by a translation of that frame alone. */
+  const drawFrameDrag = (by: Camera) => {
+    const rect = frameDrag?.moved ? rects.get(frameDrag.id) : undefined;
+    if (!frameDrag || !rect) return;
+    const to = dropPlace(frameDrag, by);
+    frameDrag.el.style.transform = `translate(${to.x - rect.x}px, ${to.y - rect.y}px)`;
   };
 
   const write = () => {
@@ -622,6 +637,7 @@ function mountMap(
     layer.style.width = `${placement.bounds.width}px`;
     layer.style.height = `${placement.bounds.height}px`;
     if (!camera) return;
+    drawFrameDrag(camera);
     layer.style.transform = cameraTransform(camera);
     layer.style.setProperty("--map-ring", `${RING_PX / camera.scale}px`);
     layer.dataset["placed"] = "";
@@ -986,6 +1002,7 @@ function mountMap(
    * does nothing else. Returns whether it did.
    */
   const startFrameDrag = (event: PointerEvent, at: Point): boolean => {
+    if (!camera) return false;
     if (event.pointerType === "touch" ? touches.size > 0 : event.button !== 0) return false;
     const el = (event.target as Element).closest<HTMLElement>("[data-map-frame]");
     const id = el?.dataset["mapFrame"];
@@ -1002,28 +1019,25 @@ function mountMap(
       id,
       pointerId: event.pointerId,
       el,
-      start: { x: rect.x, y: rect.y },
+      grab: {
+        x: (at.x - camera.x) / camera.scale - rect.x,
+        y: (at.y - camera.y) / camera.scale - rect.y,
+      },
       from: at,
+      at,
       moved: false,
     };
     return true;
   };
-  /** Where the dragged frame goes for the pointer at `at`: its start plus the pointer's delta over the scale. */
-  const dropPlace = (held: NonNullable<typeof frameDrag>, at: Point, scale: number): Place =>
-    clampPlace({
-      x: held.start.x + (at.x - held.from.x) / scale,
-      y: held.start.y + (at.y - held.from.y) / scale,
-    });
-  /** Past `TAP_SLOP` the dragged frame follows the pointer, by a translation of that frame alone. */
+  /** Past `TAP_SLOP` the dragged frame follows the pointer, drawn with the next write. */
   const dragFrame = (at: Point) => {
-    const current = frameDrag;
-    if (!current || !camera) return;
-    if (!current.moved && Math.hypot(at.x - current.from.x, at.y - current.from.y) < TAP_SLOP)
-      return;
-    current.moved = true;
-    current.el.dataset["dragging"] = "";
-    const to = dropPlace(current, at, camera.scale);
-    current.el.style.transform = `translate(${to.x - current.start.x}px, ${to.y - current.start.y}px)`;
+    if (!frameDrag) return;
+    frameDrag.at = at;
+    const { from, moved, el } = frameDrag;
+    if (!moved && Math.hypot(at.x - from.x, at.y - from.y) < TAP_SLOP) return;
+    frameDrag.moved = true;
+    el.dataset["dragging"] = "";
+    schedule();
   };
   /** The dragged frame goes back where it is drawn; nothing is stored. */
   const cancelFrameDrag = () => {
@@ -1046,7 +1060,7 @@ function mountMap(
       return;
     }
     frameDrag = null;
-    moveFrame(current.id, dropPlace(current, local(event), camera.scale));
+    moveFrame(current.id, dropPlace({ ...current, at: local(event) }, camera));
     // In the same task as the new place, so the frame is never seen back in its old one.
     writeNow();
     current.el.style.transform = "";
@@ -1054,6 +1068,14 @@ function mountMap(
   };
 
   const onPointerDown = (event: PointerEvent) => {
+    // The same pointer presses again: the release that would have dropped the frame was lost.
+    if (frameDrag?.pointerId === event.pointerId) cancelFrameDrag();
+    // While a frame is dragged another pointer does nothing (decision 158), but a second finger
+    // beside the one that drags ends the drag and pinches, below.
+    if (frameDrag && !(event.pointerType === "touch" && touches.size > 0)) {
+      event.preventDefault();
+      return;
+    }
     selectedAtPress = selectionKey();
     // The map's own button is its own: a finger or a mouse on it pans nothing and points at
     // nothing.
@@ -1110,6 +1132,13 @@ function mountMap(
   };
   const onPointerMove = (event: PointerEvent) => {
     if (frameDrag?.pointerId === event.pointerId) {
+      // No button is down: the release was lost (outside the window, under a system dialog).
+      // Nobody chose the place the pointer comes back at, so the frame goes back.
+      if (event.buttons === 0) {
+        touches.delete(event.pointerId);
+        cancelFrameDrag();
+        return;
+      }
       const at = local(event);
       // A second finger's pinch starts from where this one is.
       if (touches.has(event.pointerId)) touches.set(event.pointerId, at);
@@ -1238,7 +1267,8 @@ function mountMap(
     }
   };
 
-  // Safari's pinch (decisions 127 and 128): judged at its start, ignored while two fingers are down.
+  // Safari's pinch (decisions 127 and 128): judged at its start, ignored while two fingers are down
+  // and from the moment a frame is dragged.
   let gesture: { from: number; ignored: boolean } | null = null;
   const onGesture = (event: GestureLike) => {
     event.preventDefault();
@@ -1246,6 +1276,8 @@ function mountMap(
       gesture = camera ? { from: camera.scale, ignored: touches.size > 1 } : null;
       return;
     }
+    // Nothing else moves during a frame drag (decision 158), nor by the rest of such a pinch.
+    if (gesture && frameDrag) gesture.ignored = true;
     if (!camera || !gesture || gesture.ignored) return;
     byHand();
     const target = gesture.from * (event.scale ?? 1);
@@ -1471,6 +1503,8 @@ function mountMap(
 
   return {
     render(plan, loadRemoteImages) {
+      // The dragged frame's element is about to go; the reader sees it back in its place.
+      cancelFrameDrag();
       // The copy in an open view is of frames that are about to go.
       focusWiring.close();
       handle?.dispose();

@@ -47,12 +47,15 @@ const outside: {
   setArrange: ((on: boolean) => void) | null;
   setResetOpen: ((open: boolean) => void) | null;
   setKey: ((key: string | null) => void) | null;
+  /** A live edit: the map is handed the document parsed again. */
+  setMarkdown: ((markdown: string) => void) | null;
   /** The map's handle, as App holds it for the remote (decision 152). */
   handle: MapHandle | null;
 } = {
   setArrange: null,
   setResetOpen: null,
   setKey: null,
+  setMarkdown: null,
   handle: null,
 };
 let reactRoot: ReactRoot | null = null;
@@ -64,6 +67,7 @@ afterEach(() => {
   outside.setArrange = null;
   outside.setResetOpen = null;
   outside.setKey = null;
+  outside.setMarkdown = null;
   outside.handle = null;
   chooseLocale("en");
   window.getSelection()?.removeAllRanges();
@@ -132,19 +136,21 @@ async function mount({
   deck?: boolean;
 } = {}): Promise<Mounted> {
   const container = await mapContainer(size);
-  const root = parseMarkdown(markdown);
-  const deckPlan = deck ? sectionize(root, "auto") : null;
+  const opened = parseMarkdown(markdown);
+  const deckPlan = deck ? sectionize(opened, "auto") : null;
   const asked: boolean[] = [];
   const moved: number[] = [];
   const notices: string[] = [];
   function Harness() {
     const [on, setOn] = useState(false);
     const [resetOpen, setResetOpen] = useState(false);
+    const [root, setRoot] = useState(opened);
     const [docKey, setDocKey] = useState<string | null>(keyless ? null : key);
     useEffect(() => {
       outside.setArrange = setOn;
       outside.setResetOpen = setResetOpen;
       outside.setKey = setDocKey;
+      outside.setMarkdown = (next) => setRoot(parseMarkdown(next));
     }, []);
     return h(MapView, {
       ref: (handle: MapHandle | null) => {
@@ -605,6 +611,138 @@ describe("dragging a frame (decision 158, Arrange mode)", () => {
       reactRoot = null;
       document.body.replaceChildren();
     }
+  });
+
+  /** Where a frame is drawn, in whole CSS pixels of the window. */
+  const drawnBox = (container: HTMLElement, id: string) => {
+    const box = frameEl(container, id).getBoundingClientRect();
+    return { x: Math.round(box.x), y: Math.round(box.y) };
+  };
+  /** Another element's pixels, one off at most: a place is whole map units. */
+  const expectAtPixel = (is: Place, was: Place, why: string) =>
+    expect(near(is, was), `${why}: ${JSON.stringify(is)}, held at ${JSON.stringify(was)}`).toBe(
+      true,
+    );
+
+  test("a frame above that grows during a drag does not move the held frame, and the drop lands where it was held", async () => {
+    // Diagrams and images settle late, so heights change under a drag. The drop used the frame's
+    // old slot and put it a frame's growth away from the pointer.
+    const m = await mount();
+    await arrange(true);
+    await press("{PageDown}---");
+    const p = centreOf(frameEl(m.container, "beta"));
+    const slot = placeOn(m.container, "beta");
+    const dx = 1400 * cameraOf(m.layer).scale;
+    pointer("pointerdown", p.x, p.y);
+    pointer("pointermove", p.x + dx, p.y);
+    await frames(2);
+    const held = drawnBox(m.container, "beta");
+    const extra = document.createElement("div");
+    extra.style.height = "900px";
+    frameEl(m.container, "alpha").querySelector(".docwalk-slide-body")!.append(extra);
+    await expect.poll(() => placeOn(m.container, "beta").y).toBeGreaterThan(slot.y + 500);
+    await frames(2);
+    expectAtPixel(drawnBox(m.container, "beta"), held, "still under the resting pointer");
+    pointer("pointerup", p.x + dx, p.y);
+    await frames(3);
+    expectAtPixel(drawnBox(m.container, "beta"), held, "dropped there");
+    expect(placeOn(m.container, "beta").x).toBeGreaterThan(slot.x + 1300);
+  });
+
+  test("a live edit during a drag puts the frame back; the rest of the press moves nothing", async () => {
+    const m = await mount();
+    await arrange(true);
+    const p = onText(m.container, "alpha");
+    pointer("pointerdown", p.x, p.y);
+    pointer("pointermove", p.x + 100, p.y);
+    await frames(2);
+    flushSync(() => outside.setMarkdown?.(`${DOC}\nNew words.\n`));
+    await frames(3);
+    pointer("pointermove", p.x + 150, p.y);
+    pointer("pointerup", p.x + 150, p.y);
+    await frames(3);
+    const alpha = frameEl(m.container, "alpha");
+    expect(alpha.style.transform).toBe("");
+    expect(alpha.hasAttribute("data-dragging")).toBe(false);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+    expect(await stored(m.key)).toEqual(new Map());
+    // The next drag works on the new frames.
+    await drag(onText(m.container, "alpha"), { x: 100, y: 0 });
+    expect(placeOn(m.container, "alpha").x).toBeGreaterThan(0);
+  });
+
+  test("another pointer on another frame during a pen's drag takes nothing over and moves no camera", async () => {
+    // A palm or a finger beside the pen: the pen's frame stayed drawn where it was left for good.
+    const m = await mount({ size: COLUMN_PANE });
+    await arrange(true);
+    await press("0");
+    const pen = { pointerType: "pen", pointerId: 7 };
+    const p = centreOf(frameEl(m.container, "alpha"));
+    const q = centreOf(frameEl(m.container, "gamma"));
+    const camera = cameraOf(m.layer);
+    pointer("pointerdown", p.x, p.y, pen);
+    pointer("pointermove", p.x + 40, p.y, pen);
+    touch("pointerdown", 9, q.x, q.y);
+    touch("pointermove", 9, q.x + 30, q.y + 30);
+    await frames(2);
+    expect(same(cameraOf(m.layer), camera), "the finger pans nothing").toBe(true);
+    pointer("pointermove", p.x + 60, p.y, pen);
+    pointer("pointerup", p.x + 60, p.y, pen);
+    touch("pointerup", 9, q.x + 30, q.y + 30);
+    await frames(3);
+    const alpha = moved({ x: 0, y: 0 }, { x: 60, y: 0 }, camera.scale);
+    expect(near(placeOn(m.container, "alpha"), alpha)).toBe(true);
+    expect(frameEl(m.container, "alpha").style.transform).toBe("");
+    expect([...(await stored(m.key)).keys()]).toEqual(["alpha"]);
+  });
+
+  test("Safari's pinch during a drag zooms nothing, also after the drop", async () => {
+    const m = await mount();
+    await arrange(true);
+    const gesture = (type: string, scale: number) =>
+      m.pane.dispatchEvent(
+        Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+          scale,
+          clientX: 300,
+          clientY: 300,
+        }),
+      );
+    const p = onText(m.container, "alpha");
+    const camera = cameraOf(m.layer);
+    pointer("pointerdown", p.x, p.y);
+    pointer("pointermove", p.x + 100, p.y);
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 1.5);
+    await frames(2);
+    expect(same(cameraOf(m.layer), camera)).toBe(true);
+    pointer("pointerup", p.x + 100, p.y);
+    gesture("gesturechange", 1.6);
+    await frames(2);
+    expect(same(cameraOf(m.layer), camera), "the rest of the same pinch").toBe(true);
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 0.5);
+    await frames(2);
+    expect(cameraOf(m.layer).scale, "a new pinch zooms").toBeLessThan(camera.scale);
+  });
+
+  test("a mouse that comes back with no button down has lost its release: the frame goes back", async () => {
+    // Released over a system dialog or another window: without this the frame followed the
+    // pointer around the map with no button held, until a click dropped it anywhere.
+    const m = await mount();
+    await arrange(true);
+    const p = onText(m.container, "alpha");
+    pointer("pointerdown", p.x, p.y);
+    pointer("pointermove", p.x + 100, p.y);
+    await frames(2);
+    pointer("pointermove", p.x + 200, p.y, { buttons: 0 });
+    pointer("pointermove", p.x + 250, p.y, { buttons: 0 });
+    await frames(2);
+    const alpha = frameEl(m.container, "alpha");
+    expect(alpha.style.transform).toBe("");
+    expect(alpha.hasAttribute("data-dragging")).toBe(false);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+    expect(await stored(m.key)).toEqual(new Map());
+    expect(m.pane.hasAttribute("data-arrange"), "the mode stays on").toBe(true);
   });
 
   test("a frame dragged above or left of the origin stops at 0", async () => {
