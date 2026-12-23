@@ -66,6 +66,10 @@ lists every settled design decision.
   keep them with More actions › Always show presenting controls. Safari on
   iPhone cannot show a web page full screen: tap Share › Add to Home Screen
   and present from the home-screen icon for a full-screen deck.
+- More actions › Play a tone on each slide change: a soft tone while you
+  present, low on the first slide and higher towards the last, for a
+  presenter who cannot see the screen. It comes from the computer that shows
+  the slides. Off by default.
 - Drawing: a pen (P), a see-through highlighter (H), an arrow (A), a
   straight line (S; Shift keeps it level, upright or at 45 degrees), a
   rectangle (R), an ellipse (C), an eraser (E) and a laser (L). W opens a whiteboard, a blank page over the

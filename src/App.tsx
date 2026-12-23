@@ -62,8 +62,9 @@ import { useExitEscape } from "./shell/useExitEscape";
 import { useLazyDialog } from "./shell/useLazyDialog";
 import { useMediaQuery } from "./shell/useMediaQuery";
 import { usePhonePane } from "./shell/usePhonePane";
-import { useAgendaSlide, useSectionProgress } from "./shell/presentChrome";
+import { useAgendaSlide, useSectionProgress, useSlideToneOn } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
+import { useSlideTone } from "./shell/slideTone";
 import type { View } from "./shell/view";
 import { readInitialSection, readInitialSections, useUrlSync } from "./url/useUrlSync";
 import { m } from "./paraglide/messages.js";
@@ -342,6 +343,9 @@ export function App() {
     view === "present" && progressOn && current
       ? progress.numbers.get(current.sectionId)
       : undefined;
+  // The slide tone (decision 209): while slides are presented or followed, never for the map.
+  const slideTone = useSlideToneOn();
+  useSlideTone(controller, slideTone && (view === "present" || (follow && !followMap)));
   // reveal.js lays out on window resize, so nudge it when the deck comes back.
   useEffect(() => {
     if (!follow) return;
@@ -640,6 +644,7 @@ export function App() {
     frame,
     agenda: agendaOn,
     sectionProgress: progressOn,
+    slideTone,
     resolved,
     setLevel,
     locale,

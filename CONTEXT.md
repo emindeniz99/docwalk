@@ -204,6 +204,10 @@ to and import from (55). The share link carries the same JSON.
 the grid button; Enter jumps to a slide. It replaces reveal.js's own
 overview. Code: `SlideOverview`.
 
+**Slide tone**: the soft tone on each slide change while presenting, higher
+the further the slide is in the deck. Off by default; the switch is this
+browser's (209). Code: `useSlideTone`, `toneHz`.
+
 **Speaker note**: an HTML comment in a section, shown in the presenter
 window under the current slide of that section. Tool directives such as
 `prettier-ignore` are not notes. It is plain text, and it stays out of the
@@ -278,6 +282,7 @@ Add a row here before introducing a new one.
 | section selection           | bölüm seçimi                | "Bölümler: tümü" when there is none        |
 | section progress            | bölüm ilerlemesi            | the mark reads "Bölüm 3 / 8"               |
 | slide overview              | slaytlara genel bakış       |                                            |
+| slide tone                  | slayt sesi                  | the switch says "ses çal"                  |
 | agenda (slide)              | gündem (slaydı)             | "slaydı", as "slayt" softens               |
 | map (the view)              | harita                      | not "kanvas" (sketch), "genel bakış"       |
 | frame (on the map)          | çerçeve                     | one section of the map; not "slayt"        |

@@ -50,6 +50,8 @@ const CARD_FRAME_KEY = "docwalk.presentCardFrame";
 const AGENDA_KEY = "docwalk.agendaSlide";
 /** Set ("true") when the viewer turned the section progress mark off (decision 183). */
 const NO_PROGRESS_KEY = "docwalk.hideSectionProgress";
+/** Set ("true") when the viewer turned the slide tone on (decision 209). */
+const TONE_KEY = "docwalk.slideTone";
 
 /** The bar above the slide: counter, address, overview, Exit and the tools. */
 const BAR = ".docwalk-preview-head";
@@ -274,6 +276,24 @@ export function setSectionProgress(on: boolean): void {
 
 export function useSectionProgress(): boolean {
   return useSyncExternalStore(subscribe, getSectionProgress, () => true);
+}
+
+let slideTone: boolean | null = null;
+
+function getSlideTone(): boolean {
+  slideTone ??= read(TONE_KEY);
+  return slideTone;
+}
+
+/** "Play a tone on each slide change" (decision 209): off by default, kept like the settings above. */
+export function setSlideTone(on: boolean): void {
+  slideTone = on;
+  write(TONE_KEY, on);
+  for (const listener of listeners) listener();
+}
+
+export function useSlideToneOn(): boolean {
+  return useSyncExternalStore(subscribe, getSlideTone, () => false);
 }
 
 // ---- The hook -------------------------------------------------------------
