@@ -983,6 +983,19 @@ smallest first; each needs a failing test before code:
   mirrored, saved and exported. `e2e/shapes.spec.ts` covers them. Open: two
   separate strokes over each other still add up; the tint on a real
   projector and paper printed from Firefox and Safari are unchecked.
+- Flaky follower zoom, fixed 2026-12-23 on `fix/follower-zoom` (decision 211,
+  `docs/research/2026-12-23-font-wait.md`): `e2e/mirror-focus.spec.ts:299`
+  failed on CI's Firefox (5 of 27 here under load). A product fault: the deck
+  measured before it had asked for its fonts, so a follower opened the code
+  view at another Fit and cut its pages elsewhere than the presenter (up to
+  27 of 42 pages). Open: print, PNG and the diagram tour still wait for a
+  hung font with no bound.
+- Flaky math tests, fixed 2026-12-23 on the same branch: "the next formula
+  draws on a new worker" (`mathRender.browser.test.ts`) and "a formula after
+  one that overran still draws" (`math.browser.test.ts`) gave a healthy
+  formula 50 ms; both now use the app's 500 ms (3 and 1 of 12 runs with eight
+  spinners before, 0 of 12 after). Two tests in `mathHostile.browser.test.ts`
+  that allow a refusal 200 ms still fail at that load.
 - Line numbers in the code focus view, built 2026-12-23 on
   `feat/line-numbers` (decision 204, not merged; the row waits for the
   owner): always on, in the code focus view alone, pinned at the start edge
