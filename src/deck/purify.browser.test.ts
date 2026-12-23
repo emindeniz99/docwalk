@@ -90,7 +90,8 @@ describe("markup DOMPurify cannot read (sanitize() returns null)", () => {
   // The parser drops <body> for a <frameset> that comes before any text, and
   // DOMPurify then has nothing to walk. Appended as it is, that null shows as
   // the word "null" where the content was.
-  const FRAMESET = '<p id="a"></p><frameset onload="dwXssRan=1"><frame src="https://evil.invalid/">';
+  const FRAMESET =
+    '<p id="a"></p><frameset onload="dwXssRan=1"><frame src="https://evil.invalid/">';
 
   test("HTML shows as its own source: text only, and none of it missing", () => {
     const fragment = purifyHtml(FRAMESET);
