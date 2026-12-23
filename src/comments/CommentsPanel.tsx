@@ -612,7 +612,10 @@ function AddComment({
   useEffect(() => {
     if (!words || focusedWords.current === words) return;
     focusedWords.current = words;
-    textRef.current?.focus();
+    const box = textRef.current;
+    box?.focus();
+    // The words are still selected, and a box that had the focus all along would not take typing.
+    box?.setSelectionRange(box.value.length, box.value.length);
   }, [words]);
   const key =
     (picked && options.has(picked) ? picked : null) ??

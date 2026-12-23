@@ -1,7 +1,7 @@
 import { act, createElement as h, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { diagramKey, type AnchorIndex } from "./anchors";
@@ -460,5 +460,119 @@ describe("comments on the nodes of one diagram (decision 132)", () => {
     // React reports two siblings with one key as an error.
     expect(errors.mock.calls.flat().join(" ")).not.toContain("same key");
     errors.mockRestore();
+  });
+});
+
+describe("a comment on selected words (decision 208)", () => {
+  const quote = { text: "one table", before: "We keep every entry in ", after: ". Writes go to " };
+  const picked: Anchor = { kind: "heading", slug: "goals", quote };
+  const added = vi.fn();
+  const wordsDone = vi.fn();
+  const showWords = vi.fn();
+
+  /** The panel as the page opens it, with `words` picked and the text under Goals as given. */
+  function open(
+    words: Anchor | null,
+    comments: DocComment[] = [],
+    text = "We keep every entry in one table. Writes go to one place.",
+  ) {
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    act(() =>
+      root!.render(
+        h(CommentsPanel, {
+          isOpen: true,
+          onClose: () => {},
+          sheet: false,
+          api: { ...fakeApi(comments), add: added.mockReturnValue(true) },
+          index: {
+            ...index,
+            headings: [
+              ...index.headings,
+              { slug: "risks", title: "Risks", depth: 2, sectionId: "risks" },
+            ],
+            textUnder: () => text,
+          },
+          nodes: new Map(),
+          defaultAnchor: { kind: "heading", slug: "risks" },
+          focusAnchor: words,
+          focusComment: null,
+          onGoTo: () => {},
+          onShowWords: showWords,
+          onWordsDone: wordsDone,
+          sidecarName: "doc.comments.json",
+        }),
+      ),
+    );
+  }
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+  const box = () => document.querySelector<HTMLTextAreaElement>(".docwalk-comments-textarea")!;
+  const write = async (text: string) => {
+    await userEvent.type(box(), text);
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  };
+
+  test("opens ready to write about the words, which the text box names to a screen reader", async () => {
+    open(picked);
+    expect(document.activeElement).toBe(box());
+    const about = document.getElementById(box().getAttribute("aria-describedby")!);
+    expect(about?.textContent).toBe("About these words“one table”");
+    await write("Two.");
+    expect(added).toHaveBeenCalledWith(picked, "Two.");
+    expect(wordsDone).toHaveBeenCalledTimes(1);
+  });
+
+  test("another heading picked for the comment leaves the words behind", async () => {
+    // The words stand under Goals: kept on Risks, the comment would be orphaned at once.
+    open(picked);
+    await userEvent.click(document.querySelector(".docwalk-select-button")!);
+    await userEvent.click(
+      [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent === "Risks")!,
+    );
+    expect(document.querySelector(".docwalk-comments-words")).toBeNull();
+    await write("Which ones?");
+    expect(added).toHaveBeenCalledWith({ kind: "heading", slug: "risks" }, "Which ones?");
+  });
+
+  test("the words can be dropped, and focus stays on the text box", async () => {
+    open(picked);
+    await userEvent.click(document.querySelector('[aria-label="Comment on the heading instead"]')!);
+    expect(wordsDone).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(box());
+  });
+
+  test("words that are no longer in the document are not offered", async () => {
+    // The document changed, or another one opened, while the panel stood open.
+    open(picked, [], "We split entries by month.");
+    expect(document.querySelector(".docwalk-comments-words")).toBeNull();
+    await write("Hm.");
+    expect(added).toHaveBeenCalledWith({ kind: "heading", slug: "goals" }, "Hm.");
+  });
+
+  test("a comment shows its words as text, and pressing them goes there; an orphaned one says what it lost", async () => {
+    const markup = "<img src=x onerror=alert(1)> in the text";
+    const at = (id: string, text: string): DocComment => ({
+      id,
+      anchor: { kind: "heading", slug: "goals", quote: { text, before: "", after: "" } },
+      text: `About ${id}`,
+      created: 1,
+      updated: 1,
+      resolved: false,
+    });
+    const kept = at("kept", markup);
+    open(null, [kept, at("lost", "gone words")], markup);
+    expect(document.querySelector(".docwalk-comments-list img")).toBeNull();
+    const words = document.querySelector<HTMLElement>(".docwalk-comments-quote")!;
+    expect(words.textContent).toBe(`“${markup}”`);
+    await userEvent.click(words);
+    expect(showWords).toHaveBeenCalledWith(kept);
+    const lost = document.querySelector(".docwalk-comments-orphaned")!;
+    expect(lost.querySelector(".docwalk-comments-was")?.textContent).toBe(
+      "“gone words” under #goals",
+    );
+    expect(lost.querySelector(".docwalk-comments-quote")).toBeNull();
   });
 });

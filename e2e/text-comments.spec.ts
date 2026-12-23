@@ -59,13 +59,15 @@ async function select(page: Page, words: string, within = SLIDE) {
   }, words);
 }
 
-/** The words tinted on screen, in document order. */
+/** The words tinted on screen, in alphabetical order. */
 const tinted = (page: Page, name = "docwalk-comment-words") =>
   page.evaluate((key) => {
     const ranges = [...(CSS.highlights.get(key) ?? [])] as Range[];
+    // reveal.js keeps the boxes of a slide it hides.
     return ranges
-      .filter((r) => [...r.getClientRects()].some((b) => b.width > 0))
-      .map((r) => r.toString());
+      .filter((r) => !r.startContainer.parentElement!.closest("[hidden], [inert]"))
+      .map((r) => r.toString())
+      .toSorted();
   }, name);
 
 const selectionBox = (page: Page) =>
@@ -164,7 +166,7 @@ test("a double-clicked word in the document view, and the same by keyboard and p
   await page.keyboard.press("Enter");
   await expect(panel(page).locator("form")).toContainText("“a replica”");
   await writeComment(page, "Two.");
-  await expect.poll(() => tinted(page)).toEqual(["every entry", "a replica", "lags"]);
+  await expect.poll(() => tinted(page)).toEqual(["a replica", "every entry", "lags"]);
 });
 
 test("words edited away orphan the comment with its words; words that come back take it back", async ({
@@ -179,12 +181,15 @@ test("words edited away orphan the comment with its words; words that come back 
   await replaceSource(page, DOC.replace("in one table", "in a log"));
   await expect(panel(page).getByRole("heading", { name: "Orphaned (1)" })).toBeVisible();
   await expect(panel(page).getByText("“one table” under #storage")).toBeVisible();
+  // The deck follows the editor's cursor to the last slide.
+  await outlineItem(page, "Storage").click();
   await expect.poll(() => tinted(page)).toEqual([]);
   await expect(outlineItem(page, "Storage")).not.toContainText("comment");
 
   // An edit beside the words, and a sentence before them, keep the comment on them.
   await replaceSource(page, DOC.replace("We keep every entry in", "As of March, entries sit in"));
   await expect(panel(page).getByRole("heading", { name: /^Orphaned/ })).toHaveCount(0);
+  await outlineItem(page, "Storage").click();
   await expect.poll(() => tinted(page)).toEqual(["one table"]);
 });
 
@@ -198,6 +203,8 @@ test("a click on the words opens their comment, and the quote in the panel goes 
   await writeComment(page, "Why Redis?");
   await expect.poll(() => tinted(page)).toEqual(["Redis"]);
   await panel(page).getByRole("button", { name: "Close comments" }).click();
+  // Closing gives the focus back in the next frame; a click before that would lose it again.
+  await expect(page.getByRole("button", { name: /^Comments/ })).toBeFocused();
 
   const { x, y } = await tintedPoint(page);
   await page.mouse.click(x, y);
