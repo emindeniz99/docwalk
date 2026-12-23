@@ -576,3 +576,25 @@ describe("a comment on selected words (decision 208)", () => {
     expect(lost.querySelector(".docwalk-comments-quote")).toBeNull();
   });
 });
+
+test("a long list does not squeeze the Open and Resolved buttons", async () => {
+  // The panel scrolls as one column; the filter gave up its height to the list below it.
+  await page.viewport(1400, 700);
+  showList(
+    Array.from({ length: 12 }, (_, i) => ({
+      id: `c${i}`,
+      anchor: { kind: "heading", slug: "goals" },
+      text: `Comment ${i}`,
+      created: i,
+      updated: i,
+      resolved: false,
+    })),
+  );
+  const panel = document.querySelector<HTMLElement>(".docwalk-comments-side")!;
+  panel.style.position = "fixed";
+  const filter = document.querySelector<HTMLElement>(".docwalk-comments-filter")!;
+  const button = filter.querySelector<HTMLElement>("button, label, [role=radio]")!;
+  expect(filter.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+    button.getBoundingClientRect().height,
+  );
+});
