@@ -25,13 +25,21 @@ const HEAD_LENGTH = 16;
 const HEAD_HALF_WIDTH = 8;
 
 /**
- * Gives a path the highlighter's look; the annotation layer calls it on the
- * path drauu draws. The opacity is the element's, not the paint's, so a
- * stroke that crosses itself keeps one tint.
+ * Draws a highlighter stroke through `points` (flat, x0, y0, x1, y1, ...) in
+ * `path`. The annotation layer calls it on the path drauu draws in too, so the
+ * presenter's stroke and its copies match. The opacity is the element's, not
+ * the paint's, so a stroke that crosses itself keeps one tint. A single point
+ * goes to itself, which the round caps draw as a dot.
  */
-export function styleHighlight(path: SVGElement): void {
+export function drawHighlight(path: SVGElement, points: readonly number[], paint?: string): void {
+  let d = `M ${points[0]} ${points[1]}`;
+  for (let i = points.length > 2 ? 2 : 0; i + 1 < points.length; i += 2) {
+    d += ` L ${points[i]} ${points[i + 1]}`;
+  }
+  path.setAttribute("d", d);
   path.dataset["tool"] = "highlighter";
   path.setAttribute("fill", "none");
+  if (paint) path.setAttribute("stroke", paint);
   path.setAttribute("stroke-width", String(HIGHLIGHT_WIDTH));
   path.setAttribute("stroke-linecap", "round");
   path.setAttribute("stroke-linejoin", "round");
@@ -67,14 +75,11 @@ export function strokeElement(
   } else if (stroke.tool === "highlighter") {
     if (points.length < 2) return null;
     element = doc.createElementNS(SVG_NS, "path");
-    // The centre line. A single point goes to itself, which its round caps draw as a dot.
-    let d = `M ${x(0)} ${y(1)}`;
-    for (let i = points.length > 2 ? 2 : 0; i + 1 < points.length; i += 2) {
-      d += ` L ${x(i)} ${y(i + 1)}`;
-    }
-    element.setAttribute("d", d);
-    styleHighlight(element);
-    if (paint) element.setAttribute("stroke", paint);
+    drawHighlight(
+      element,
+      points.map((_, i) => (i % 2 === 0 ? x(i) : y(i))),
+      paint,
+    );
   } else {
     if (points.length < 2) return null;
     const pairs: number[][] = [];

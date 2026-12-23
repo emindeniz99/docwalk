@@ -1075,12 +1075,25 @@ kbd {
 
   /*
    * All fourteen tools need 608 px at 38 px: eleven 4 px gaps and two 16 px
-   * gaps. They need 524 px even at 32 px, more than the 354 px beside the
-   * comments panel at 1280 px, so a narrower head moves Highlighter, Line,
-   * Rectangle, Ellipse, Whiteboard and Clear marks into the More tools menu.
-   * That leaves the nine controls the widths above count (decisions 110 and 205).
+   * gaps. A 1280 px window leaves the preview 570 px, where they keep one row
+   * at 32 px, which needs 524 px (decision 205).
    */
-  @container docwalk-preview-head (width < 608px) {
+  @container docwalk-preview-head (524px <= width < 608px) {
+    .docwalk-app:not([data-view="present"])
+      .docwalk-preview-head
+      :is(.docwalk-annotate-button, .docwalk-annotate-swatch) {
+      min-width: var(--dw-space-2xl);
+      min-height: var(--dw-space-2xl);
+    }
+  }
+
+  /*
+   * A narrower head, such as the 354 px beside the comments panel at 1280 px,
+   * moves Highlighter, Line, Rectangle, Ellipse, Whiteboard and Clear marks
+   * into the More tools menu. That leaves the nine controls the 398 px rule
+   * counts (decisions 110 and 205).
+   */
+  @container docwalk-preview-head (width < 524px) {
     .docwalk-app:not([data-view="present"]) .docwalk-preview-head .docwalk-annotate-overflow {
       display: none;
     }

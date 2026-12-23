@@ -127,6 +127,8 @@ describe("text under a highlighter stroke stays readable (decision 205)", () => 
   });
 
   test.each(MARK_COLORS)("%s keeps links, alert titles and code at 3:1", (pen) => {
+    // Links and titles are large text at 26 px. Code is smaller, and under a
+    // stroke it goes below 4.5:1; row 205 accepts that and holds it at 3:1.
     const pairs: [text: string, ground: string][] = [
       ["primary-ink", "slide"],
       ["note-ink", "note-surface"],

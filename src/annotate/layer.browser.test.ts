@@ -778,7 +778,13 @@ describe("the highlighter (decision 205)", () => {
   test("a saved stroke comes back where and how it was drawn, within the eraser's reach", () => {
     const { host, events } = observeShapes();
     layer!.setMode("highlighter");
-    stroke(host, [40, 60], [360, 220]);
+    // Around a corner: drauu's own smoothing bulged past it, off the line of text, on the
+    // presenter's screen only.
+    const svg = host.querySelector(DRAW) as SVGSVGElement;
+    pointer("pointerdown", svg, 40, 60);
+    for (let i = 1; i <= 16; i++) pointer("pointermove", svg, 40 + 20 * i, 60);
+    for (let i = 1; i <= 16; i++) pointer("pointermove", svg, 360, 60 + 10 * i);
+    pointer("pointerup", svg, 360, 220);
     const drawn = host.querySelector<SVGPathElement>(`${DRAW} path`)!;
     const box = drawn.getBBox();
     const { tool, color, points } = shapeEnds(events)[0]!;
@@ -787,6 +793,7 @@ describe("the highlighter (decision 205)", () => {
 
     const again = observeShapes({ saved: () => [{ tool, color, points }] });
     const back = again.host.querySelector<SVGPathElement>(`${DRAW} path`)!;
+    expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([40, 60, 320, 160]);
     const { x, y, width, height } = back.getBBox();
     const moved = [x - box.x, y - box.y, width - box.width, height - box.height];
     expect(Math.max(...moved.map(Math.abs))).toBeLessThanOrEqual(1);
@@ -797,7 +804,7 @@ describe("the highlighter (decision 205)", () => {
       opacity: "0.2",
     });
     layer!.setMode("eraser");
-    stroke(again.host, [200, 90], [205, 190]);
+    stroke(again.host, [200, 30], [205, 90]);
     expect(marks(again.host)).toBe(0);
   });
 });

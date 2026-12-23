@@ -443,14 +443,17 @@ describe("annotation toolbar keyboard (WCAG 2.1.1)", () => {
   });
 });
 
-/** The toolbar in the edit preview's head, as wide as the deck pane beside the comments panel at 1280 px. */
-function NarrowHead() {
+/** The toolbar in the edit preview's head, by default as wide as the deck pane beside the comments panel at 1280 px. */
+function NarrowHead({ width = 402 }: { width?: number }) {
   return h(
     "div",
     { className: "docwalk-app", "data-view": "edit" },
     h(
       "div",
-      { className: "docwalk-preview-head", style: { width: "402px", boxSizing: "border-box" } },
+      {
+        className: "docwalk-preview-head",
+        style: { width: `${width}px`, boxSizing: "border-box" },
+      },
       h("div", { className: "docwalk-stage-tools" }, h(Harness)),
     ),
   );
@@ -485,6 +488,20 @@ describe("a stage head too narrow for every control (decisions 110 and 205)", ()
   // Vitest's own default, which the other tests in this file run at.
   afterEach(async () => {
     await page.viewport(414, 896);
+  });
+
+  test("beside the editor at 1280 px all fourteen keep one row, so no tool moves into a menu (decision 205)", () => {
+    // The preview is 618 px there and the head pads 24 px a side.
+    const el = render(h(NarrowHead, { width: 618 }));
+    expect(visibleNames(el)).toHaveLength(14);
+    expect(more(el).checkVisibility()).toBe(false);
+    const boxes = [
+      ...el.querySelectorAll<HTMLElement>(".docwalk-annotate-button, .docwalk-annotate-swatch"),
+    ]
+      .filter((c) => c.checkVisibility())
+      .map((c) => c.getBoundingClientRect());
+    expect(new Set(boxes.map((box) => Math.round(box.top))).size).toBe(1);
+    for (const box of boxes) expect(Math.min(box.width, box.height)).toBeCloseTo(32, 1);
   });
 
   test("nine controls keep one row and the More tools menu holds the rest", async () => {

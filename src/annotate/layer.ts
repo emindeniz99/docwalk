@@ -7,7 +7,6 @@ import {
 } from "@drauu/core";
 import "./layer.css";
 import {
-  HIGHLIGHT_WIDTH,
   MAX_STROKE_POINTS,
   MIN_STEP_PX,
   MIRROR_HEIGHT,
@@ -20,7 +19,7 @@ import {
   type MarkTool,
 } from "./mirrorTypes";
 import { coverPage } from "./boardCover";
-import { strokeElement, styleHighlight } from "./markSvg";
+import { drawHighlight, strokeElement } from "./markSvg";
 import {
   LASER_SIZE,
   LASER_TRAIL_MS,
@@ -41,7 +40,8 @@ const PEN_SIZE = 4;
 type DrawMode = MarkTool | "eraser";
 const DRAUU_MODE: Record<DrawMode, DrawingMode> = {
   pen: "stylus",
-  highlighter: "draw",
+  // The layer redraws its path from the points (drauu's "draw" smooths them away from the pointer).
+  highlighter: "stylus",
   line: "line",
   arrow: "line",
   rect: "rectangle",
@@ -172,7 +172,6 @@ export function createAnnotationLayer(
   /** Bring a drawing up to the current tool, colour and accepted input. */
   function applyTool(drawing: Drauu) {
     drawing.brush.color = color;
-    drawing.brush.size = mode === "highlighter" ? HIGHLIGHT_WIDTH : PEN_SIZE;
     if (isMarkTool(mode) || mode === "eraser") {
       drawing.brush.arrowEnd = mode === "arrow";
       // Also re-indexes the strokes for drauu's eraser.
@@ -225,10 +224,11 @@ export function createAnnotationLayer(
     });
     drawing.on("changed", () => {
       if (drawing !== active) return;
-      // drauu puts the path into the surface just before it says so here, so no frame shows it opaque.
       if (drawing.drawing && capture?.tool === "highlighter") {
+        // drauu has just drawn a pen's outline here; no frame shows it.
         const path = drawing.el?.lastElementChild;
-        if (path instanceof SVGElement) styleHighlight(path);
+        const points = freehandPoints(drawing).flatMap(({ x, y }) => [x, y]);
+        if (path instanceof SVGElement) drawHighlight(path, points, color);
       }
       if (drawing.drawing) growStroke(drawing);
       else reportMarks(false);
@@ -252,10 +252,13 @@ export function createAnnotationLayer(
     return { x: x / width, y: y / height };
   }
 
-  /** The last point drauu's freehand model holds, in slide units. */
+  /** The points drauu's stylus model holds of the stroke being drawn. */
+  const freehandPoints = (drawing: Drauu) =>
+    (drawing.model as unknown as { points?: { x: number; y: number }[] }).points ?? [];
+
+  /** The last of them, in slide units. */
   function lastPoint(drawing: Drauu): { x: number; y: number } | null {
-    const points = (drawing.model as unknown as { points?: { x: number; y: number }[] }).points;
-    const at = points?.at(-1);
+    const at = freehandPoints(drawing).at(-1);
     return at ? unitPoint(at.x, at.y) : null;
   }
 
