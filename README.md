@@ -63,7 +63,8 @@ lists every settled design decision.
   fade out after three idle seconds; they lie over the slide, or, on the
   card, the slide grows into their room. Move the mouse, tap beside the
   slide or at the top of the screen, or press Tab to bring them back, or
-  keep them with More actions › Always show presenting controls. Safari on
+  keep them with More actions › Always show presenting controls. A mouse
+  cursor left on the slide goes too, until you move the mouse. Safari on
   iPhone cannot show a web page full screen: tap Share › Add to Home Screen
   and present from the home-screen icon for a full-screen deck.
 - More actions › Play a tone on each slide change: a soft tone while you

@@ -665,6 +665,15 @@ section[data-docwalk-id] {
 }
 
 /*
+ * The idle cursor (decision 210, useIdleCursor), over what sets a cursor of its
+ * own too. Not over the bar; a dialog or a focus view opens outside both panes.
+ */
+.docwalk-app[data-cursor="hidden"] :is(.docwalk-deck, .docwalk-map-pane),
+.docwalk-app[data-cursor="hidden"] :is(.docwalk-deck, .docwalk-map-pane) * {
+  cursor: none;
+}
+
+/*
  * The fill frame (decision 77, the default). reveal.js runs with no margin
  * (Deck.tsx), the card's corners and shadow go, and everything behind the
  * slide, the safe-area insets included, takes the slide's colour: a screen

@@ -538,3 +538,49 @@ export function usePresentChrome({
 
   return { hidden: isHidden, hint: enabled && hint, hides: enabled };
 }
+
+/**
+ * Whether the mouse cursor over the slide or the presented map should go: it
+ * has not moved for {@link CHROME_IDLE_MS} (decision 210). Apart from the
+ * chrome above, because keys bring that back and never the cursor, the map
+ * has no idle chrome, and "Always show presenting controls" says nothing
+ * about a cursor. styles.css applies it to the deck and the map's pane only,
+ * so the bar, dialogs and focus views keep theirs.
+ */
+export function useIdleCursor(active: boolean): boolean {
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let last: { x: number; y: number } | null = null;
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setIdle(true), CHROME_IDLE_MS);
+    };
+    const show = () => {
+      setIdle(false);
+      wait();
+    };
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      // As for the chrome: the page shifting under a still mouse is not a move.
+      const moved =
+        last !== null && Math.abs(event.clientX - last.x) + Math.abs(event.clientY - last.y) > 1;
+      last = { x: event.clientX, y: event.clientY };
+      if (moved) show();
+    };
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") show();
+    };
+    wait();
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerdown", onDown, true);
+    return () => {
+      clearTimeout(timer);
+      setIdle(false);
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerdown", onDown, true);
+    };
+  }, [active]);
+  return idle;
+}
