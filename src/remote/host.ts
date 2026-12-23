@@ -298,7 +298,7 @@ export function useRemoteHost({
   const quietRef = useRef(false);
   const markdownRef = useRef(markdown);
   /** The document the current deck was built from; the slide list is stale while it differs. */
-  const builtForRef = useRef<string | null>(null);
+  const builtForRef = useRef(controller ? markdown : null);
   const deckWaiters = useRef(new Set<() => void>());
   const allowRef = useRef(allowAgentEdits);
   const countdownRef = useRef(countdown);

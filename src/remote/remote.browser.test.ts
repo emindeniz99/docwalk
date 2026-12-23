@@ -1312,6 +1312,16 @@ describe("presenter host and agents (decision 59)", () => {
     await vi.waitFor(() => expect(host.current!.lastAgentEdit?.name).toBe("claude-code"));
   });
 
+  test("a deck that was there before the room answers at once, not after the wait for a rebuild", async () => {
+    // The presenter opens the room with the deck on screen. The host took that deck for one built
+    // from an unknown text, so an agent's first list_slides took ten seconds.
+    const { agent } = await mountAgentHost({ controller: fakeController(3) });
+    await opened(agent);
+    await agent.conn.send({ type: "slides-get", request: "SlidesSlides", from: agent.conn.id });
+    const reply = await agentReply(agent, "SlidesSlides");
+    expect(reply.type === "slides" && reply.slides).toHaveLength(3);
+  });
+
   test("the slide list waits until the deck shows the agent's write, so the agent never reads the old deck", async () => {
     const before = fakeController(2);
     const { host, agent, render } = await mountAgentHost({ controller: before });
