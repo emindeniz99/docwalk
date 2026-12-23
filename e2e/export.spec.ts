@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import { strFromU8, unzipSync } from "fflate";
 import { docLink, ready, SHORT_DOC } from "./helpers";
 
 /**
@@ -14,7 +15,21 @@ async function exportAs(page: Page, item: string) {
   // The menu loads lazily; until then a disabled stand-in holds its place.
   await expect(trigger).toBeEnabled();
   await trigger.click();
-  await page.getByRole("menuitem", { name: item }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
+}
+
+/** The text of each slide part of a downloaded .pptx, in order, and of its notes parts. */
+async function pptxText(path: string) {
+  const files = unzipSync(await readFile(path));
+  const text = (name: string) =>
+    [...strFromU8(files[name]!).matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => m[1]!).join("|");
+  const parts = (folder: string) =>
+    Object.keys(files).filter((name) => new RegExp(`^ppt/${folder}/[^/]+\\.xml$`).test(name));
+  return {
+    slides: parts("slides").map(text),
+    notes: parts("notesSlides").map(text),
+    pictures: Object.keys(files).filter((name) => name.endsWith(".png")).length,
+  };
 }
 
 test("HTML export downloads one file with the slides' titles and no script", async ({ page }) => {
@@ -186,6 +201,53 @@ test("a whiteboard with marks prints as one more page after its section, and not
   await page.getByRole("menuitem", { name: "Print or save as PDF" }).click();
   await expect(page.locator("iframe[data-docwalk-print]")).toHaveCount(1);
   await expect(boards).toHaveCount(0);
+});
+
+test("PowerPoint export downloads one .pptx with a picture and a title per slide; only its own item adds the notes (decision 207)", async ({
+  page,
+}) => {
+  // Teams paste these slides into their company's deck. The Markdown is the real path to a
+  // hostile character: `&#1;` in a note would make PowerPoint refuse the file.
+  await ready(page, docLink("# A\n\n<!-- Say \u0001<hello> & go -->\n\n# B <i>x</i>\n"));
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(2);
+
+  let download = page.waitForEvent("download");
+  await exportAs(page, "Download PowerPoint");
+  let file = await download;
+  expect(file.suggestedFilename()).toBe("a.pptx");
+  expect(await pptxText(await file.path())).toEqual({
+    slides: ["A", "B x"],
+    notes: [],
+    pictures: 2,
+  });
+
+  download = page.waitForEvent("download");
+  await exportAs(page, "Download PowerPoint with speaker notes");
+  file = await download;
+  expect(await pptxText(await file.path())).toEqual({
+    slides: ["A", "B x"],
+    notes: ["Say &lt;hello&gt; &amp; go"],
+    pictures: 2,
+  });
+});
+
+test("the palette downloads the PowerPoint file too, with the chosen sections only (decisions 100, 207)", async ({
+  page,
+}) => {
+  await ready(page, withQuery("sections=b", "# A\n\n<!-- note -->\n\n# B\n\nbeta\n"));
+  await expect(page.locator(".docwalk-sections-trigger")).toContainText("1 of 2");
+  await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("searchbox").fill("powerpoint");
+  // The chosen section has no notes, so there is no second command to choose from.
+  await expect(page.getByRole("menuitem", { name: /PowerPoint/ })).toHaveCount(1);
+  const download = page.waitForEvent("download");
+  await page.keyboard.press("Enter");
+  expect(await pptxText(await (await download).path())).toEqual({
+    slides: ["B"],
+    notes: [],
+    pictures: 1,
+  });
 });
 
 /** A section long enough to split over several pages on every engine. */

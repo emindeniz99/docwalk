@@ -392,7 +392,7 @@ describe("ExportMenu", () => {
     expect(asked).toHaveBeenLastCalledWith(false, false);
   });
 
-  test("the trigger is a named 44px button and the menu offers the three exports by name", async () => {
+  test("the trigger is a named 44px button and the menu offers the exports by name", async () => {
     const el = render(() => null);
     const trigger = el.querySelector<HTMLElement>(".docwalk-export-trigger")!;
     expect(trigger.textContent).toBe("Export");
@@ -402,6 +402,7 @@ describe("ExportMenu", () => {
     expect(items.map((i) => i.textContent)).toEqual([
       "Print or save as PDF",
       "Download HTML",
+      "Download PowerPoint",
       "Download PNG images",
     ]);
     for (const item of items)

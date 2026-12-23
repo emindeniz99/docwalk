@@ -5,7 +5,9 @@ import { page, userEvent } from "vitest/browser";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { ExportMenu, STATUS_FADE_MS, type ExportMenuProps } from "./ExportMenu";
+import { downloadBlob } from "./download";
 import { exportHtml as buildHtml } from "./html";
+import { exportPptx } from "./pptx";
 import type { ExportOptions } from "./types";
 
 // The exporters have their own tests (export.browser.test.ts); here only the
@@ -13,6 +15,7 @@ import type { ExportOptions } from "./types";
 vi.mock("./html", () => ({
   exportHtml: vi.fn<() => Promise<Blob>>(async () => new Blob(["<!doctype html>"])),
 }));
+vi.mock("./pptx", () => ({ exportPptx: vi.fn<typeof exportPptx>() }));
 vi.mock("./download", () => ({ downloadBlob: vi.fn<() => void>() }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -123,11 +126,16 @@ function mountWith(getOptions: ExportMenuProps["getOptions"], hasNotes = false):
   return container;
 }
 
-describe("Print with speaker notes (decision 114)", () => {
-  test("the item shows only while the document has notes", async () => {
+describe("the items with speaker notes (decisions 114, 207)", () => {
+  test("they show only while the document has notes", async () => {
     const without = mountWith(() => null);
     await userEvent.click(trigger(without));
-    expect(names()).toEqual(["Print or save as PDF", "Download HTML", "Download PNG images"]);
+    expect(names()).toEqual([
+      "Print or save as PDF",
+      "Download HTML",
+      "Download PowerPoint",
+      "Download PNG images",
+    ]);
     await userEvent.keyboard("{Escape}");
     act(() => root?.unmount());
     document.body.replaceChildren();
@@ -138,29 +146,37 @@ describe("Print with speaker notes (decision 114)", () => {
       "Print or save as PDF",
       "Print with speaker notes",
       "Download HTML",
+      "Download PowerPoint",
+      "Download PowerPoint with speaker notes",
       "Download PNG images",
     ]);
     for (const item of document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
       expect(item.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
   });
 
-  test("only that item asks for notes; Print, HTML and PNG never do, and nothing remembers it", async () => {
+  test("only those two ask for notes; the plain jobs never do, and nothing remembers it", async () => {
     const asked = vi.fn<ExportMenuProps["getOptions"]>(() => null);
     const el = mountWith(asked, true);
     const pick = async (name: string) => {
       await userEvent.click(trigger(el));
-      await userEvent.click(page.getByRole("menuitem", { name }));
+      await userEvent.click(page.getByRole("menuitem", { name, exact: true }));
     };
     await pick("Print with speaker notes");
     expect(asked).toHaveBeenLastCalledWith(false, true);
     // A job, not a setting: the next jobs carry no notes.
-    for (const name of ["Print or save as PDF", "Download HTML", "Download PNG images"]) {
+    const plain = [
+      "Print or save as PDF",
+      "Download HTML",
+      "Download PowerPoint",
+      "Download PNG images",
+    ];
+    for (const name of plain) {
       await pick(name);
       expect(asked).toHaveBeenLastCalledWith(false, false);
     }
-    await pick("Print with speaker notes");
+    await pick("Download PowerPoint with speaker notes");
     expect(asked).toHaveBeenLastCalledWith(false, true);
-    expect(asked).toHaveBeenCalledTimes(5);
+    expect(asked).toHaveBeenCalledTimes(6);
   });
 });
 
@@ -240,5 +256,64 @@ describe("Title in footer (decision 181)", () => {
     await userEvent.click(footer());
     await expect.element(footer()).toHaveAttribute("aria-checked", "true");
     expect(await download()).toBe(true);
+  });
+});
+
+const downloadPptx = async (el: HTMLElement) => {
+  await userEvent.click(trigger(el));
+  await userEvent.click(page.getByRole("menuitem", { name: "Download PowerPoint" }));
+};
+const said = (el: HTMLElement) => el.querySelector('[role="status"]')!.textContent;
+const cancel = () => page.getByRole("button", { name: "Cancel export" });
+
+describe("Download PowerPoint (decision 207)", () => {
+  beforeEach(() => vi.mocked(downloadBlob).mockClear());
+
+  test("saves one file named after the document", async () => {
+    vi.mocked(exportPptx).mockResolvedValueOnce(new Blob(["PK"]));
+    const el = mount();
+    await downloadPptx(el);
+    const name = "ledgerline-quarterly-review-and-planning-notes.pptx";
+    await expect.poll(() => said(el)).toBe(`Downloaded ${name}.`);
+    expect(vi.mocked(downloadBlob).mock.lastCall?.[1]).toBe(name);
+    await expect.element(cancel()).not.toBeInTheDocument();
+  });
+
+  test("a long export can be stopped: Cancel sits beside the progress, saves nothing and gives focus back", async () => {
+    // 200 slides take minutes; without a way out the viewer would reload and lose the page.
+    vi.mocked(exportPptx).mockImplementationOnce(async (_options, { onSlide, signal } = {}) => {
+      onSlide?.(2, 200);
+      return new Promise((_resolve, reject) =>
+        signal!.addEventListener("abort", () => reject(signal!.reason as Error)),
+      );
+    });
+    const el = mount();
+    await downloadPptx(el);
+    await expect.poll(() => said(el)).toBe("Rendering slide 2 of 200…");
+    const button = cancel().element() as HTMLElement;
+    const box = button.getBoundingClientRect();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+
+    // From the keyboard, one stop after the Export button the menu gave focus back to.
+    await expect.poll(() => document.activeElement).toBe(trigger(el));
+    await userEvent.keyboard("{Tab}");
+    expect(document.activeElement).toBe(button);
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => said(el)).toBe("Export cancelled.");
+    expect(downloadBlob).not.toHaveBeenCalled();
+    await expect.element(cancel()).not.toBeInTheDocument();
+    // The button is gone, so focus would fall to the page.
+    expect(document.activeElement).toBe(trigger(el));
+  });
+
+  test("a failure is said and saves nothing", async () => {
+    vi.mocked(exportPptx).mockRejectedValueOnce(new Error("out of memory"));
+    const el = mount();
+    await downloadPptx(el);
+    await expect.poll(() => said(el)).toBe("Export failed: out of memory");
+    expect(downloadBlob).not.toHaveBeenCalled();
+    await expect.element(cancel()).not.toBeInTheDocument();
   });
 });
