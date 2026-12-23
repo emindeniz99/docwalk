@@ -1036,10 +1036,8 @@ smallest first; each needs a failing test before code:
   - Fixed 2026-12-10 in PR #17: a stage constructor that throws
     left the page inert under an overlay with no toolbar and no key handler.
     `mountView` in `src/deck/focus.ts` now removes the overlay, clears the
-    `inert` it set and rethrows. A code block of 150,000 lines or more makes
-    the real code stage throw in Chromium (each line is one `replaceChildren`
-    argument), and `focus.browser.test.ts` opens a 300,000-line listing. Left:
-    such a listing still cannot open, and the code stage's window listeners
+    `inert` it set and rethrows. Listings of 150,000 lines or more, which made
+    it throw, open since decision 204. Left: the code stage's window listeners
     stay behind when it throws.
   - Checked 2026-12-10, not a defect: saved marks and an export after a text
     change. The export and the annotation layer both fingerprint the pages of
