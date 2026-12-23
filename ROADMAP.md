@@ -757,7 +757,8 @@ fork, merged with a merge commit.
    an arrow's move survives a reload on all three engines, a layout that
    cannot be saved lasts for the page and not for one visit to the map, a
    dragged frame stays under the pointer while the map changes, and the
-   status says where the arrows took a frame.
+   status says where the arrows took a frame. A part whose code does not load
+   no longer blanks the page (206, waits for the owner).
    Left: a reset confirmed while one document gives way to another clears
    the frames on screen but keeps the first document's record, and arrange
    mode does not block a long press's context menu as the laser does. Not

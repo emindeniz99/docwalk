@@ -16,16 +16,7 @@ import { AnnotationToolbar } from "./annotate/AnnotationToolbar";
 import { useAnnotationLayer } from "./annotate/useAnnotationLayer";
 import { useSavedMarksLayer } from "./annotate/useSavedMarksLayer";
 import { MirrorFeed } from "./annotate/mirrorFeed";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-} from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Button, ToggleButton, ToggleButtonGroup, Tooltip } from "react-aria-components";
 import { useSketchRequest } from "./canvas/request";
 import { useCommentsUi } from "./comments/useCommentsUi";
@@ -58,6 +49,7 @@ import {
 import { documentTitle } from "./shell/documentTitle";
 import { IconButton } from "./shell/IconButton";
 import { LevelSelect } from "./shell/LevelSelect";
+import { lazyPart, onPartFailure, reloadPage } from "./shell/lazyPart";
 import { ModShortcut } from "./shell/ModShortcut";
 import { MoreMenu } from "./shell/MoreMenu";
 import { Outline, OutlineSheet } from "./shell/Outline";
@@ -83,51 +75,51 @@ import { WorkspaceBanner } from "./workspace/WorkspaceBanner";
 import { WorkspaceDialogs } from "./workspace/WorkspaceDialogs";
 
 // CodeMirror is the largest single dependency; load it after the deck is up.
-const SourceEditor = lazy(() =>
+const SourceEditor = lazyPart(() =>
   import("./editor/SourceEditor").then((mod) => ({ default: mod.SourceEditor })),
 );
 // Monaco (decision 53) is larger still and loads only for viewers who pick it.
 // Its own text (find panel, context menu) comes from a table that its modules
 // read as they run, so a Turkish viewer's table loads first (decision 102).
-const MonacoEditor = lazy(async () => {
+const MonacoEditor = lazyPart(async () => {
   if (getAppLocale() === "tr") await import("monaco-editor/nls/lang/tr");
   const mod = await import("./editor/monaco/MonacoEditor");
   return { default: mod.MonacoEditor };
 });
 // Dialogs and the exporters (modern-screenshot, the HTML sanitizer, the QR
 // encoder) stay out of the first-load bundle (decision 43).
-const ShareDialog = lazy(() =>
+const ShareDialog = lazyPart(() =>
   import("./share/ShareDialog").then((mod) => ({ default: mod.ShareDialog })),
 );
-const TokenDialog = lazy(() =>
+const TokenDialog = lazyPart(() =>
   import("./inputs/TokenDialog").then((mod) => ({ default: mod.TokenDialog })),
 );
 // Remote control (decision 8) loads only once a presenter turns it on, or on a follower page.
-const RemotePresenter = lazy(() =>
+const RemotePresenter = lazyPart(() =>
   import("./shell/RemotePresenter").then((mod) => ({ default: mod.RemotePresenter })),
 );
-const RemoteFollower = lazy(() =>
+const RemoteFollower = lazyPart(() =>
   import("./shell/RemoteFollower").then((mod) => ({ default: mod.RemoteFollower })),
 );
-const ExportMenu = lazy(() =>
+const ExportMenu = lazyPart(() =>
   import("./export/ExportMenu").then((mod) => ({ default: mod.ExportMenu })),
 );
-const SlideOverview = lazy(() =>
+const SlideOverview = lazyPart(() =>
   import("./deck/SlideOverview").then((mod) => ({ default: mod.SlideOverview })),
 );
-const SectionPicker = lazy(() =>
+const SectionPicker = lazyPart(() =>
   import("./shell/SectionPicker").then((mod) => ({ default: mod.SectionPicker })),
 );
 // Asks before deleting a document's saved marks (decision 105).
-const ClearMarksDialog = lazy(() =>
+const ClearMarksDialog = lazyPart(() =>
   import("./annotate/ClearMarksDialog").then((mod) => ({ default: mod.ClearMarksDialog })),
 );
 // Canvas mode pulls in Excalidraw (several MB); it loads when a diagram is opened as a sketch.
-const SketchDialog = lazy(() =>
+const SketchDialog = lazyPart(() =>
   import("./canvas/SketchDialog").then((mod) => ({ default: mod.SketchDialog })),
 );
 // The map view is a chunk of its own that the default view never requests (decisions 124, 142).
-const MapView = lazy(() => import("./map/MapView"));
+const MapView = lazyPart(() => import("./map/MapView"), m.map_load_failed);
 
 const FOLLOW_STATUS: Record<RemoteStatus, () => string> = {
   connecting: m.follow_connecting,
@@ -188,6 +180,18 @@ export function App() {
   const locale = useLocale();
   const inputs = useDocument({ follow });
   const { doc, notice, setNotice } = inputs;
+  // A part whose code did not load says so here (decision 206).
+  useEffect(
+    () =>
+      onPartFailure((message) =>
+        setNotice({
+          message,
+          tone: "error",
+          action: { label: m.part_reload(), run: () => void reloadPage() },
+        }),
+      ),
+    [setNotice],
+  );
   // Files in OPFS or a local folder (decisions 57, 58); an empty workspace changes nothing else.
   const workspace = useWorkspace({ inputs, enabled: !follow });
   const markdown = doc?.markdown ?? "";
