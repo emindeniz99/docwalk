@@ -427,6 +427,40 @@ describe("line marks in code", () => {
   });
 });
 
+describe("long listings (decision 204)", () => {
+  test("a listing of 150,000 lines opens instead of leaving the page inert under an empty dialog", () => {
+    // One call took a line per argument, and Chromium's stack ends near 125,000 of them.
+    // The view is not laid out here, because only the building of the lines is in question.
+    const style = document.createElement("style");
+    style.textContent = ".docwalk-focus { display: none; }";
+    const pre = document.createElement("pre");
+    pre.dataset["docwalkFocus"] = "code";
+    pre.textContent = "x\n".repeat(150_000);
+    document.body.append(style, pre);
+    const opened = openMirroredFocus(pre, "code", () => undefined)!;
+    expect(lines().length).toBe(150_000);
+    expect(lines().at(-1)!.getAttribute("aria-label")).toBe("Line 150000: x");
+    opened.close();
+    expect(pre.inert).toBe(false);
+  });
+
+  test("a listing taller than the screen opens at the slide's type size, a short one larger", async () => {
+    // Fit skips the sizes a long listing cannot take; it must still land where it did.
+    const deck = mountDeck(`## Long\n\n\`\`\`\n${"x = 1\n".repeat(80)}\`\`\`\n`);
+    await deck.ready();
+    const scale = async () => {
+      await userEvent.click(present(deck).querySelector<HTMLElement>("pre")!);
+      const sheet = overlay()!.querySelector<HTMLElement>(".docwalk-focus-sheet")!;
+      return sheet.style.getPropertyValue("--focus-scale");
+    };
+    expect(await scale()).toBe("1");
+    await userEvent.keyboard("{Escape}");
+    deck.show("## Short\n\n```\nx = 1\n```\n");
+    await deck.ready(2);
+    expect(await scale()).toBe("3");
+  });
+});
+
 describe("line marks in a raw-HTML <pre> (decision 135)", () => {
   const BREAKS = "## P\n\n<pre>line 1<br>line 2<br>line 3</pre>\n";
   const ICON = "/icons/icon-192.png";

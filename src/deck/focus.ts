@@ -810,12 +810,15 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
   // The largest size that needs no sideways scroll and, above 1, no vertical scroll. A
   // line or column that is wider than the screen at FIT_MIN scrolls; smaller is not readable.
   const fit = () => {
-    let next = FIT_MAX;
+    const tall = () => stage.scrollHeight > stage.clientHeight + 1;
+    // Taller than the screen one step above 1 is taller at every larger size: a long listing
+    // skips them, because each size lays out every line again (decision 204).
+    apply(1 + SCALE_STEP);
+    let next = tall() ? 1 : FIT_MAX;
     for (; next >= FIT_MIN; next -= SCALE_STEP) {
       apply(next);
       const sideways = stage.scrollWidth > stage.clientWidth + 1;
-      const tall = stage.scrollHeight > stage.clientHeight + 1;
-      if (!sideways && (next <= 1 || !tall)) break;
+      if (!sideways && (next <= 1 || !tall())) break;
     }
     if (next < FIT_MIN) apply(FIT_MIN);
     fitted = scale;
@@ -863,7 +866,9 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
   copy.setAttribute("aria-label", m.focus_code_lines());
   const code = copy.querySelector("code") ?? copy;
   const rows = intoLines(code);
-  code.replaceChildren(...rows);
+  // One by one: a call with a row per argument throws near 125,000 rows (decision 204).
+  code.replaceChildren();
+  for (const row of rows) code.append(row);
   rows.forEach((row, i) => {
     const text = (row.textContent ?? "").replace(/\n$/, "");
     row.setAttribute("role", "button");
