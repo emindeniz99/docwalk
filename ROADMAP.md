@@ -487,19 +487,14 @@ Later rounds:
   against the slide under the board. On touch the tooltip never opens, so the
   icon Exit shows no Esc hint there. With Exit's tooltip open, Escape exits
   through Exit's own action and focus lands on the deck.
-- Playwright stays at 1.64.1 (2026-12-03, `deps/minor-and-patch-2026-12`).
-  Its 1.65.1 release drives a Firefox 159 build (revision 1572) whose
-  content process dies on signal 11 when a script reads
-  `ariaLabelledByElements` on the share dialog's link field. axe's `label`
-  rule makes that read, so 14 Firefox e2e tests failed on Dependabot's PR
-  #11; Firefox 157 (1.64.1) reads the same field on the same build. A bare
-  page with that markup did not crash. Dependabot's minor-and-patch group
-  will offer 1.65.x again: take it once `e2e/a11y.spec.ts` passes on its
-  Firefox build, or narrow the page down and report the crash upstream.
-  The steps and a script that reproduces it:
-  `docs/research/2026-12-03-firefox-159-aria-crash.md`. Since 2026-12-04
-  `.github/dependabot.yml` ignores playwright and @playwright/test from 1.65;
-  delete those two rules when 1.65 or later is taken.
+- Done 2026-12-23 (`deps/playwright-1.66`): Playwright left 1.64.1 for
+  1.66.0. 1.65 drove a Firefox 159 build that crashed under axe; 1.66.0
+  drives Firefox 162, which reads `ariaLabelledByElements` on the share
+  dialog's link field. The Dependabot rules that held it are deleted.
+  Its WebKit (build 2405) collapsed the deck pane when the controls hid; the
+  pane now has an explicit height. Open: whether a released Safari does the
+  same without the fix, and a small reproduction to report to WebKit.
+  `docs/research/2026-12-03-firefox-159-aria-crash.md`.
 - Done 2026-12-23 (`deps/2026-12-23`): the follow-up on Paraglide 3. 3.5.1
   gives Vitest and `vite dev` locale modules again and keeps virtual modules
   for `vite build`. The build stays on the plugin's default: pinning
