@@ -170,6 +170,21 @@ export function diagramEdges(host: HTMLElement): readonly DiagramEdge[] {
   return edgesByHost.get(host) ?? [];
 }
 
+const hostsIn = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(".docwalk-diagram")];
+
+/**
+ * Gives the diagrams in `copies` the edges of the ones in `original`, which
+ * they were cloned from: the same diagrams in the same order. A clone is a
+ * new host, so on its own it has none.
+ */
+export function copyDiagramEdges(original: HTMLElement, copies: HTMLElement[]): void {
+  const hosts = hostsIn(original);
+  for (const [i, copy] of copies.flatMap(hostsIn).entries()) {
+    const edges = edgesByHost.get(hosts[i] as HTMLElement);
+    if (edges) edgesByHost.set(copy, edges);
+  }
+}
+
 function cloneChildren(from: Node): DocumentFragment {
   const fragment = document.createDocumentFragment();
   for (const node of from.childNodes) fragment.append(node.cloneNode(true));

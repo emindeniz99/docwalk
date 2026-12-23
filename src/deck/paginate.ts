@@ -1,6 +1,7 @@
 import { m } from "../paraglide/messages.js";
 import { CLOBBER_PREFIX, fragmentTarget } from "../render/fragments";
 import { OVERFLOW_TOLERANCE_PX, tooSmallDiagrams } from "./measure";
+import { copyDiagramEdges } from "./mermaid";
 import { documentText } from "./documentText";
 
 /**
@@ -69,6 +70,7 @@ export function paginateSlide(slide: HTMLElement, options: PaginateOptions): HTM
         pages.push(makePage(shell, blocks, pages.length, groupCrumbs, notes));
       }
     }
+    copyDiagramEdges(slide, pages);
     return pages;
   });
 }
