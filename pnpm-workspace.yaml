@@ -31,3 +31,11 @@ overrides:
   # keeps the same `parseMermaidToExcalidraw` API, so Excalidraw's own copy
   # follows the one canvas mode uses (decision 54).
   "@excalidraw/excalidraw>@excalidraw/mermaid-to-excalidraw": "3.6.0"
+  # Every puppeteer-core since 25.13 (Lighthouse 13, under @lhci/cli) pins
+  # chromium-bidi 157.0.8090-0. That package is now published from the
+  # Chromium source without provenance, so trustPolicy rejects each version
+  # after 17.0.2, the last one GitHub Actions built. Puppeteer imports it only
+  # for WebDriver BiDi; Lighthouse drives Chrome over CDP, so 17.0.2 keeps
+  # the policy and no code of either version runs. Checked for @lhci/cli
+  # 0.17.0 on 2026-12-23.
+  "puppeteer-core>chromium-bidi": "17.0.2"
