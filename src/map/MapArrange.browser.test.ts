@@ -1062,7 +1062,7 @@ describe("moving a frame with the keys (decision 158, Keys; WCAG 2.5.7)", () => 
     await press("{ArrowRight}");
     expect(placeOn(m.container, "alpha")).toEqual({ x: FRAME_GAP, y: 0 });
     const corner = cornerOf(m, "alpha");
-    expect(inPane(m, corner), JSON.stringify(corner)).toBe(true);
+    expect(inPane(m, corner), `corner at ${JSON.stringify(corner)}`).toBe(true);
   });
 
   test("the status says once per burst where the frame is, or that it had no room", async () => {
