@@ -12,7 +12,7 @@ import { chooseLocale } from "../i18n/locale";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { FRAME_GAP, type Place } from "./layout";
 import { openLayoutStore } from "./layoutStore";
-import MapView, { LAYOUT_WRITE_DELAY_MS, type MapHandle } from "./MapView";
+import MapView, { type MapHandle } from "./MapView";
 import {
   cameraOf,
   COLUMN_PANE,
@@ -117,6 +117,7 @@ async function mount({
   key = layoutKey(),
   markdown = DOC,
   keyless = false,
+  unidentified = false,
   deck = false,
 }: {
   size?: { width: number; height: number };
@@ -125,6 +126,8 @@ async function mount({
   markdown?: string;
   /** Opens with no document key yet, as App does while it works the key out. */
   keyless?: boolean;
+  /** The key names the document for this page only (decision 105). */
+  unidentified?: boolean;
   /** Hands the map the deck's sections, as App does, so a remote's goto finds its frame. */
   deck?: boolean;
 } = {}): Promise<Mounted> {
@@ -159,6 +162,7 @@ async function mount({
       onResetOpenChange: setResetOpen,
       presenting: { on: false, start: () => {}, stop: () => {} },
       layoutKey: docKey,
+      layoutUnidentified: unidentified,
       ...(deckPlan ? { deckSections: deckPlan.sections, deckLevels: deckPlan.levels } : {}),
       ...(follow ? { follow: true } : {}),
     });
@@ -660,8 +664,8 @@ describe("the stored layout and this page's moves (decision 158, Storage)", () =
     await expect.poll(() => reads.held.length).toBeGreaterThan(0);
     await arrange(true);
     await press("{ArrowRight}");
-    // Past the arrows' pause: no write may land before the read has.
-    await new Promise((resolve) => setTimeout(resolve, LAYOUT_WRITE_DELAY_MS + 200));
+    // No write may land before the read has.
+    await new Promise((resolve) => setTimeout(resolve, 200));
     reads.release();
     await drawnAt(m.container, "beta", { x: 1500, y: 100 });
     expect(placeOn(m.container, "alpha"), "this page's move stays").toEqual({ x: FRAME_GAP, y: 0 });
@@ -702,7 +706,7 @@ describe("the stored layout and this page's moves (decision 158, Storage)", () =
     const m = await mount({ key, keyless: true });
     await arrange(true);
     await press("{ArrowRight}");
-    await new Promise((resolve) => setTimeout(resolve, LAYOUT_WRITE_DELAY_MS + 200));
+    await new Promise((resolve) => setTimeout(resolve, 200));
     expect(await stored(key), "nothing written with no key").toEqual(
       new Map([["beta", { x: 1500, y: 100 }]]),
     );
@@ -792,6 +796,43 @@ describe("the stored layout and this page's moves (decision 158, Storage)", () =
       x: FRAME_GAP,
       y: 0,
     });
+  });
+});
+
+describe("a layout that cannot be saved lasts for the page (decision 158, as 105)", () => {
+  /** Another view and back to the map: App unmounts it and mounts a new one. */
+  async function leaveAndReturn(m: Mounted, over: Parameters<typeof mount>[0] = {}) {
+    reactRoot?.unmount();
+    m.container.remove();
+    return mount({ key: m.key, ...over });
+  }
+
+  test("in memory, for a document with no lasting identity: the places are back when the map is", async () => {
+    const m = await mount({ unidentified: true });
+    await arrange(true);
+    await press("{ArrowRight}");
+    const back = await leaveAndReturn(m, { unidentified: true });
+    await drawnAt(back.container, "alpha", { x: FRAME_GAP, y: 0 });
+    expect(back.moved.at(-1), "Reset is offered again").toBe(1);
+    expect(await stored(m.key), "nothing reached IndexedDB").toEqual(new Map());
+  });
+
+  test("when the browser refuses the writes: the places are back, and the notice reaches the map shown now", async () => {
+    const m = await mount();
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("The database connection is closing.", "InvalidStateError");
+    });
+    await arrange(true);
+    await press("{ArrowRight}");
+    await expect.poll(() => m.notices).toHaveLength(1);
+    const back = await leaveAndReturn(m);
+    await drawnAt(back.container, "alpha", { x: FRAME_GAP, y: 0 });
+    // Another document's first refused write is told to this map's app, not to the first one's.
+    const next = await leaveAndReturn(back, { key: layoutKey() });
+    await arrange(true);
+    await press("{ArrowRight}");
+    await expect.poll(() => next.notices).toHaveLength(1);
+    expect(m.notices).toHaveLength(1);
   });
 });
 
@@ -890,56 +931,29 @@ describe("moving a frame with the keys (decision 158, Keys; WCAG 2.5.7)", () => 
     expect(same(cameraOf(m.layer), camera)).toBe(true);
   });
 
-  test("ten quick arrows write the layout once, 500 ms after the last", async () => {
+  test("each arrow is written as it is pressed, before the write of the one before it is done", async () => {
+    // A reload can come right after any of them, and a page that goes runs no more events:
+    // a write waiting for a timer or for the last write's `complete` would be lost.
     const m = await mount();
     await arrange(true);
+    await stored(m.key);
     const puts = countPuts();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      for (let i = 0; i < 10; i++) await press("{ArrowRight}");
-      expect(placeOn(m.container, "alpha")).toEqual({ x: 10 * FRAME_GAP, y: 0 });
-      await frames(3);
-      expect(puts, "nothing while the keys come").not.toHaveBeenCalled();
-      vi.advanceTimersByTime(499);
-      await frames(3);
-      expect(puts).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(1);
-      await frames(3);
-      expect(puts).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
+    const written: number[] = [];
+    for (let i = 1; i <= 3; i++) {
+      m.pane.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
+      );
+      // Microtasks alone: no event of the transaction before has run.
+      for (let n = 0; n < 5; n++) await Promise.resolve();
+      written.push(puts.mock.calls.length);
     }
+    expect(written).toEqual([1, 2, 3]);
     await expect
       .poll(() => stored(m.key))
-      .toEqual(new Map([["alpha", { x: 10 * FRAME_GAP, y: 0 }]]));
+      .toEqual(new Map([["alpha", { x: 3 * FRAME_GAP, y: 0 }]]));
   });
 
-  test("a move waiting for its pause is written when the map goes", async () => {
-    const m = await mount();
-    await arrange(true);
-    await press("{ArrowRight}");
-    flushSync(() => reactRoot?.unmount());
-    reactRoot = null;
-    await expect.poll(() => stored(m.key)).toEqual(new Map([["alpha", { x: FRAME_GAP, y: 0 }]]));
-  });
-
-  test("a move waiting for its pause is written on pagehide", async () => {
-    const m = await mount();
-    await arrange(true);
-    const puts = countPuts();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      await press("{ArrowRight}");
-      window.dispatchEvent(new PageTransitionEvent("pagehide"));
-      await frames(3);
-      expect(puts).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-    await expect.poll(() => stored(m.key)).toEqual(new Map([["alpha", { x: FRAME_GAP, y: 0 }]]));
-  });
-
-  test("a store that refuses every write says so once, not on every drop and arrow pause", async () => {
+  test("a store that refuses every write says so once, not on every drop and arrow", async () => {
     // A closed connection after `versionchange` makes every write throw (decision 158, as 105).
     const m = await mount();
     vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
@@ -949,7 +963,6 @@ describe("moving a frame with the keys (decision 158, Keys; WCAG 2.5.7)", () => 
     await drag(onText(m.container, "alpha"), { x: 60, y: 0 });
     await drag(onText(m.container, "alpha"), { x: 60, y: 0 });
     await press("{ArrowRight}");
-    await new Promise((resolve) => setTimeout(resolve, LAYOUT_WRITE_DELAY_MS + 200));
     await expect.poll(() => m.notices.length).toBeGreaterThan(0);
     expect(m.notices).toEqual([
       "This map layout could not be saved in this browser. The frames stay where you put them until the page closes.",

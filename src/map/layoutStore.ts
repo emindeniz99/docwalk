@@ -72,6 +72,9 @@ function idbBackend(db: IDBDatabase): LayoutBackend {
       const tx = db.transaction(LAYOUTS, "readwrite");
       try {
         act(tx.objectStore(LAYOUTS));
+        // Ends the transaction now. Left to itself it ends after the request's event, which a
+        // page that closes right after an arrow key never runs, and the write is dropped.
+        tx.commit();
       } catch (error) {
         tx.abort();
         throw error;
@@ -102,4 +105,26 @@ export async function openLayoutStore(
   } catch {
     return memoryLayoutStore(onProblem);
   }
+}
+
+/** Told of a layout a page's store does not save: the app of the map mounted last. */
+let onPageProblem: (problem: LayoutProblem) => void = () => {};
+const tellPage = (problem: LayoutProblem) => onPageProblem(problem);
+let saved: Promise<LayoutStore> | null = null;
+let unidentified: LayoutStore | null = null;
+
+/**
+ * The page's layout store, opened once: it outlives the map, so places that
+ * are not saved last until the page closes and not until the reader looks at
+ * another view (decision 158). A document with no lasting identity gets the
+ * memory store.
+ */
+export function pageLayoutStore(hasIdentity: boolean): Promise<LayoutStore> {
+  if (hasIdentity) return (saved ??= openLayoutStore(tellPage));
+  return Promise.resolve((unidentified ??= memoryLayoutStore(tellPage)));
+}
+
+/** Who hears of a layout the page's stores do not save, from now on. */
+export function onLayoutProblem(tell: (problem: LayoutProblem) => void): void {
+  onPageProblem = tell;
 }

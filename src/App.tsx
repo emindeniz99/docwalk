@@ -975,7 +975,10 @@ export function App() {
               onResetOpenChange={setMapResetOpen}
               presenting={{ on: mapPresented, start: () => void presentMap(), stop: exitMap }}
               barStart={outlineBar}
-              layoutKey={comments.documentKey}
+              // With no identity the document opened now stands in, for as long as the page.
+              layoutKey={
+                comments.documentUnidentified ? `page:${inputs.openedId}` : comments.documentKey
+              }
               layoutUnidentified={comments.documentUnidentified}
             />
           </Suspense>
