@@ -586,6 +586,15 @@ section[data-docwalk-id] {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/*
+ * The pane fills its row by height, not by grid stretch alone: the WebKit of
+ * Playwright 1.66 (build 2405) drops the stretch when the "show controls" hint
+ * appears, and the slide collapsed to nothing as the controls hid.
+ */
+.docwalk-app:is([data-view="present"], [data-view="follow"]) .docwalk-deck-pane {
+  height: 100%;
+}
+
 /* A follow screen takes the presenting layout (decision 113). */
 .docwalk-app:is([data-view="present"], [data-view="follow"])
   :is(.docwalk-toolbar, .docwalk-statusbar) {
