@@ -991,6 +991,17 @@ smallest first; each needs a failing test before code:
   Safari on iPhone, a screen reader and Windows' contrast themes; a listing
   with an image taller than a line shows the image's top beside the number
   when it scrolls sideways.
+- Comments on selected words, built 2026-12-23 on `feat/text-comments`
+  (decision 208, not merged; the row waits for the owner): on slides and in
+  the document view, by a button beside the selection, Ctrl/⌘+Alt+M or the
+  palette; the words are tinted without touching the page.
+  `e2e/text-comments.spec.ts` covers three engines. Open: a real phone,
+  where the system's menu and handles sit beside the button; a screen
+  reader; Windows' contrast themes; Safari has no caret browsing, so a
+  sighted keyboard user there cannot make a selection to comment on; a
+  double-click on a word in a table or code block opens the focus view (87)
+  before the word is selected, so there you drag; footnotes take no
+  comments on words.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag

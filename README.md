@@ -121,7 +121,11 @@ lists every settled design decision.
 - Canvas mode turns a Mermaid diagram into an Excalidraw sketch you can
   edit and export as `.excalidraw`, PNG or SVG. The Markdown stays as it
   was.
-- Comments on a heading or a single diagram node. They travel in the share
+- Comments on a heading, a single diagram node or the words you select on a
+  slide or in the document view: press Comment beside the selection, or
+  Ctrl/⌘+Alt+M. Commented words stay marked and keep their comment through
+  edits around them; if you change the words themselves, the comment moves to
+  the orphaned list with the words it was about. Comments travel in the share
   link and export to a `<name>.comments.json` sidecar.
 - Pen and arrow marks stay with the document in your browser. Reopen it and
   each slide shows its marks again, as long as its text has not changed.

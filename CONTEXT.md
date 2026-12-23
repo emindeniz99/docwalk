@@ -20,7 +20,8 @@ every new room and after a reload (67).
 
 **Anchor**: what a comment points at: a heading's GitHub slug, or a Mermaid
 node (nearest heading, diagram number under it, node id from the source).
-Never a slide index or a character offset (55, 65). Code: `Anchor`.
+A heading's anchor can carry a **quote** (208). Never a slide index or a
+character offset (55, 65). Code: `Anchor`.
 
 **Atomic block**: a rendered block pagination never splits: a code block, a
 Mermaid diagram, an image, a display equation. One taller than an empty
@@ -138,8 +139,8 @@ stays in memory and is never written to the Markdown (88). Code:
 for overflow, run in the order of decision 22.
 
 **Orphaned comment**: a comment whose **anchor** is no longer in the
-document. It stays listed apart until the user deletes it; it is never
-dropped (55).
+document, or whose **quote** is gone or could stand at two places (208).
+It stays listed apart until the user deletes it; it is never dropped (55).
 
 **Pacing bar**: two bars in the presenter window, the share of the target
 used and the share of the slides done, with a verdict (ahead, on pace,
@@ -158,6 +159,10 @@ Code: `usePresentFrame`, `data-frame`.
 address, overview, Exit), the annotation tools and reveal.js's arrows. They
 hide when nobody touches anything and the slide grows into their room (75).
 Code: `usePresentChrome`, `data-chrome="hidden"`.
+
+**Quote**: the selected words a comment is about, with the text right before
+and after them, looked up in the text under the comment's heading (208).
+Code: `Quote`, `findQuote`.
 
 **Revision**: 16 bytes of the SHA-256 of the document text. An agent's write
 that names an old revision is refused (67). Code: `revisionOf`.
@@ -299,6 +304,7 @@ Add a row here before introducing a new one.
 | highlighter, line           | vurgulayıcı, çizgi          | drawing tools; "çizim" is a sketch         |
 | stylus                      | dokunmatik kalem            | the pen tool stays "Kalem"                 |
 | comment, resolved, orphaned | yorum, çözüldü, sahipsiz    |                                            |
+| quote (selected words)      | sözcükler                   | "seçili metin" for the selection itself    |
 | workspace, local folder     | çalışma alanı, yerel klasör |                                            |
 | draft                       | taslak                      |                                            |
 | editor                      | düzenleyici                 | CodeMirror and Monaco keep their names     |
