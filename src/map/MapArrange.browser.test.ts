@@ -336,6 +336,31 @@ describe("the mode (decision 158, Arrange mode)", () => {
   });
 });
 
+describe("Escape on the bar's own controls (decision 158, Keys)", () => {
+  // The status says Escape ends the mode; focus can be on the bar, one Shift + Tab from the pane.
+  for (const name of ["Arrange frames", "Reset layout"])
+    test(`on "${name}" ends the mode and goes no further`, async () => {
+      const m = await mount();
+      await arrange(true);
+      await press("{ArrowRight}");
+      buttonNamed(m.container, name)!.focus();
+      const heard = vi.fn<() => void>();
+      window.addEventListener("keydown", heard);
+      try {
+        await press("{Escape}");
+        expect(m.asked).toEqual([false]);
+        expect(m.pane.hasAttribute("data-arrange")).toBe(false);
+        expect(heard).not.toHaveBeenCalled();
+        // Another key on it, and Escape with the mode off, still reach the app.
+        buttonNamed(m.container, "Arrange frames")!.focus();
+        await press("{Escape}");
+        expect(heard).toHaveBeenCalledOnce();
+      } finally {
+        window.removeEventListener("keydown", heard);
+      }
+    });
+});
+
 describe("dragging a frame (decision 158, Arrange mode)", () => {
   test("while arranging, a mouse drag on a frame's text moves that frame by the pointer's delta over the scale and selects no text", async () => {
     // A real mouse (Playwright's), so a text selection would start if the press let it.

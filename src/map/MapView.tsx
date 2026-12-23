@@ -11,7 +11,12 @@ import {
   useState,
 } from "react";
 import { Move, Presentation, RotateCcw, X } from "lucide-react";
-import { Button, ToggleButton, Tooltip } from "react-aria-components";
+import {
+  Button,
+  type KeyboardEvent as KeyEvent,
+  ToggleButton,
+  Tooltip,
+} from "react-aria-components";
 import { isTextEntry } from "../annotate/useAnnotationShortcuts";
 import { FOCUS_ATTR } from "../deck/focusTargets";
 import { wireFocusTargets } from "../deck/focusWiring";
@@ -1922,6 +1927,11 @@ export default function MapView({
     const view = paneRef.current?.parentElement;
     if (view && !view.contains(document.activeElement)) controller.current?.focus();
   }, [resetOpen]);
+  /** Escape on the bar's own controls ends the mode, as the status says, and does nothing else. */
+  const onBarKey = (event: KeyEvent) => {
+    if (event.key === "Escape" && arrange) onArrangeChange?.(false);
+    else event.continuePropagation();
+  };
   // A follower's roam (decision 150): the controller decides it, this shows the button.
   const [roaming, setRoaming] = useState(false);
   useEffect(() => {
@@ -2035,6 +2045,7 @@ export default function MapView({
               className="docwalk-button docwalk-map-arrange"
               isSelected={arrange}
               onChange={onArrangeChange}
+              onKeyDown={onBarKey}
             >
               <Move size={16} aria-hidden="true" />
               <span className="docwalk-button-label">{m.map_arrange()}</span>
@@ -2046,6 +2057,7 @@ export default function MapView({
               <Button
                 className="docwalk-button docwalk-map-present"
                 onPress={() => onResetOpenChange?.(true)}
+                onKeyDown={onBarKey}
               >
                 <RotateCcw size={16} aria-hidden="true" />
                 <span className="docwalk-button-label">{m.map_layout_reset()}</span>
