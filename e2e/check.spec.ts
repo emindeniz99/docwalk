@@ -185,6 +185,22 @@ test("a document whose slides all fit passes with exit 0", async () => {
   expect(run.code).toBe(0);
 });
 
+test("a tall diagram that stands beside its text is readable, so it is no finding (decision 203)", async () => {
+  // Why: the check must agree with what the audience sees. Under its text
+  // this diagram is too small to read; beside it, it is not.
+  const steps = "  A[One] --> B[Two] --> C[Three] --> D[Four] --> E[Five] --> F[Six] --> G[Seven]";
+  const flow = `\`\`\`mermaid\nflowchart TB\n${steps}\n\`\`\`\n`;
+  const dir = fixture("beside.md", `# Columns fixture\n\n## Flow\n\nSeven steps.\n\n${flow}`);
+  const beside = await check(["beside.md"], dir);
+  expect(beside.stdout).toBe("beside.md: no findings in 2 slides\n");
+  expect(beside.code).toBe(0);
+
+  // The same diagram with nothing beside it keeps one column and its warning.
+  writeFileSync(`${dir}/alone.md`, `# Columns fixture\n\n## Flow\n\n${flow}`);
+  const alone = await check(["alone.md"], dir);
+  expect(alone.stdout).toContain("1 diagram is too small to read here.");
+});
+
 test("the JSON form carries the same findings for a script to read", async () => {
   const dir = fixture("design.md", FINDINGS_DOC);
   const run = await check(["--format", "json", "design.md"], dir);
