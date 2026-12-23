@@ -25,9 +25,11 @@ Naming goes through [`CONTEXT.md`](./CONTEXT.md). The roadmap is in
 3. **Overflow is reported or split, never hidden.** No global shrink, no
    silent clipping. Code blocks, diagrams and images stay whole; one taller
    than an empty slide gets a visible diagnostic.
-4. **Measure only after everything has rendered:** `document.fonts.ready`,
-   then code highlighting and `mermaid.run()`, then image decode, then one
-   animation frame.
+4. **Measure only after everything has rendered:** code highlighting and
+   `mermaid.run()`, then the slides' fonts, then image decode, then one
+   animation frame. `settled` (`src/deck/measure.ts`) does the last three;
+   `document.fonts.ready` alone does not wait for a font that only hidden
+   slides use (decision 211).
    Measure each Mermaid host on its own as well as the slide, because
    diagram hosts hide their own overflow.
 5. **Every input is hostile.** Markdown goes through rehype-sanitize with
