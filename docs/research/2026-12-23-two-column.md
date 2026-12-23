@@ -82,6 +82,17 @@ the note goes away.
 - **A long word.** An identifier wider than the text column ran over the
   diagram, and the body check saw nothing, because the word ended inside the
   body. The code checks each text block's own width.
+- **The tour's edges.** docwalk keeps a diagram's edges by its host element,
+  and a page that pagination builds holds copies. The copies had no edges, on
+  split slides already, so the diagram tour linked nothing there.
+
+The code gives the page counts and scales of the table above. It lives in
+`src/deck/columns.ts`; `e2e/columns.spec.ts` runs what "In the app" below only
+read: a portrait phone, the map, comment markers and the tour
+(`e2e/check.spec.ts` has `docwalk-check`). Pagination alone, median of 20 on a
+shared machine (load average 7), two runs: the sample took 138 and 153 ms in
+one column, 138 and 146 ms with columns; 40 sections with a diagram in each
+took 157 and 159 ms, 211 and 210 ms with columns.
 
 ## Properties
 
