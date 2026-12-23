@@ -203,7 +203,10 @@ export function useCommentsUi({
     if (reading) at?.scrollIntoView({ block: "center" });
     else {
       const page = at?.closest<HTMLElement>("section[data-docwalk-id]");
+      // A deck of chosen sections can leave the words out: the heading's section, as its link does.
+      const section = comment.anchor.kind === "heading" && index.bySlug.get(comment.anchor.slug);
       if (page) goTo(slideAddress(page));
+      else if (section && section.sectionId) goTo(`${section.sectionId}/1`);
     }
   };
 

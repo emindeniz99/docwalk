@@ -466,9 +466,9 @@ describe("comments on the nodes of one diagram (decision 132)", () => {
 describe("a comment on selected words (decision 208)", () => {
   const quote = { text: "one table", before: "We keep every entry in ", after: ". Writes go to " };
   const picked: Anchor = { kind: "heading", slug: "goals", quote };
-  const added = vi.fn();
-  const wordsDone = vi.fn();
-  const showWords = vi.fn();
+  const added = vi.fn<CommentsApi["add"]>();
+  const wordsDone = vi.fn<() => void>();
+  const showWords = vi.fn<(comment: DocComment) => void>();
 
   /** The panel as the page opens it, with `words` picked and the text under Goals as given. */
   function open(
