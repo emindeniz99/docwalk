@@ -198,7 +198,9 @@ overview. Code: `SlideOverview`.
 **Speaker note**: an HTML comment in a section, shown in the presenter
 window under the current slide of that section. Tool directives such as
 `prettier-ignore` are not notes. It is plain text, and it stays out of the
-audience deck, document mode and exports (79). Code: `speakerNotes`.
+audience deck and document mode (79). Two export jobs carry it: Print with
+speaker notes (114) and Download PowerPoint with speaker notes (207). Code:
+`speakerNotes`.
 
 **Static mode**: a deployment without the Worker. Everything except OAuth
 and remote control works (37, 38).

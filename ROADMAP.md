@@ -934,6 +934,15 @@ smallest first; each needs a failing test before code:
   Safari on iPhone, a screen reader and Windows' contrast themes; a listing
   with an image taller than a line shows the image's top beside the number
   when it scrolls sideways.
+- PowerPoint export, built 2026-12-23 on `feat/pptx-export` (decision 207,
+  not merged; the row waits for the owner): Export › Download PowerPoint and
+  the palette save one `.pptx` with a 2x picture and a title per slide; a
+  second item adds the speaker notes. `src/export/pptx.browser.test.ts`
+  unzips the file and follows every relationship; the parts passed the
+  ISO/IEC 29500 schemas, python-pptx and LibreOffice by hand. Open: nobody
+  opened a file in PowerPoint, Keynote or Google Slides; how PowerPoint's
+  outline, accessibility checker and "use destination theme" treat the title
+  above the slide; a Cancel for the PNG export.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
