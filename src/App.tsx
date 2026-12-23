@@ -21,7 +21,6 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -67,13 +66,14 @@ import { useTheme } from "./shell/theme";
 import { useAppKeys } from "./shell/useAppKeys";
 import { useBlockSizeProperty } from "./shell/useBlockSizeProperty";
 import { useDocument } from "./shell/useDocument";
+import { useExitEscape } from "./shell/useExitEscape";
 import { useLazyDialog } from "./shell/useLazyDialog";
 import { useMediaQuery } from "./shell/useMediaQuery";
 import { usePhonePane } from "./shell/usePhonePane";
 import { useAgendaSlide, useSectionProgress } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
 import type { View } from "./shell/view";
-import { readInitialSections, useUrlSync } from "./url/useUrlSync";
+import { readInitialSection, readInitialSections, useUrlSync } from "./url/useUrlSync";
 import { m } from "./paraglide/messages.js";
 import { FilesPanel } from "./workspace/FilesPanel";
 import { useWorkspace } from "./workspace/useWorkspace";
@@ -161,22 +161,9 @@ function ExitButton({ onPress }: { onPress: () => void }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  // An open tooltip closes on Escape from a capture listener on document and
-  // stops the key there, so the app's Escape out of presenting never sees it.
-  // A listener on the same node still runs: while Exit's tooltip is open, that
-  // Escape exits here. A key a drawing tool or the whiteboard claimed first
-  // (window capture, decision 110) arrives marked handled and is left alone.
-  const exit = useEffectEvent(onPress);
+  // While Exit's tooltip is open, which needs the icon, Escape exits here.
   const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!iconOnly) return;
-    const onKey = (event: KeyboardEvent) => {
-      const tooltipOpen = button.current?.hasAttribute("aria-describedby") ?? false;
-      if (event.key === "Escape" && !event.defaultPrevented && tooltipOpen) exit();
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [iconOnly]);
+  useExitEscape(button, iconOnly, onPress);
   return (
     <QuietTooltipTrigger delay={500} isDisabled={!iconOnly}>
       <Button ref={button} className="docwalk-button docwalk-exit" onPress={onPress}>
@@ -383,10 +370,36 @@ export function App() {
     mapNowRef.current = { frame: roomFrame(report), title: report.title || null };
     setMapFrame(report);
   }, []);
-  const mapNow = useCallback(() => mapNowRef.current, []);
   useEffect(() => {
     if (view !== "map") mapNowRef.current = NO_FRAME;
   }, [view]);
+  // Until the map reports, the link's frame stands in for the report in the room's state, while
+  // the deck is on the link's section and the deck plan places the frame in it: a presenter
+  // reloaded on a ### frame may open the room before the map has drawn, and a state without the
+  // frame sends followers to the column's head (decision 159). The plan places a frame there when
+  // it is the anchor of a heading among the section's nodes, which leave out the section's head.
+  const [linkSection] = useState(readInitialSection);
+  const linkFramePlaced = useMemo(() => {
+    const section = selection.plan.sections.find((s) => s.id === linkSection);
+    return (
+      section?.nodes.some(
+        (node) => node.type === "heading" && selection.plan.headingIds.get(node) === linkFrame,
+      ) === true
+    );
+  }, [selection.plan, linkSection, linkFrame]);
+  const linkStandIn = useCallback(
+    (section: string | undefined) =>
+      linkFramePlaced && section === linkSection ? linkFrame : null,
+    [linkFramePlaced, linkSection, linkFrame],
+  );
+  // The deck's section as it is now: a remote's step can move it in the task that sends the state.
+  const mapNow = useCallback(
+    () =>
+      mapNowRef.current === NO_FRAME
+        ? { frame: linkStandIn(controller?.current()?.sectionId), title: null }
+        : mapNowRef.current,
+    [linkStandIn, controller],
+  );
 
   useUrlSync({
     // A follower shows the presenter's slide (RemoteFollower), never one the URL or a rebuild remembers.
@@ -439,6 +452,21 @@ export function App() {
   // The map's laser (decision 149): here, so the palette can switch it and presenting the map
   // can hear its Escape (decision 154); leaving the map switches it off.
   const [mapLaser, setMapLaser] = useState(false);
+  // Arranging the map's frames (decision 158), held here as the laser is. The two end each other:
+  // the one switched on last stays.
+  const [mapArrange, setMapArrange] = useState(false);
+  const switchMapLaser = useCallback((on: boolean) => {
+    setMapLaser(on);
+    if (on) setMapArrange(false);
+  }, []);
+  const switchMapArrange = useCallback((on: boolean) => {
+    setMapArrange(on);
+    if (on) setMapLaser(false);
+  }, []);
+  // How many frames the map shows at a stored place: the palette's reset is offered while any are.
+  const [mapMoved, setMapMoved] = useState(0);
+  // The map's dialog that asks before a reset: the bar's Reset and the palette's open it.
+  const [mapResetOpen, setMapResetOpen] = useState(false);
   // The map's handle: the phone remote's steps (decision 152) and focus for presenting (154).
   const mapRef = useRef<MapHandle>(null);
   const { frame, staged, fill, chrome, present, mapPresented, presentMap, exitMap, leaveMap } =
@@ -481,6 +509,9 @@ export function App() {
   // its frame even when the deck is already on it (decision 148).
   const [mapRequest, setMapRequest] = useState<MapRequest | null>(null);
   if (mapLaser && (view !== "map" || follow)) setMapLaser(false);
+  if (mapArrange && (view !== "map" || follow || mapPresented)) setMapArrange(false);
+  if (mapMoved > 0 && view !== "map") setMapMoved(0);
+  if (mapResetOpen && view !== "map") setMapResetOpen(false);
   const goToAddress = useCallback(
     (address: string, fromMap: boolean) => {
       controller?.goTo(address);
@@ -580,7 +611,11 @@ export function App() {
     boardPage,
     toggleBoard,
     mapLaser,
-    toggleMapLaser: () => setMapLaser((on) => !on),
+    toggleMapLaser: () => switchMapLaser(!mapLaser),
+    mapArrange,
+    switchMapArrange,
+    mapMoved,
+    resetMapLayout: () => setMapResetOpen(true),
     show,
     coarse,
     storedEditor,
@@ -931,9 +966,17 @@ export function App() {
               onFrame={onMapFrame}
               openFrame={linkFrame}
               laser={mapLaser}
-              onLaserChange={setMapLaser}
+              onLaserChange={switchMapLaser}
+              arrange={mapArrange}
+              onArrangeChange={switchMapArrange}
+              onNotice={setNotice}
+              onLayoutChange={setMapMoved}
+              resetOpen={mapResetOpen}
+              onResetOpenChange={setMapResetOpen}
               presenting={{ on: mapPresented, start: () => void presentMap(), stop: exitMap }}
               barStart={outlineBar}
+              layoutKey={comments.documentKey}
+              layoutUnidentified={comments.documentUnidentified}
             />
           </Suspense>
         )}

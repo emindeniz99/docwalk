@@ -55,6 +55,13 @@ interface Found {
   onlyComments: boolean;
 }
 
+/**
+ * Something other than Markdown's whitespace (space, tab, CR, LF). `trim()`
+ * would also drop a no-break space or U+3000, which GitHub renders: `&nbsp;`
+ * between two breaks is the usual blank slide (decision 202).
+ */
+const SHOWN = /[^ \t\r\n]/;
+
 function scan(nodes: readonly RootContent[]): Found {
   const root: Root = { type: "root", children: nodes as RootContent[] };
   const notes: string[] = [];
@@ -62,13 +69,13 @@ function scan(nodes: readonly RootContent[]): Found {
   visit(root, (node) => {
     if (node.type === "html") {
       const { texts, rest } = comments((node as Html).value);
-      if (rest.trim() !== "") commentsOnly = false;
+      if (SHOWN.test(rest)) commentsOnly = false;
       for (const raw of texts) {
         const text = raw.trim();
         if (text !== "" && !isToolDirective(text)) notes.push(text);
       }
     } else if (node.type === "text") {
-      if (node.value.trim() !== "") commentsOnly = false;
+      if (SHOWN.test(node.value)) commentsOnly = false;
     } else if (node.type !== "root" && node.type !== "paragraph") {
       commentsOnly = false;
     }
@@ -85,21 +92,16 @@ export function onlyComments(nodes: readonly RootContent[]): boolean {
  * The notes of each section that has any, by section id. A note belongs to
  * the section whose nodes hold it. The comments that open the document open
  * no slide (decision 107), so their notes go to the first slide, and a
- * note above the cover reaches the cover. A later slide with no heading and
- * nothing but comments passes its notes to the next slide.
+ * note above the cover reaches the cover. A later part with nothing but
+ * comments is already in the section before it (decision 202).
  */
 export function speakerNotes(plan: SectionPlan): Map<string, string[]> {
   const result = new Map<string, string[]>();
   let carried = scan(plan.leadingComments).notes;
   for (const section of plan.sections) {
-    const found = scan(section.nodes);
-    const notes = [...carried, ...found.notes];
+    const notes = [...carried, ...scan(section.nodes).notes];
     carried = [];
-    if (section.heading === null && found.onlyComments) carried = notes;
-    else if (notes.length > 0) result.set(section.id, notes);
+    if (notes.length > 0) result.set(section.id, notes);
   }
-  // Nothing follows the last slide, so what it could not pass on stays with it.
-  const last = plan.sections.at(-1);
-  if (last && carried.length > 0) result.set(last.id, carried);
   return result;
 }

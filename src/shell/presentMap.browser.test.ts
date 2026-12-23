@@ -308,6 +308,230 @@ describe("leaving", () => {
   });
 });
 
+const arrangeToggle = () =>
+  [...document.querySelectorAll<HTMLElement>(".docwalk-map-view button")].find(
+    (b) => b.textContent === "Arrange frames",
+  );
+const arranging = () => pane()?.hasAttribute("data-arrange") ?? false;
+const lasering = () => pane()?.hasAttribute("data-laser") ?? false;
+
+/** Opens the palette and types `query`; returns the labels of the items it lists. */
+async function paletteItems(query: string) {
+  await userEvent.keyboard("{Control>}k{/Control}");
+  await expect.poll(() => document.activeElement?.getAttribute("type")).toBe("search");
+  await userEvent.keyboard(query);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  // The empty state ("No match") sits in a menuitem wrapper of its own (MEMORY, React Aria).
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    .filter((i) => !i.querySelector(".docwalk-palette-empty"))
+    .map((i) => i.textContent ?? "");
+}
+
+describe("arranging frames (decision 158)", () => {
+  test("turning the laser on ends arranging, and arranging on ends the laser", async () => {
+    stubFullscreen();
+    const el = await mountApp();
+    await openMap(el);
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(true);
+    expect(arrangeToggle()!.getAttribute("aria-pressed")).toBe("true");
+    await expect.poll(() => document.activeElement).toBe(pane());
+    await userEvent.keyboard("l");
+    await expect.poll(lasering).toBe(true);
+    await expect.poll(arranging).toBe(false);
+    expect(arrangeToggle()!.getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(true);
+    await expect.poll(lasering).toBe(false);
+  });
+
+  test("presenting the map ends arranging and hides the toggle; leaving the map ends it", async () => {
+    stubFullscreen();
+    const el = await mountApp();
+    await openMap(el);
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(true);
+    await userEvent.click(presentMapButton()!);
+    await expect.poll(() => exitButton()).toBeDefined();
+    await expect.poll(arranging).toBe(false);
+    expect(arrangeToggle(), "no toggle while presented").toBeUndefined();
+    await userEvent.click(exitButton()!);
+    await expect.poll(() => arrangeToggle()).toBeDefined();
+    expect(arrangeToggle()!.getAttribute("aria-pressed")).toBe("false");
+
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(true);
+    await userEvent.click(viewChoice(el, "Document"));
+    await expect.poll(() => app(el).getAttribute("data-view")).toBe("document");
+    await openMap(el);
+    expect(arranging()).toBe(false);
+    expect(arrangeToggle()!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("the palette offers 'Arrange frames' on the map and not while the map is presented, and 'Stop arranging frames' while on", async () => {
+    stubFullscreen();
+    const el = await mountApp();
+    expect(await paletteItems("arrang"), "not off the map").toEqual([]);
+    // The first Escape empties the search box, the second closes the palette.
+    await userEvent.keyboard("{Escape}{Escape}");
+    await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
+    await openMap(el);
+    pane()!.focus();
+    expect(await paletteItems("arrang")).toEqual(["Arrange frames"]);
+    await userEvent.click(menuItem("Arrange frames")!);
+    await expect.poll(arranging).toBe(true);
+    expect(await paletteItems("arrang")).toEqual(["Stop arranging frames"]);
+    await userEvent.click(menuItem("Stop arranging frames")!);
+    await expect.poll(arranging).toBe(false);
+    await expect.poll(() => document.querySelector('[role="dialog"]')).toBeNull();
+    await userEvent.click(presentMapButton()!);
+    await expect.poll(() => exitButton()).toBeDefined();
+    await expect.poll(() => document.activeElement).toBe(pane());
+    expect(await paletteItems("arrang"), "not while presented").toEqual([]);
+  });
+});
+
+const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+
+/** The bar's "Reset layout", which stands in place of "Present the map" while arranging. */
+const barReset = () =>
+  [...document.querySelectorAll<HTMLElement>(".docwalk-map-view button")].find(
+    (b) => b.textContent === "Reset layout",
+  );
+
+/** Deletes the app's own layout database, shared by every test file of this run. */
+const forgetLayouts = () =>
+  new Promise((resolve) => {
+    const req = indexedDB.deleteDatabase("docwalk-map");
+    req.addEventListener("success", resolve);
+    req.addEventListener("error", resolve);
+    req.addEventListener("blocked", resolve);
+  });
+
+describe("resetting the map layout (decision 158)", () => {
+  // Each test starts from no stored layout and leaves none for the files after it.
+  beforeEach(forgetLayouts);
+  afterEach(forgetLayouts);
+
+  test("the palette offers 'Reset map layout…' on the map only while a frame is moved, also with arrange off", async () => {
+    stubFullscreen();
+    const el = await mountApp();
+    await openMap(el);
+    pane()!.focus();
+    expect(await paletteItems("reset map"), "nothing moved").toEqual([]);
+    await userEvent.keyboard("{Escape}{Escape}");
+    await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(true);
+    await expect.poll(() => document.activeElement).toBe(pane());
+    await userEvent.keyboard("{ArrowRight}");
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(false);
+    expect(await paletteItems("reset map")).toEqual(["Reset map layout…"]);
+    await userEvent.click(menuItem("Reset map layout…")!);
+    await expect.poll(dialog).not.toBeNull();
+    await userEvent.click(
+      [...dialog()!.querySelectorAll<HTMLElement>("button")].find(
+        (b) => b.textContent === "Reset layout",
+      )!,
+    );
+    await expect.poll(dialog).toBeNull();
+    await expect
+      .poll(() =>
+        [...document.querySelectorAll<HTMLElement>(".docwalk-map-layer > [data-map-frame]")].map(
+          (f) => f.style.left,
+        ),
+      )
+      .toEqual(expect.arrayContaining(["0px"]));
+    const lefts = [
+      ...document.querySelectorAll<HTMLElement>(".docwalk-map-layer > [data-map-frame]"),
+    ].map((f) => f.style.left);
+    expect(new Set(lefts), "every frame back in the column").toEqual(new Set(["0px"]));
+    pane()!.focus();
+    expect(await paletteItems("reset map"), "nothing left to reset").toEqual([]);
+  });
+
+  test("after the bar's Reset layout is confirmed, focus is on the pane and the arrows move the frame", async () => {
+    // The button that opened the dialog goes with the moved frames; focus must not fall to <body>.
+    stubFullscreen();
+    const el = await mountApp();
+    await openMap(el);
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(() => document.activeElement).toBe(pane());
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.poll(barReset).toBeDefined();
+    await userEvent.click(barReset()!);
+    await expect.poll(dialog).not.toBeNull();
+    await userEvent.click(
+      [...dialog()!.querySelectorAll<HTMLElement>("button")].find(
+        (b) => b.textContent === "Reset layout",
+      )!,
+    );
+    await expect.poll(dialog).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(pane());
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.poll(barReset, { message: "the arrow moved a frame again" }).toBeDefined();
+  });
+
+  test("the palette offers no 'Reset map layout…' while the map is presented, where the bar is hidden", async () => {
+    stubFullscreen();
+    const el = await mountApp();
+    await openMap(el);
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(() => document.activeElement).toBe(pane());
+    await userEvent.keyboard("{ArrowRight}");
+    // While arranging, Reset stands in place of Present: the mode ends first.
+    await userEvent.click(arrangeToggle()!);
+    await expect.poll(arranging).toBe(false);
+    await expect.poll(() => paletteItems("reset map")).toEqual(["Reset map layout…"]);
+    await userEvent.keyboard("{Escape}{Escape}");
+    await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
+    await userEvent.click(presentMapButton()!);
+    await expect.poll(() => exitButton()).toBeDefined();
+    await expect.poll(() => document.activeElement).toBe(pane());
+    expect(await paletteItems("reset map"), "not while presented").toEqual([]);
+  });
+});
+
+/** The map arranged with one frame moved and the bar's Reset layout focused. */
+async function onBarReset() {
+  stubFullscreen();
+  const el = await mountApp();
+  await openMap(el);
+  await userEvent.click(arrangeToggle()!);
+  await expect.poll(() => document.activeElement).toBe(pane());
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.poll(barReset).toBeDefined();
+  barReset()!.focus();
+  return el;
+}
+
+describe("ending arranging while the bar's Reset layout has focus (decision 158)", () => {
+  // The button exists only while arranging with a moved frame: it goes with the mode.
+  beforeEach(forgetLayouts);
+  afterEach(forgetLayouts);
+
+  for (const command of ["Stop arranging frames", "Turn on laser"])
+    test(`"${command}" from the palette gives focus to the pane, so the map's keys still work`, async () => {
+      await onBarReset();
+      await paletteItems(command);
+      await userEvent.click(menuItem(command)!);
+      await expect.poll(arranging).toBe(false);
+      await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
+      await expect.poll(() => document.activeElement).toBe(pane());
+    });
+
+  test("focus somewhere else stays there when the palette ends arranging", async () => {
+    const el = await onBarReset();
+    viewChoice(el, "Map").focus();
+    await paletteItems("Stop arranging frames");
+    await userEvent.click(menuItem("Stop arranging frames")!);
+    await expect.poll(arranging).toBe(false);
+    await expect.poll(() => document.querySelector(".docwalk-palette-overlay")).toBeNull();
+    await expect.poll(() => document.activeElement).toBe(viewChoice(el, "Map"));
+  });
+});
+
 describe("when full screen is refused (iOS, an iframe)", () => {
   test("with the laser on and Exit's tooltip open, Escape still goes to the laser", async () => {
     // The tooltip takes the key before the pane does; the map must not end the presenting

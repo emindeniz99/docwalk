@@ -55,6 +55,10 @@ export function appCommands({
   toggleBoard,
   mapLaser,
   toggleMapLaser,
+  mapArrange,
+  switchMapArrange,
+  mapMoved,
+  resetMapLayout,
   show,
   coarse,
   storedEditor,
@@ -89,6 +93,11 @@ export function appCommands({
   toggleBoard: () => void;
   mapLaser: boolean;
   toggleMapLaser: () => void;
+  mapArrange: boolean;
+  switchMapArrange: (on: boolean) => void;
+  /** Frames the map shows at a stored place (decision 158). */
+  mapMoved: number;
+  resetMapLayout: () => void;
   show: (next: View) => void;
   coarse: boolean;
   storedEditor: EditorKind;
@@ -116,7 +125,21 @@ export function appCommands({
     // Presenting the map (decision 154) is the presenter's own map: it exists only on the map,
     // and Exit and Escape leave it, so there is nothing to offer while it is presented.
     ...(view === "map" && !mapPresented
-      ? [{ id: "present-map", label: m.cmd_present_map(), run: () => void presentMap() }]
+      ? [
+          { id: "present-map", label: m.cmd_present_map(), run: () => void presentMap() },
+          // Arranging frames (decision 158): on the map, and never while it is presented.
+          mapArrange
+            ? {
+                id: "map-arrange-off",
+                label: m.cmd_map_arrange_off(),
+                run: () => switchMapArrange(false),
+              }
+            : { id: "map-arrange-on", label: m.map_arrange(), run: () => switchMapArrange(true) },
+        ]
+      : []),
+    // Not while the map is presented, where the bar and Arrange are hidden too.
+    ...(view === "map" && !mapPresented && mapMoved > 0
+      ? [{ id: "map-layout-reset", label: m.cmd_map_layout_reset(), run: resetMapLayout }]
       : []),
     { id: "presenter", label: m.cmd_presenter(), run: openPresenter },
     { id: "overview", label: m.cmd_overview(), hint: "O", run: overview.open },
