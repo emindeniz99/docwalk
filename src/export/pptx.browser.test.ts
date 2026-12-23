@@ -21,12 +21,14 @@ function slide(address: string, title: string, notes?: string[], extra = ""): Ex
   const template = document.createElement("template");
   template.innerHTML = `
     <section data-docwalk-id="${address.split("/")[0]}">
-      <div class="docwalk-slide"><div class="docwalk-slide-body"><h2>Heading</h2>${extra}</div></div>
+      <div class="docwalk-slide"><div class="docwalk-slide-body"><h2></h2>${extra}</div></div>
     </section>`;
+  const element = template.content.firstElementChild as HTMLElement;
+  element.querySelector("h2")!.textContent = title;
   return {
     address,
     title,
-    element: template.content.firstElementChild as HTMLElement,
+    element,
     ...(notes ? { notes } : {}),
   };
 }
@@ -183,19 +185,24 @@ describe("slides", () => {
     }
   });
 
-  test("a continued page says so in its title, and a slide with no title is named by its place", async () => {
-    // The outline would list the same title twice, and an empty line for a slide with none.
-    const continued = slide("a/2", "Data model");
+  test("a slide's title is the heading it shows, and a slide with none is named by its place", async () => {
+    // A split section's pages share the section's title; under it alone, the outline
+    // would list one title several times and never name the part a page is about.
+    const continued = slide("a/2", "Goals");
     continued.element
       .querySelector("h2")!
       .insertAdjacentHTML("beforeend", '<span class="docwalk-continued"> · continued</span>');
-    const pkg = await open(
-      await exportPptx(deck(slide("a/1", "Data model"), continued, slide("b/1", ""))),
-    );
-    expect(pkg.slides.map((part) => titleOf(pkg, part))).toEqual([
-      "Data model",
-      "Data model · continued",
-      "Slide 3 of 3",
+    const part = slide("a/3", "Goals");
+    part.element.querySelector("h2")!.outerHTML =
+      '<h3>Non-goals<sup><a href="#fn-1" data-footnote-ref>1</a></sup></h3>';
+    const bare = slide("b/1", "");
+    bare.element.querySelector("h2")!.outerHTML = "<p>Only text</p><h4>Later</h4>";
+    const pkg = await open(await exportPptx(deck(slide("a/1", "Goals"), continued, part, bare)));
+    expect(pkg.slides.map((path) => titleOf(pkg, path))).toEqual([
+      "Goals",
+      "Goals · continued",
+      "Non-goals",
+      "Slide 4 of 4",
     ]);
   });
 

@@ -15,10 +15,16 @@ interface PptxHooks {
 /** The zip format's first date. The clock's would say when, and in which time zone, the file was made. */
 const NO_DATE = new Date(1980, 0, 1);
 
-/** The slide's title as the slide shows it: a later page says "· continued". */
+/**
+ * The heading the slide opens with, "· continued" included. A split section's
+ * pages share the section's title, and a page can open with a sub-heading.
+ */
 function shownTitle({ title, element }: ExportSlide): string {
-  const continued = title !== "" && element.querySelector(".docwalk-continued") !== null;
-  return continued ? `${title} · ${m.deck_continued()}` : title;
+  const heading = element
+    .querySelector(".docwalk-slide-body > :is(h1, h2, h3, h4, h5, h6):first-child")
+    ?.cloneNode(true) as Element | undefined;
+  for (const ref of heading?.querySelectorAll("[data-footnote-ref]") ?? []) ref.remove();
+  return heading?.textContent.replace(/\s+/g, " ").trim() || title;
 }
 
 /**
