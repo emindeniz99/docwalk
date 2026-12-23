@@ -79,7 +79,8 @@ lists every settled design decision.
   a pen or point with a laser.
 - Focus view for code blocks, tables and loaded images: click one, or focus
   it and press Enter, to see it full screen. Code and tables scroll and
-  zoom their type; in code, click a line to mark it, as many as you like,
+  zoom their type. Code has line numbers there, so you can say "line 14";
+  a copy leaves them out. Click a line to mark it, as many as you like,
   and press Clear to remove them. Marks last until you close the view and
   never touch the Markdown. A remote image that is still waiting for you to
   load it does not open.

@@ -356,7 +356,8 @@ Later rounds:
 - Focus view (decision 87): checked on Chromium only; Firefox and WebKit run
   in the fork's CI. The diagram view still stays open over a rebuild and a
   slide change while the other three close (its own test says so); line
-  marks are not kept between openings; code has no line numbers; a table
+  marks are not kept between openings; a listing of 30,000 lines takes about
+  3 s to open and one of 150,000 about 17 s, and scrolls slowly (204); a table
   fitted at the 0.75 floor still scrolls sideways; a double-click that
   selects a word in code or a table opens the view on its first click; the
   view is not in any export, and the presenter window shows no focus view
@@ -925,6 +926,14 @@ smallest first; each needs a failing test before code:
   mirrored, saved and exported. `e2e/shapes.spec.ts` covers them. Open: two
   separate strokes over each other still add up; the tint on a real
   projector and paper printed from Firefox and Safari are unchecked.
+- Line numbers in the code focus view, built 2026-12-23 on
+  `feat/line-numbers` (decision 204, not merged; the row waits for the
+  owner): always on, in the code focus view alone, pinned at the start edge
+  with the bar of a mark. `e2e/focus-view.spec.ts` checks the copy, the
+  sideways scroll and forced colours on three engines. Open: a real phone,
+  Safari on iPhone, a screen reader and Windows' contrast themes; a listing
+  with an image taller than a line shows the image's top beside the number
+  when it scrolls sideways.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
