@@ -1,11 +1,12 @@
-import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import temml from "temml";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { purifyHtml } from "../deck/purify";
 import { parseMarkdown } from "../sectioning/sectionize";
 import { renderEmoji } from "./emoji";
 import { MATH_CLASS, MATH_DISPLAY_CLASS, MATH_ERROR_CLASS, renderMath } from "./math";
 import { MATHML_NS, MATH_CLASSES, MATH_ELEMENTS, mathAttributeAllowed } from "./mathAllow";
 import { fromTree } from "./mathRebuild";
-import { MAX_TEX_CHARS, type MathTree } from "./mathTree";
+import { MAX_TEX_CHARS, texToTree, type MathTree } from "./mathTree";
 import { nodesToHtml } from "./toHtml";
 
 /**
@@ -467,13 +468,17 @@ describe("expressions built to exhaust the renderer", () => {
  * of a run of `x` used 199 times under `maxExpand` spent 18 s in `toNode()`.
  */
 describe("formulas that make Temml do too much work", () => {
-  /** A refusal takes a few milliseconds, load included; the old code took seconds. */
-  const REFUSED_WITHIN_MS = 200;
-
-  // The first render loads Temml's chunk, which is no part of what these time.
-  beforeAll(async () => {
-    await render("$x$");
-  });
+  /**
+   * Whether Temml built the formula, asked of the code the worker runs. A clock
+   * told a refusal (milliseconds) from a build (seconds) only on a machine
+   * that was not busy.
+   */
+  function refusedUnbuilt(tex: string, display: boolean): boolean {
+    const build = vi.spyOn(temml, "__renderToMathMLTree");
+    expect(texToTree("x", display)).not.toBeNull();
+    expect(build).toHaveBeenCalledTimes(1);
+    return texToTree(tex, display) === null && build.mock.calls.length === 1;
+  }
 
   const bombs: [string, string][] = [
     ["\\cancelto nested 12 deep", deep("\\cancelto{a}{", "}", 12)],
@@ -485,17 +490,16 @@ describe("formulas that make Temml do too much work", () => {
   ];
 
   test.each(bombs)("%s is refused before it is built", async (_name, tex) => {
-    const started = performance.now();
+    expect(refusedUnbuilt(tex, false)).toBe(true);
     const { box } = await render(`$${tex}$`);
-    expect(performance.now() - started).toBeLessThan(REFUSED_WITHIN_MS);
     expect(failedSources(box)).toEqual([tex]);
     expect(box.querySelector("math")).toBeNull();
   });
 
-  test("the same bombs in display math are refused as fast", async () => {
-    const started = performance.now();
-    const { box } = await render(`$$\n${bombs.map(([, tex]) => tex).join(" \\\\ ")}\n$$\n`);
-    expect(performance.now() - started).toBeLessThan(REFUSED_WITHIN_MS);
+  test("the same bombs in display math are refused before they are built", async () => {
+    const tex = bombs.map(([, bomb]) => bomb).join(" \\\\ ");
+    expect(refusedUnbuilt(tex, true)).toBe(true);
+    const { box } = await render(`$$\n${tex}\n$$\n`);
     expect(box.querySelector("math")).toBeNull();
     expect(box.querySelector(`pre.${MATH_ERROR_CLASS}`)).not.toBeNull();
   });
