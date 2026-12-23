@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
+import { HIGHLIGHT_OPACITY } from "../annotate/markSvg";
+import { MARK_COLORS } from "../annotate/mirrorTypes";
 import { TOUR_DIM_OPACITY } from "../deck/tourModel";
 import { tokens } from "./tokens";
 
@@ -108,4 +110,47 @@ describe("diagram tour marks stay visible (decision 109)", () => {
       expect(contrast(colors[name] ?? "", colors["slide"] ?? "")).toBeGreaterThanOrEqual(3);
     },
   );
+});
+
+describe("text under a highlighter stroke stays readable (decision 205)", () => {
+  // The stroke lies over the text, so it tints the letters as well as the
+  // slide behind them. Slides are white in both themes.
+  const colors = tokens.colors as Record<string, string>;
+  const under = (pen: string, text: string, ground: string) =>
+    contrast(
+      mix(colors[pen] ?? "", colors[text] ?? "", HIGHLIGHT_OPACITY),
+      mix(colors[pen] ?? "", colors[ground] ?? "", HIGHLIGHT_OPACITY),
+    );
+
+  test.each(MARK_COLORS)("%s keeps body and muted text at 4.5:1", (pen) => {
+    expect(under(pen, "slide-ink", "slide")).toBeGreaterThanOrEqual(4.5);
+    expect(under(pen, "slide-muted", "slide")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test.each(MARK_COLORS)("%s keeps links, alert titles and code at 3:1", (pen) => {
+    const pairs: [text: string, ground: string][] = [
+      ["primary-ink", "slide"],
+      ["note-ink", "note-surface"],
+      ["code-inserted", "code-inserted-surface"],
+      ["code-deleted", "code-deleted-surface"],
+      ...["note", "tip", "important", "warning", "caution"].map((kind): [string, string] => [
+        `alert-${kind}`,
+        "slide",
+      ]),
+      ...["keyword", "string", "comment", "constant", "function", "parameter"].map(
+        (kind): [string, string] => [`code-${kind}`, "canvas"],
+      ),
+    ];
+    for (const [text, ground] of pairs) {
+      expect(under(pen, text, ground), text).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test.each(MARK_COLORS)("%s still tints the slide enough to see", (pen) => {
+    // No contrast rule fits a tint behind text; this holds it above a
+    // marked code line's note fill, which is known to read as marked.
+    const white = colors["slide"] ?? "";
+    const tint = contrast(mix(colors[pen] ?? "", white, HIGHLIGHT_OPACITY), white);
+    expect(tint).toBeGreaterThan(contrast(colors["note-surface"] ?? "", white));
+  });
 });

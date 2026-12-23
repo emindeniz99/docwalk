@@ -81,8 +81,8 @@ describe("annotation toolbar", () => {
         ".docwalk-annotate-toolbar button, .docwalk-annotate-swatch",
       ),
     ].filter((c) => c.checkVisibility());
-    // With room for all twelve, the More tools menu stays out of the way (decision 110).
-    expect(controls).toHaveLength(6 + 3 + 3);
+    // With room for all fourteen, the More tools menu stays out of the way (decisions 110 and 205).
+    expect(controls).toHaveLength(8 + 3 + 3);
     for (const c of controls) {
       const name =
         c.getAttribute("aria-label") ?? c.querySelector("input")?.getAttribute("aria-label");
@@ -93,17 +93,28 @@ describe("annotation toolbar", () => {
     }
   });
 
-  test("Rectangle and Ellipse sit between Arrow and Eraser, named, with their shortcut keys (decision 110)", () => {
+  test("Highlighter follows Pen, Line follows Arrow, then the shapes and Eraser, named, with their shortcut keys (decisions 110 and 205)", () => {
     const el = render(harness());
     const names = [...el.querySelectorAll(".docwalk-annotate-group:first-child button")].map((b) =>
       b.getAttribute("aria-label"),
     );
-    expect(names).toEqual(["Pen", "Laser pointer", "Arrow", "Rectangle", "Ellipse", "Eraser"]);
+    expect(names).toEqual([
+      "Pen",
+      "Highlighter",
+      "Laser pointer",
+      "Arrow",
+      "Line",
+      "Rectangle",
+      "Ellipse",
+      "Eraser",
+    ]);
     // React Aria's ToggleButton drops aria-keyshortcuts, so the toolbar sets it on the element.
     for (const [name, shortcut] of [
       ["Pen", "P"],
+      ["Highlighter", "H"],
       ["Laser pointer", "L"],
       ["Arrow", "A"],
+      ["Line", "S"],
       ["Rectangle", "R"],
       ["Ellipse", "C"],
       ["Eraser", "E"],
@@ -119,6 +130,8 @@ describe("annotation toolbar", () => {
   test.each([
     ["Rectangle", "rect"],
     ["Ellipse", "ellipse"],
+    ["Highlighter", "highlighter"],
+    ["Line", "line"],
   ])("pressing %s selects it and pressing it again turns annotation off", (name, mode) => {
     const el = render(harness());
     const button = el.querySelector<HTMLElement>(`[aria-label="${name}"]`)!;
@@ -203,20 +216,36 @@ describe("annotation shortcuts", () => {
     expect(text(el, "mode")).toBe("rect");
   });
 
-  test("R and C leave text entry and a focus view alone", () => {
+  test("H picks the highlighter and S the straight line, in either case (decision 205)", () => {
+    const el = render(harness());
+    key({ key: "h" });
+    expect(text(el, "mode")).toBe("highlighter");
+    key({ key: "S" });
+    expect(text(el, "mode")).toBe("line");
+    key({ key: "H" });
+    expect(text(el, "mode")).toBe("highlighter");
+    // Ctrl+S saves a workspace file and Ctrl+H opens the browser's history.
+    expect(key({ key: "s", ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(key({ key: "h", ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(text(el, "mode")).toBe("highlighter");
+  });
+
+  test("R, C, H and S leave text entry and a focus view alone", () => {
     const el = render(harness());
     // The keys work on the page, so the refusals below are not just missing keys.
     key({ key: "r" });
     expect(text(el, "mode")).toBe("rect");
     key({ key: "Escape" });
     const input = el.querySelector("input[aria-label=Search]")!;
-    for (const k of ["r", "c"]) key({ key: k }, input);
+    for (const k of ["r", "c", "h", "s"]) key({ key: k }, input);
     const focusView = document.createElement("div");
     focusView.className = "docwalk-focus";
     const inside = document.createElement("button");
     focusView.append(inside);
     el.append(focusView);
-    for (const k of ["r", "c"]) expect(key({ key: k }, inside).defaultPrevented).toBe(false);
+    for (const k of ["r", "c", "h", "s"]) {
+      expect(key({ key: k }, inside).defaultPrevented).toBe(false);
+    }
     expect(text(el, "mode")).toBe("off");
   });
 
@@ -284,7 +313,7 @@ describe("annotation shortcuts", () => {
       const inside = document.createElement("button");
       layer.append(inside);
       el.append(layer);
-      for (const k of ["w", "p", "l", "a", "r", "c", "e"]) {
+      for (const k of ["w", "p", "h", "l", "a", "s", "r", "c", "e"]) {
         expect(key({ key: k }, inside).defaultPrevented).toBe(false);
       }
       expect(key({ key: "z", ctrlKey: true }, inside).defaultPrevented).toBe(false);
@@ -362,13 +391,14 @@ describe("annotation shortcuts", () => {
     expect(text(el, "mode")).toBe("pen");
   });
 
-  test("a claimed key never reaches reveal.js, or P and L would also change the slide", () => {
-    // reveal.js 6 binds P to previous and L to next on a document keydown listener.
+  test("a claimed key never reaches reveal.js, or P, H and L would also change the slide", () => {
+    // reveal.js 6 binds P and H to previous and L to next on a document keydown listener.
     const reveal = vi.fn<(e: KeyboardEvent) => void>();
     document.addEventListener("keydown", reveal);
     try {
       const el = render(harness());
       key({ key: "p" });
+      key({ key: "h" });
       key({ key: "l" });
       key({ key: "Escape" });
       expect(text(el, "mode")).toBe("off");
@@ -389,11 +419,13 @@ describe("annotation toolbar keyboard (WCAG 2.1.1)", () => {
     const el = render(harness());
     act(() => el.querySelector<HTMLElement>('[aria-label="Pen"]')!.focus());
     await userEvent.keyboard("{ArrowRight}");
+    expect(label()).toBe("Highlighter");
+    await userEvent.keyboard("{ArrowRight}");
     expect(label()).toBe("Laser pointer");
     await userEvent.keyboard("{Enter}");
     expect(text(el, "mode")).toBe("laser");
 
-    await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
     expect(label()).toBe("Ellipse");
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
     expect(label()).toBe("Vermilion");
@@ -444,7 +476,7 @@ async function openMore(el: HTMLElement) {
   await expect.poll(() => menuItem("Rectangle")).toBeDefined();
 }
 
-describe("a stage head too narrow for twelve controls (decision 110)", () => {
+describe("a stage head too narrow for every control (decisions 110 and 205)", () => {
   // Twelve controls need 452 px even at 32 px; beside the comments panel at
   // 1280 px the head has 354. Nine keep one row, the rest wait one click away.
   beforeEach(async () => {
@@ -478,12 +510,16 @@ describe("a stage head too narrow for twelve controls (decision 110)", () => {
     await openMore(el);
     expect(menuItem("Rectangle")?.getAttribute("role")).toBe("menuitemradio");
     expect(menuItem("Ellipse")?.getAttribute("role")).toBe("menuitemradio");
+    expect(menuItem("Highlighter")?.getAttribute("role")).toBe("menuitemradio");
+    expect(menuItem("Line")?.getAttribute("role")).toBe("menuitemradio");
     expect(menuItem("Whiteboard")?.getAttribute("role")).toBe("menuitemcheckbox");
     expect(menuItem("Clear marks")?.getAttribute("role")).toBe("menuitem");
     // The menu teaches the keys the toolbar's tooltips taught.
     expect(menuItem("Rectangle")?.querySelector("kbd")?.textContent).toBe("R");
     expect(menuItem("Ellipse")?.querySelector("kbd")?.textContent).toBe("C");
     expect(menuItem("Whiteboard")?.querySelector("kbd")?.textContent).toBe("W");
+    expect(menuItem("Highlighter")?.querySelector("kbd")?.textContent).toBe("H");
+    expect(menuItem("Line")?.querySelector("kbd")?.textContent).toBe("S");
   });
 
   test("a shape picked in the menu shows on its button, and picking it again turns it off", async () => {
@@ -502,8 +538,12 @@ describe("a stage head too narrow for twelve controls (decision 110)", () => {
     expect(more(el).hasAttribute("data-active")).toBe(false);
   });
 
-  test("R, C and W work while their buttons wait in the menu", async () => {
+  test("R, C, H, S and W work while their buttons wait in the menu", async () => {
     const el = render(h(NarrowHead));
+    key({ key: "h" });
+    expect(more(el).getAttribute("aria-label")).toBe("More tools: Highlighter");
+    key({ key: "s" });
+    expect(more(el).getAttribute("aria-label")).toBe("More tools: Line");
     key({ key: "r" });
     expect(text(el, "mode")).toBe("rect");
     expect(more(el).getAttribute("aria-label")).toBe("More tools: Rectangle");
