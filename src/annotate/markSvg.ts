@@ -1,5 +1,11 @@
 import { getStroke } from "perfect-freehand";
-import { COORD_MAX, MIRROR_HEIGHT, MIRROR_WIDTH } from "./mirrorTypes";
+import {
+  COORD_MAX,
+  HIGHLIGHT_OPACITY,
+  HIGHLIGHT_WIDTH,
+  MIRROR_HEIGHT,
+  MIRROR_WIDTH,
+} from "./mirrorTypes";
 import { outlinePath } from "./outline";
 import type { SavedStroke } from "./savedMarks";
 
@@ -17,6 +23,28 @@ const PEN_SIZE = 4;
 /** drauu's arrowhead: a marker 4 stroke widths wide, 16 px at a stroke width of 4. */
 const HEAD_LENGTH = 16;
 const HEAD_HALF_WIDTH = 8;
+
+/**
+ * Draws a highlighter stroke through `points` (flat, x0, y0, x1, y1, ...) in
+ * `path`. The annotation layer calls it on the path drauu draws in too, so the
+ * presenter's stroke and its copies match. The opacity is the element's, not
+ * the paint's, so a stroke that crosses itself keeps one tint. A single point
+ * goes to itself, which the round caps draw as a dot.
+ */
+export function drawHighlight(path: SVGElement, points: readonly number[], paint?: string): void {
+  let d = `M ${points[0]} ${points[1]}`;
+  for (let i = points.length > 2 ? 2 : 0; i + 1 < points.length; i += 2) {
+    d += ` L ${points[i]} ${points[i + 1]}`;
+  }
+  path.setAttribute("d", d);
+  path.dataset["tool"] = "highlighter";
+  path.setAttribute("fill", "none");
+  if (paint) path.setAttribute("stroke", paint);
+  path.setAttribute("stroke-width", String(HIGHLIGHT_WIDTH));
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  path.setAttribute("opacity", String(HIGHLIGHT_OPACITY));
+}
 
 /**
  * One stroke in a box `width` by `height` user units wide. With `paint` the
@@ -41,6 +69,17 @@ export function strokeElement(
     // Two opposite corners in either order (decision 110).
     if (points.length < 4) return null;
     element = shape(doc, stroke.tool, x(0), y(1), x(2), y(3), paint);
+  } else if (stroke.tool === "line") {
+    if (points.length < 4) return null;
+    element = straightLine(doc, x(0), y(1), x(2), y(3), paint);
+  } else if (stroke.tool === "highlighter") {
+    if (points.length < 2) return null;
+    element = doc.createElementNS(SVG_NS, "path");
+    drawHighlight(
+      element,
+      points.map((_, i) => (i % 2 === 0 ? x(i) : y(i))),
+      paint,
+    );
   } else {
     if (points.length < 2) return null;
     const pairs: number[][] = [];
@@ -97,13 +136,30 @@ function shape(
   return element;
 }
 
-function arrow(doc: Document, x1: number, y1: number, x2: number, y2: number, paint?: string) {
-  const group = doc.createElementNS(SVG_NS, "g");
+function straightLine(
+  doc: Document,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  paint?: string,
+) {
   const line = doc.createElementNS(SVG_NS, "line");
   line.setAttribute("x1", String(x1));
   line.setAttribute("y1", String(y1));
   line.setAttribute("x2", String(x2));
   line.setAttribute("y2", String(y2));
+  if (paint) {
+    line.setAttribute("stroke", paint);
+    line.setAttribute("stroke-width", String(PEN_SIZE));
+    line.setAttribute("stroke-linecap", "round");
+  }
+  return line;
+}
+
+function arrow(doc: Document, x1: number, y1: number, x2: number, y2: number, paint?: string) {
+  const group = doc.createElementNS(SVG_NS, "g");
+  const line = straightLine(doc, x1, y1, x2, y2, paint);
   const length = Math.hypot(x2 - x1, y2 - y1) || 1;
   const dx = (x2 - x1) / length;
   const dy = (y2 - y1) / length;
@@ -116,12 +172,7 @@ function arrow(doc: Document, x1: number, y1: number, x2: number, y2: number, pa
     "d",
     `M ${x2 + dx * half} ${y2 + dy * half} L ${baseX - dy * HEAD_HALF_WIDTH} ${baseY + dx * HEAD_HALF_WIDTH} L ${baseX + dy * HEAD_HALF_WIDTH} ${baseY - dx * HEAD_HALF_WIDTH} Z`,
   );
-  if (paint) {
-    line.setAttribute("stroke", paint);
-    line.setAttribute("stroke-width", String(PEN_SIZE));
-    line.setAttribute("stroke-linecap", "round");
-    head.setAttribute("fill", paint);
-  }
+  if (paint) head.setAttribute("fill", paint);
   group.append(line, head);
   return group;
 }

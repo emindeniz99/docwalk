@@ -155,9 +155,10 @@ for (const [width, height, size] of [
           }),
       );
     const tops = controls.filter((c) => c.tool).map((c) => c.top);
-    // Twelve controls need 452 px even at 32 px, so at these widths Rectangle,
-    // Ellipse, Whiteboard and Clear marks wait in the More tools menu: four
-    // tools, three colours, undo and that menu (decision 110).
+    // Fourteen controls need 524 px even at 32 px, so at these widths
+    // Highlighter, Line, Rectangle, Ellipse, Whiteboard and Clear marks wait in
+    // the More tools menu: four tools, three colours, undo and that menu
+    // (decisions 110 and 205).
     expect(tops).toHaveLength(9);
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
     for (const c of controls) {
@@ -173,6 +174,8 @@ for (const [width, height, size] of [
     // The controls that left the strip stay one click away, none hidden.
     await page.getByRole("button", { name: "More tools" }).click();
     const menu = page.getByRole("menu", { name: "More tools" });
+    await expect(menu.getByRole("menuitemradio", { name: /^Highlighter/ })).toBeVisible();
+    await expect(menu.getByRole("menuitemradio", { name: /^Line/ })).toBeVisible();
     await expect(menu.getByRole("menuitemradio", { name: /^Rectangle/ })).toBeVisible();
     await expect(menu.getByRole("menuitemradio", { name: /^Ellipse/ })).toBeVisible();
     await expect(menu.getByRole("menuitemcheckbox", { name: /^Whiteboard/ })).toBeVisible();

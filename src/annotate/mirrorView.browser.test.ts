@@ -163,6 +163,42 @@ describe("marks on the receiving slide", () => {
     expect(getComputedStyle(rect!).strokeWidth).toBe("4px");
   });
 
+  test("a highlighter stroke is one see-through path as wide as a line of text, and a line has no head (decision 205)", () => {
+    // Opacity on the element, not on its paint: where one stroke crosses
+    // itself the tint stays the same.
+    const { host } = slideBox(640, 360);
+    const store = new MirrorStore();
+    store.apply(stroke({ id: 1, tool: "highlighter", color: "focus" }));
+    store.apply(stroke({ id: 2, tool: "line", color: "ink", points: [1024, 1024, 3072, 1024] }));
+    view = attachMirror(host, store, () => "a/1");
+    const probe = document.createElement("span");
+    document.body.append(probe);
+    const token = (name: string) => {
+      probe.style.color = `var(--dw-color-${name})`;
+      return getComputedStyle(probe).color;
+    };
+    const [highlight, line] = marks(host);
+    expect(highlight!.localName).toBe("path");
+    const look = getComputedStyle(highlight!);
+    expect(look).toMatchObject({
+      fill: "none",
+      stroke: token("focus"),
+      strokeWidth: "28px",
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      opacity: "0.2",
+    });
+    expect(line!.localName).toBe("line");
+    expect(["x1", "y1", "x2", "y2"].map((a) => Number(line!.getAttribute(a)))).toEqual([
+      320, 180, 960, 180,
+    ]);
+    expect(getComputedStyle(line!)).toMatchObject({
+      stroke: token("ink"),
+      strokeWidth: "4px",
+      opacity: "1",
+    });
+  });
+
   test("a mark lands on the same spot of the slide at any size", () => {
     const centres: { x: number; y: number }[] = [];
     for (const [width, height] of [
