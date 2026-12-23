@@ -63,9 +63,14 @@ lists every settled design decision.
   fade out after three idle seconds; they lie over the slide, or, on the
   card, the slide grows into their room. Move the mouse, tap beside the
   slide or at the top of the screen, or press Tab to bring them back, or
-  keep them with More actions › Always show presenting controls. Safari on
+  keep them with More actions › Always show presenting controls. A mouse
+  cursor left on the slide goes too, until you move the mouse. Safari on
   iPhone cannot show a web page full screen: tap Share › Add to Home Screen
   and present from the home-screen icon for a full-screen deck.
+- More actions › Play a tone on each slide change: a soft tone while you
+  present, low on the first slide and higher towards the last, for a
+  presenter who cannot see the screen. It comes from the computer that shows
+  the slides. Off by default.
 - Drawing: a pen (P), a see-through highlighter (H), an arrow (A), a
   straight line (S; Shift keeps it level, upright or at 45 degrees), a
   rectangle (R), an ellipse (C), an eraser (E) and a laser (L). W opens a whiteboard, a blank page over the

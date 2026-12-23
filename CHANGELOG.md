@@ -81,6 +81,13 @@ The first release.
   Code blocks are searched; diagrams and speaker notes are not.
 - The screen stays awake while you present and while the presenter window is
   open, where the browser supports the Screen Wake Lock API.
+- A slide tone for blind and low-vision presenters: with More actions › Play
+  a tone on each slide change, or Slide tone in the palette, each slide you
+  move to while presenting plays a soft tone that rises through the deck.
+  Off by default; followers hear it only if they turn it on themselves.
+- While you present slides or the map, a mouse cursor that stays still for
+  three seconds disappears, on follow screens too; move the mouse and it is
+  back.
 - Inputs: paste, file drop, `?src=` links, `?repo=&path=` links, pasted
   fine-grained tokens and GitHub App sign-in.
 - Share links with the document compressed into the URL fragment.

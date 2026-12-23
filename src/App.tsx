@@ -62,8 +62,9 @@ import { useExitEscape } from "./shell/useExitEscape";
 import { useLazyDialog } from "./shell/useLazyDialog";
 import { useMediaQuery } from "./shell/useMediaQuery";
 import { usePhonePane } from "./shell/usePhonePane";
-import { useAgendaSlide, useSectionProgress } from "./shell/presentChrome";
+import { useAgendaSlide, useSectionProgress, useSlideToneOn } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
+import { useSlideTone } from "./shell/slideTone";
 import type { View } from "./shell/view";
 import { readInitialSection, readInitialSections, useUrlSync } from "./url/useUrlSync";
 import { m } from "./paraglide/messages.js";
@@ -342,6 +343,9 @@ export function App() {
     view === "present" && progressOn && current
       ? progress.numbers.get(current.sectionId)
       : undefined;
+  // The slide tone (decision 209): while slides are presented or followed, never for the map.
+  const slideTone = useSlideToneOn();
+  useSlideTone(controller, slideTone && (view === "present" || (follow && !followMap)));
   // reveal.js lays out on window resize, so nudge it when the deck comes back.
   useEffect(() => {
     if (!follow) return;
@@ -473,21 +477,31 @@ export function App() {
   const [mapResetOpen, setMapResetOpen] = useState(false);
   // The map's handle: the phone remote's steps (decision 152) and focus for presenting (154).
   const mapRef = useRef<MapHandle>(null);
-  const { frame, staged, fill, chrome, present, mapPresented, presentMap, exitMap, leaveMap } =
-    usePresenting({
-      view,
-      follow,
-      // The bar above the map stays up: the idle chrome is the slide's (decision 150). It stays
-      // up too while it carries the newer-view note (decision 172), or the note would hide itself.
-      followOpen: followOpen && !followMap && !followNewerView,
-      mode,
-      deckRef,
-      layerRef,
-      mapRef,
-      mapLaser,
-      setMapLaser,
-      show,
-    });
+  const {
+    frame,
+    staged,
+    fill,
+    chrome,
+    cursorIdle,
+    present,
+    mapPresented,
+    presentMap,
+    exitMap,
+    leaveMap,
+  } = usePresenting({
+    view,
+    follow,
+    // The bar above the map stays up: the idle chrome is the slide's (decision 150). It stays
+    // up too while it carries the newer-view note (decision 172), or the note would hide itself.
+    followOpen: followOpen && !followMap && !followNewerView,
+    mode,
+    deckRef,
+    layerRef,
+    mapRef,
+    mapLaser,
+    setMapLaser,
+    show,
+  });
 
   const { diagnostics, onCursorLine } = useEditorSync({
     controller,
@@ -640,6 +654,7 @@ export function App() {
     frame,
     agenda: agendaOn,
     sectionProgress: progressOn,
+    slideTone,
     resolved,
     setLevel,
     locale,
@@ -731,6 +746,7 @@ export function App() {
       data-map-presented={mapPresented ? "" : undefined}
       data-pane={phone && view === "edit" && !follow ? phonePane : undefined}
       data-chrome={chrome.hidden ? "hidden" : chrome.hides ? "shown" : undefined}
+      data-cursor={cursorIdle ? "hidden" : undefined}
       data-frame={staged ? frame : undefined}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
