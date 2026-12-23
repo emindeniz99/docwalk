@@ -63,6 +63,8 @@ export function appCommands({
   coarse,
   storedEditor,
   share,
+  exportDeck,
+  hasNotes,
   comments,
   saved,
   clearMarks,
@@ -102,6 +104,8 @@ export function appCommands({
   coarse: boolean;
   storedEditor: EditorKind;
   share: Opener;
+  exportDeck: ((job: "pptx" | "pptx-notes") => void) | null;
+  hasNotes: boolean;
   comments: { command: Command | null };
   saved: { count: number };
   clearMarks: Opener;
@@ -180,6 +184,19 @@ export function appCommands({
               },
         ]),
     { id: "share", label: m.cmd_share(), run: share.open },
+    // The Export menu's two PowerPoint jobs (decision 207), with the menu's settings.
+    ...(exportDeck
+      ? [{ id: "export-pptx", label: m.export_pptx(), run: () => exportDeck("pptx") }]
+      : []),
+    ...(exportDeck && hasNotes
+      ? [
+          {
+            id: "export-pptx-notes",
+            label: m.export_pptx_notes(),
+            run: () => exportDeck("pptx-notes"),
+          },
+        ]
+      : []),
     ...(comments.command ? [comments.command] : []),
     ...(saved.count > 0
       ? [{ id: "delete-marks", label: m.marks_clear_command(), run: clearMarks.open }]

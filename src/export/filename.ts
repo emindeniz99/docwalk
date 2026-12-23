@@ -30,3 +30,7 @@ export function slideFileName(index: number, total: number, address: string): st
 export function htmlFileName(title: string): string {
   return `${slugify(title) || "docwalk"}.html`;
 }
+
+export function pptxFileName(title: string): string {
+  return `${slugify(title) || "docwalk"}.pptx`;
+}
