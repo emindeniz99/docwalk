@@ -24,6 +24,29 @@ describe("slide file names", () => {
     expect(slideFileName(1, 1, "設計/2")).toBe("1-設計-2.png");
   });
 
+  test("Turkish letters stay one word: İ is an i, not an i and a stray dot", () => {
+    // JavaScript lowercases İ to "i" and a combining dot, and the dot became a dash.
+    expect(slugify("İstanbul planı")).toBe("istanbul-planı");
+    expect(slugify("ISPARTA ılık İLK iş")).toBe("isparta-ılık-ilk-iş");
+    // A decomposed name (macOS file names) reads the same.
+    expect(slugify("I\u0307stanbul g\u0306u\u0308n")).toBe("istanbul-ğün");
+    // The section id in an address is lowercase already, combining dot included.
+    expect(slideFileName(1, 1, "İstanbul".toLowerCase() + "/1")).toBe("1-istanbul-1.png");
+  });
+
+  test("marks that belong to a letter stay with it, in any script", () => {
+    // Vowel signs and tones are marks, not letters: a Hindi word fell apart into dashes.
+    expect(slugify("हिन्दी दस्तावेज़")).toBe("हिन्दी-दस्तावेज़".normalize("NFKC"));
+    expect(slugify("ภาษาไทยที่นี่")).toBe("ภาษาไทยที่นี่".normalize("NFKC"));
+    expect(slugify("x\u0304 mean")).toBe("x\u0304-mean");
+    // A mark with no letter before it is no name.
+    expect(slugify("\u0304")).toBe("");
+  });
+
+  test("the cap never cuts a letter in half", () => {
+    expect(slugify("𠮷".repeat(80))).toBe("𠮷".repeat(60));
+  });
+
   test("an address with no letters or digits still yields a usable name", () => {
     expect(slideFileName(4, 12, "/")).toBe("04-slide.png");
   });

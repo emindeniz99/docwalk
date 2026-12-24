@@ -15,6 +15,7 @@ import {
   remove,
   rename,
   sameListing,
+  saveText,
   writeText,
   WorkspaceError,
   type FileText,
@@ -30,6 +31,7 @@ import {
   validateName,
   withMarkdownExtension,
 } from "./names";
+import { dropLastEdits, keepLastEdits, lastEditsSettled } from "./lastEdits";
 import {
   folderSupported,
   observe,
@@ -98,6 +100,13 @@ type WorkspaceDialog =
 
 /** What writing the pending autosave came to: written, held back for a question, or failed. */
 type Flushed = "saved" | "held" | "failed";
+
+/** An edit on its way into a browser-workspace file; `base` is the file's text when it began. */
+interface Autosave {
+  source: WorkspaceSource;
+  text: string;
+  base: string;
+}
 
 /** What the banner says about the open workspace file. */
 export type SaveState = "saved" | "saving" | "unsaved" | "missing" | "error";
@@ -332,7 +341,13 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     let live = true;
     if (supported.opfs) {
       opfsRoot()
-        .then((h) => live && setOpfs(h))
+        .then(async (h) => {
+          const copies = await lastEditsSettled(h);
+          if (!live) return;
+          setOpfs(h);
+          const [kept] = copies;
+          if (kept) setNotice({ message: m.ws_last_edits_copied(kept), tone: "info" });
+        })
         .catch(() => live && setOpfsRefused(true));
       void isPersistent().then((kept) => live && setPersistent(kept));
     }
@@ -354,7 +369,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     return () => {
       live = false;
     };
-  }, [enabled, supported]);
+  }, [enabled, supported, setNotice]);
 
   // ---- The tree ------------------------------------------------------------
   const listGeneration = useRef(0);
@@ -437,7 +452,9 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
   const dirty = source !== null && base !== null && doc !== null && doc.markdown !== base.text;
 
   // ---- Browser workspace: autosave ------------------------------------------
-  const pending = useRef<{ source: WorkspaceSource; text: string } | null>(null);
+  const pending = useRef<Autosave | null>(null);
+  /** The autosaves whose write has begun and not ended. */
+  const underWay = useRef(new Set<Autosave>());
   /**
    * A conflict found while another dialog was open: asked once that dialog
    * closes, since replacing it would drop what it holds (the action waiting
@@ -476,6 +493,12 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       if (!job || !opfs) return "saved";
       const key = keyOf(job.source);
       const path = job.source.path;
+      underWay.current.add(job);
+      // A write that fails keeps its record: a page that is closing breaks off the write under way.
+      const settled = () => {
+        underWay.current.delete(job);
+        if (underWay.current.size === 0 && !pending.current) dropLastEdits();
+      };
       try {
         const outcome = await withWriteLock(async () => {
           const known = baselineRef.current?.key === key ? baselineRef.current : null;
@@ -493,13 +516,14 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
               return { kind: "conflict" as const, disk: change.disk };
             }
           }
-          const lm = await writeText(opfs, path, job.text);
+          const lm = await saveText(opfs, path, job.text);
           // Still under the lock: the next tab, or the next write of this one, compares with this.
           if (baselineRef.current?.key === key) {
             setBaseline({ key, text: job.text, lastModified: lm });
           }
           return { kind: "written" as const, created };
         });
+        settled();
         if (outcome.kind !== "written") {
           setHeldKey(key);
           if (outcome.kind === "missing") setMissingKey(key);
@@ -523,6 +547,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
           message: await failure(error, m.ws_err_save_browser({ path }), true),
           tone: "error",
         });
+        underWay.current.delete(job);
         return "failed";
       }
     },
@@ -555,12 +580,25 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     // Switching files saves the previous one at once instead of dropping its last edits.
     if (pending.current && keyOf(pending.current.source) !== keyOf(target)) void flush();
     if (markdown === undefined || markdown === baseText) return;
-    pending.current = { source: target, text: markdown };
+    pending.current = { source: target, text: markdown, base: baseText };
     const timer = setTimeout(() => void flush(), AUTOSAVE_MS);
     return () => clearTimeout(timer);
   }, [markdown, sourceRoot, sourcePath, baseText, flush]);
+  /** Hands what autosave still owes to the next page (decision 229); false when it cannot. */
+  const keepOwed = useCallback(
+    () =>
+      keepLastEdits(
+        [...underWay.current, ...(pending.current ? [pending.current] : [])].map(
+          ({ source: { path }, text, base: from }) => ({ path, text, base: from }),
+        ),
+      ),
+    [],
+  );
   useEffect(() => {
-    const now = () => void flush();
+    const now = () => {
+      keepOwed();
+      void flush();
+    };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") now();
     };
@@ -570,7 +608,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       globalThis.removeEventListener("pagehide", now);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [flush]);
+  }, [flush, keepOwed]);
 
   // ---- Local folder: explicit save, reload on change ------------------------
   /**
@@ -584,7 +622,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     if (!src || !current) return false;
     if (src.root === "opfs") {
       // Save is the user's answer to a held-back edit, so it also writes a file that is gone.
-      pending.current = { source: src, text: current.markdown };
+      const base = baselineRef.current?.text ?? current.markdown;
+      pending.current = { source: src, text: current.markdown, base };
       return (await flush(true)) === "saved";
     }
     const handle = handleOf(src);
@@ -617,7 +656,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       }
     }
     try {
-      const lm = await writeText(handle, src.path, current.markdown);
+      const lm = await saveText(handle, src.path, current.markdown);
       setBaseline({ key: keyOf(src), text: current.markdown, lastModified: lm });
       setMissingKey(null);
       setFailed(false);
@@ -849,11 +888,14 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
   const held = heldKey !== null && heldKey === sourceKey;
   const unsavedEdits = dirty && (sourceRoot === "folder" || held);
   useEffect(() => {
-    if (!unsavedEdits) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    if (!dirty) return;
+    // An autosave still owed goes to the next page, so it asks only when that fails (229).
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (unsavedEdits || !keepOwed()) e.preventDefault();
+    };
     globalThis.addEventListener("beforeunload", onBeforeUnload);
     return () => globalThis.removeEventListener("beforeunload", onBeforeUnload);
-  }, [unsavedEdits]);
+  }, [dirty, unsavedEdits, keepOwed]);
 
   /** Runs `proceed` now, or after the user agrees to drop unsaved local edits. */
   const guard = useCallback(
@@ -1362,7 +1404,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
         // The browser workspace has no Save button for this: keeping the edits is the save.
         const current = docRef.current;
         if (src.root === "opfs" && current) {
-          pending.current = { source: src, text: current.markdown };
+          pending.current = { source: src, text: current.markdown, base: open.disk.text };
           void flush();
         }
       }

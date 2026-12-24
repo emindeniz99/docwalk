@@ -1,6 +1,7 @@
 import type { LoadedDocument } from "../inputs/types";
 import type { DeckPlace } from "./folderDeck";
 import { readText } from "./fs";
+import { lastEditsSettled } from "./lastEdits";
 import { opfsSupported, queryWrite } from "./platform";
 import { folderId, loadFolderHandle, opfsRoot, type OpenFile } from "./store";
 
@@ -14,6 +15,7 @@ export async function restoreFile(open: OpenFile): Promise<LoadedDocument | null
     if (open.root === "opfs") {
       if (!opfsSupported()) return null;
       const root = await opfsRoot();
+      await lastEditsSettled(root);
       if (open.deck) return await deck(root, { root: "opfs", folder: null, path: open.path });
       const { text } = await readText(root, open.path);
       return { markdown: text, source: { kind: "workspace", root: "opfs", path: open.path } };

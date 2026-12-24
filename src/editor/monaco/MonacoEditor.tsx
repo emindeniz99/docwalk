@@ -27,6 +27,7 @@ import {
   groupDiagnostics,
   type LineNotes,
   minimalChange,
+  takeUndo,
 } from "../sync";
 import type { EditorDiagnostic, SourceEditorProps } from "../types";
 import { escapeMarkdown } from "./escape";
@@ -101,6 +102,7 @@ export function MonacoEditor({
   diagnostics,
   label,
   documentId,
+  undoMemory,
 }: SourceEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.IStandaloneCodeEditor | null>(null);
@@ -117,7 +119,7 @@ export function MonacoEditor({
   useLayoutEffect(() => {
     callbacks.current = { onChange, onCursorLine };
   });
-  const initial = useRef({ value, label, line: initialLine });
+  const initial = useRef({ value, label, line: initialLine, undoMemory });
   const diagnosticsRef = useRef(diagnostics);
   useLayoutEffect(() => {
     diagnosticsRef.current = diagnostics;
@@ -132,9 +134,12 @@ export function MonacoEditor({
       Number.parseFloat(
         getComputedStyle(document.documentElement).getPropertyValue("--dw-space-lg"),
       ) || 0;
+    // Monaco keeps the undo history with the model, so the model is what outlives this editor.
+    const memory = initial.current.undoMemory;
+    const kept = takeUndo(memory, "monaco", documentRef.current) as monaco.ITextModel | null;
+    const model = kept ?? monaco.createModel(initial.current.value, "markdown");
     const editor = monaco.create(host, {
-      value: initial.current.value,
-      language: "markdown",
+      model,
       theme: THEME,
       ariaLabel: initial.current.label,
       ...monoFont(),
@@ -158,15 +163,15 @@ export function MonacoEditor({
       fixedOverflowWidgets: true,
       padding: { top: space, bottom: space },
     });
-    const model = editor.getModel();
     // CodeMirror reports "\n" line breaks whatever the input used; so does this editor.
-    model?.setEOL(monaco.EndOfLineSequence.LF);
+    model.setEOL(monaco.EndOfLineSequence.LF);
     // Coloured brackets would add colours outside the design tokens. Standalone
     // Monaco reads this from the model; the editor option never reaches it.
-    model?.updateOptions({
+    model.updateOptions({
       bracketColorizationOptions: { enabled: false, independentColorPoolPerBracketType: false },
     });
-    syncedRef.current = initial.current.value;
+    // What changed while no editor was open is applied below, as `value`.
+    syncedRef.current = kept ? kept.getValue() : initial.current.value;
     editorRef.current = editor;
     notesRef.current = editor.createDecorationsCollection();
     revealRef.current = editor.createDecorationsCollection();
@@ -174,7 +179,7 @@ export function MonacoEditor({
     // viewer's place); like a reveal, it lands in the middle of the pane. This
     // runs before the cursor listener exists: the shell passed the line in, so
     // reporting it back would not be a move.
-    const start = clampLine(initial.current.line ?? 1, model?.getLineCount() ?? 1) ?? 1;
+    const start = clampLine(initial.current.line ?? 1, model.getLineCount()) ?? 1;
     if (start > 1) {
       editor.setPosition({ lineNumber: start, column: 1 });
       editor.revealLineInCenter(start, monaco.ScrollType.Immediate);
@@ -182,7 +187,6 @@ export function MonacoEditor({
     }
 
     const content = editor.onDidChangeModelContent(() => {
-      if (!model) return;
       // Monaco's markers stay where they were set; move them to the lines the
       // note decorations tracked through the edit, so F8 and hovers stay true.
       const groups = groupsRef.current;
@@ -214,6 +218,11 @@ export function MonacoEditor({
       content.dispose();
       cursor.dispose();
       editor.dispose();
+      const drop = () => model.dispose();
+      if (memory) {
+        const { current: of } = documentRef;
+        memory.current = { documentId: of, editor: "monaco", state: model, drop };
+      } else drop();
       stopTheme();
       editorRef.current = notesRef.current = revealRef.current = null;
     };

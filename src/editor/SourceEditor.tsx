@@ -1,11 +1,12 @@
-import { Compartment, EditorState } from "@codemirror/state";
+import { historyField } from "@codemirror/commands";
+import { Compartment, EditorState, type Extension, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
 import "./editor.css";
 import { editorExtensions, flashLine, fromParent, setDiagnostics } from "./extensions";
-import { announceDiagnostics, clampLine, groupDiagnostics, minimalChange } from "./sync";
+import { announceDiagnostics, clampLine, groupDiagnostics, minimalChange, takeUndo } from "./sync";
 import type { SourceEditorProps } from "./types";
 
 /** How long a revealed line stays highlighted. */
@@ -55,6 +56,7 @@ export function SourceEditor({
   diagnostics,
   label,
   documentId,
+  undoMemory,
 }: SourceEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -70,7 +72,7 @@ export function SourceEditor({
   useLayoutEffect(() => {
     callbacks.current = { onChange, onCursorLine };
   });
-  const initial = useRef({ value, label, line: initialLine });
+  const initial = useRef({ value, label, line: initialLine, undoMemory });
   const labelRef = useRef(label);
   const diagnosticsRef = useRef(diagnostics);
   const documentRef = useRef(documentId);
@@ -98,10 +100,11 @@ export function SourceEditor({
         }
       }
     });
-    const create = (doc: string) =>
+    const create = (doc: string | Text, undo: Extension = []) =>
       EditorState.create({
         doc,
         extensions: [
+          undo,
           phraseCompartment.of(phrases()),
           editorExtensions({
             label: labelCompartment.of(labelAttrs(labelRef.current)),
@@ -112,7 +115,18 @@ export function SourceEditor({
     stateFor.current = create;
     // The shell can pass the line to start on (an editor switch keeps the
     // viewer's place); like a reveal, it lands in the middle of the pane.
-    let state = create(initial.current.value);
+    const memory = initial.current.undoMemory;
+    const kept = takeUndo(memory, "codemirror", documentRef.current) as {
+      doc: Text;
+      history: unknown;
+    } | null;
+    // The history fits the text it was left with; what changed since is applied below, as `value`.
+    let state = kept
+      ? create(
+          kept.doc,
+          historyField.init(() => kept.history),
+        )
+      : create(initial.current.value);
     const start = clampLine(initial.current.line ?? 1, state.doc.lines) ?? 1;
     if (start > 1) {
       state = state.update({ selection: { anchor: state.doc.line(start).from } }).state;
@@ -124,9 +138,17 @@ export function SourceEditor({
       view.dispatch({
         effects: EditorView.scrollIntoView(state.selection.main.head, { y: "center" }),
       });
-    syncedRef.current = initial.current.value;
+    syncedRef.current = kept ? kept.doc.toString() : initial.current.value;
     viewRef.current = view;
     return () => {
+      if (memory) {
+        const { doc } = view.state;
+        memory.current = {
+          documentId: documentRef.current,
+          editor: "codemirror",
+          state: { doc, history: view.state.field(historyField) },
+        };
+      }
       view.destroy();
       viewRef.current = stateFor.current = null;
     };

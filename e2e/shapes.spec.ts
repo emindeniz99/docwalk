@@ -374,6 +374,34 @@ test("forced colours choose the highlighter's tint, so Ink does not vanish on a 
   expect(stroke).toBe(forced ? highlight : "rgb(23, 24, 28)");
 });
 
+test("forced colours still show which pen colour is which", async ({ page }) => {
+  // The dot's fill is its whole meaning, and forced colours painted all three like their chips:
+  // three blank squares.
+  await page.emulateMedia({ forcedColors: "active" });
+  await ready(page, "/#summary/1");
+  const dots = page.locator(".docwalk-annotate-swatch-dot");
+  await expect(dots).toHaveCount(3);
+  const painted: number[][] = [];
+  for (const dot of await dots.all()) {
+    // What is on the screen, not the computed style, which each engine reports its own way.
+    const picture = (await dot.screenshot()).toString("base64");
+    painted.push(
+      await page.evaluate(async (data) => {
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+        context.drawImage(image, 0, 0);
+        return [...context.getImageData(image.width / 2, image.height / 2, 1, 1).data].slice(0, 3);
+      }, picture),
+    );
+  }
+  // Vermilion, blue and ink, as on any screen.
+  const [vermilion, blue, ink] = painted as [number[], number[], number[]];
+  expect(vermilion[0]).toBeGreaterThan(vermilion[2]! + 60);
+  expect(blue[2]).toBeGreaterThan(blue[0]! + 60);
+  expect(Math.max(...ink)).toBeLessThan(60);
+});
+
 test("the toolbar fits a 390 px wide phone, with the shapes, the highlighter and the line in More tools", async ({
   page,
 }) => {

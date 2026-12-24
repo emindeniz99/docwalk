@@ -7,6 +7,8 @@ import { docLink, ready } from "./helpers";
  * unscaled decks look fine in every unit test and only show in a real page.
  */
 
+const VIEWS = ["edit", "document", "map"] as const;
+
 async function headerFits(page: Page) {
   const header = page.locator(".docwalk-toolbar");
   const { scrollWidth, clientWidth } = await header.evaluate((el) => ({
@@ -78,6 +80,49 @@ test("on a 390 px phone the header fits, actions keep their names, and targets a
   await expect(page.getByRole("menuitem", { name: "Jump to slide or command" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /^Theme/ })).toBeVisible();
 });
+
+// The header keeps its title on one line and cuts it with an ellipsis, but the app's own column
+// grew to the whole title, 770 px on a phone, and clipped Share, Export and Present away.
+for (const [locale, title, present] of [
+  ["en", "A long title: payment platform redesign and the move to the new data centre", "Present"],
+  [
+    "tr",
+    "Uzun bir başlık: Ödeme altyapısının yeniden tasarımı ve veri merkezine taşınması",
+    "Sunum yap",
+  ],
+] as const) {
+  for (const width of [390, 360]) {
+    test(`a long title leaves the header within a ${width} px phone, in ${locale}`, async ({
+      page,
+    }) => {
+      await page.addInitScript((l) => localStorage.setItem("docwalk.locale", l), locale);
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(docLink(`# ${title}\n\nIntro.\n\n## One\n\nText.\n`));
+      await expect(page.locator(".docwalk-statusbar")).toContainText(/2 (slides|slayt)/);
+      await expect(page.locator("html")).toHaveAttribute("lang", locale);
+      for (const [i, view] of VIEWS.entries()) {
+        // The three views, by order: their names are translated.
+        await page.locator(".docwalk-toolbar-actions [role=radio]").nth(i).click();
+        await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", view);
+        await headerFits(page);
+        for (const control of await page
+          .locator(".docwalk-toolbar :is(button, [role=radio])")
+          .all())
+          await expect(control).toBeInViewport({ ratio: 1 });
+        const right = await page
+          .locator(":is(.docwalk-toolbar, .docwalk-main, .docwalk-statusbar)")
+          .evaluateAll((parts) => Math.max(...parts.map((el) => el.getBoundingClientRect().right)));
+        expect(right, view).toBeLessThanOrEqual(width);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      }
+      await expect(page.getByRole("button", { name: present, exact: true })).toBeInViewport({
+        ratio: 1,
+      });
+      // The whole title is still there to be read, cut by the eye only.
+      await expect(page.locator(".docwalk-doc-title > strong")).toHaveText(title);
+    });
+  }
+}
 
 test("presenting on a phone scales the slide to the screen instead of reveal's scroll view", async ({
   page,
