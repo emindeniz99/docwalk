@@ -1,3 +1,4 @@
+import { m } from "../paraglide/messages.js";
 import { MATH_DISPLAY_CLASS } from "../render/math";
 
 /** Pixels of overflow ignored, so sub-pixel rounding never raises a diagnostic. */
@@ -182,18 +183,83 @@ export async function slideFonts(root: ParentNode & Node, onLate?: () => void): 
 }
 
 /**
+ * Images that a view stopped waiting for, by address (decision 223): the image once one
+ * has come, and `null` until then. A later build waits for none of them again, and one
+ * that has come gives its size, so each can ask for one new build and no more.
+ */
+const lateImages = new Map<string, HTMLImageElement | null>();
+const addressOf = (img: HTMLImageElement) => img.currentSrc || img.src;
+
+/** Each image's wait, so that its time runs from the first call and not once per slide. */
+const imageWaits = new WeakMap<HTMLImageElement, Promise<boolean>>();
+
+/** Waits until every image under `root` is decoded, has failed or has had `FONT_TIMEOUT_MS`. */
+export async function imagesInTime(root: ParentNode): Promise<void> {
+  const waits = [...root.querySelectorAll<HTMLImageElement>("img[src]")].map((img) => {
+    if (lateImages.has(addressOf(img))) return true;
+    const wait = imageWaits.get(img) ?? inTime(img.decode());
+    imageWaits.set(img, wait);
+    return wait;
+  });
+  await Promise.all(waits);
+}
+
+const LOADING_FRAME = "docwalk-loading-frame";
+
+/** Puts a frame round an image that is still loading, which says so; `imageEnded` takes it off. */
+function frameLoading(img: HTMLImageElement): void {
+  const frame = document.createElement("span");
+  frame.className = LOADING_FRAME;
+  frame.dataset["docwalkLabel"] = m.render_image_loading();
+  if (img.alt) frame.dataset["docwalkAlt"] = img.alt;
+  // A <picture> chooses the source for an <img> that is its own child.
+  const picture = img.closest("picture") ?? img;
+  picture.replaceWith(frame);
+  frame.append(picture);
+  // On the document, for the copies too: pages, previews and thumbnails.
+  document.addEventListener("load", imageEnded, true);
+  document.addEventListener("error", imageEnded, true);
+}
+
+function imageEnded(event: Event): void {
+  if (event.target instanceof HTMLImageElement) unframeLoading(event.target);
+}
+
+/** Takes the "loading" frame off an image that has one. */
+export function unframeLoading(img: HTMLImageElement): void {
+  const frame = img.closest(`.${LOADING_FRAME}`);
+  frame?.replaceWith(...frame.childNodes);
+}
+
+/**
  * Wait until measurements mean something (decision 22): fonts loaded, every
  * image under `root` decoded (or failed) and its size pinned for the copies
  * pagination measures, then one animation frame so layout has run. Diagrams
  * must already be rendered by the caller; `releaseImageSizes` follows the
- * last measurement. `onLateFonts` runs when a font arrives after
- * `FONT_TIMEOUT_MS`: what was measured was in the fallback font.
+ * last measurement. `onLate` runs when a font or an image arrives after
+ * `FONT_TIMEOUT_MS`: what was measured was in the fallback font, or without
+ * the image (decisions 211 and 223).
  */
-export async function settled(root: ParentNode & Node, onLateFonts?: () => void): Promise<void> {
-  await slideFonts(root, onLateFonts);
-  const images = [...root.querySelectorAll<HTMLImageElement>("img[src]")];
-  await Promise.all(images.map((img) => img.decode().catch(() => undefined)));
-  for (const img of images) pinSize(img);
+export async function settled(root: ParentNode & Node, onLate?: () => void): Promise<void> {
+  await slideFonts(root, onLate);
+  await imagesInTime(root);
+  for (const img of root.querySelectorAll<HTMLImageElement>("img[src]")) {
+    const address = addressOf(img);
+    const arrived = img.complete ? img : lateImages.get(address);
+    if (arrived) {
+      pinSize(img, arrived);
+      continue;
+    }
+    lateImages.set(address, null);
+    frameLoading(img);
+    img.decode().then(
+      () => {
+        lateImages.set(address, img);
+        onLate?.();
+      },
+      () => undefined,
+    );
+  }
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 }
 
@@ -207,10 +273,12 @@ const PINNED = "data-docwalk-pinned";
  * blocks that the image pushes off it. A loaded image therefore keeps its size
  * where a copy reads it before loading: its ratio, and its width and height
  * when the author set neither. `releaseImageSizes` takes the pin off again.
+ * `loaded` is the image itself, or an earlier one from the same address while
+ * this one is still loading.
  */
-function pinSize(img: HTMLImageElement): void {
-  const { naturalWidth: width, naturalHeight: height } = img;
-  if (!img.complete || width === 0 || height === 0) return;
+function pinSize(img: HTMLImageElement, loaded: HTMLImageElement): void {
+  const { naturalWidth: width, naturalHeight: height } = loaded;
+  if (width === 0 || height === 0) return;
   img.style.aspectRatio = `auto ${width} / ${height}`;
   if (img.hasAttribute("width") || img.hasAttribute("height")) {
     img.setAttribute(PINNED, "ratio");
