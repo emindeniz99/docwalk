@@ -279,3 +279,6 @@ The first release.
 - A file dropped on a sketch stays in the sketch. A picture also raised
   "Choose a .md…" on the page behind it, and a Markdown file replaced the
   document there.
+- "Back to top" and other links to no heading leave the address alone in the
+  document view and on the map. They replaced a shared document in it, so a
+  reload showed the sample.

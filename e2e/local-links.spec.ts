@@ -37,3 +37,23 @@ test("the document view and the map show its words, with the address in a toolti
     await expect(page.locator(pane).getByRole("link", { name: "the notes" })).toHaveCount(0);
   }
 });
+
+for (const [view, pane] of [
+  ["Document", ".docwalk-document"],
+  ["Map", ".docwalk-map-pane"],
+] as const)
+  test(`${view}: a link to no heading leaves the address, which holds the document`, async ({
+    page,
+  }) => {
+    // "Back to top" is in many a README. The browser put `#top` over the document in the address,
+    // so the next reload, or the copied address, showed the sample. Slides never did.
+    const doc = docLink("# Talk\n\n## One\n\n[Back to top](#top) or [nowhere](#gone).\n");
+    await ready(page, doc);
+    await page.getByRole("radio", { name: view }).click();
+    for (const name of ["Back to top", "nowhere"]) {
+      await page.locator(pane).getByRole("link", { name }).click();
+      expect(new URL(page.url()).hash).toBe(doc.slice(1));
+    }
+    await page.reload();
+    await expect(page.locator(".docwalk-doc-title > strong")).toHaveText("Talk");
+  });
