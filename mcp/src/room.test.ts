@@ -556,6 +556,24 @@ describe("comments and pointing (decision 212)", () => {
     expect((await waiting).message).toContain(`Code: ${host.questions()[0]!.code}`);
   });
 
+  test("the presenter's answer to a stranger who borrowed this agent's request is not this agent's", async () => {
+    // The stranger sends the ids it saw with a key of its own, and is first. Taken as the
+    // answer, it would show the user a code that belongs to nobody.
+    const factory = relay();
+    const stranger = await createConsentKeys();
+    const options = await signing({
+      ask: async (request) => {
+        await host.conn.send(await host.ask({ ...request, key: stranger.publicKey }));
+        return host.ask(request);
+      },
+    });
+    const host = presenter(factory, "# Deck\n", () => false, options);
+    const { message } = await failed(agent(factory, host.link).listComments("codex"));
+    const [theirs, mine] = host.questions();
+    expect(message).toContain(`Code: ${mine!.code}`);
+    expect(message).not.toContain(theirs!.code);
+  });
+
   test("a yes that ends while the request is on its way is said, and the wait does not run out", async () => {
     // The agent has seen "allowed"; the presenter takes it back, or opens another document,
     // before the comments go out.
@@ -631,6 +649,13 @@ describe("comments and pointing (decision 212)", () => {
       expect(message, at).not.toContain(at);
       expect(message, at).toContain("list_slides");
     }
+  });
+
+  test("a presenter whose docwalk predates the question drops it, and the agent hears that it may be old", async () => {
+    const link = formatJoinUrl(BASE, "remote", await createPresenterCredentials());
+    const error = await failed(agent(relay(), link, 100).listComments("codex"));
+    expect(error.code).toBe("timeout");
+    expect(error.message).toContain("older than this tool");
   });
 
   test("a presenter whose docwalk predates the tools drops the request, and the agent hears that it may be old", async () => {
