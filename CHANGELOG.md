@@ -200,3 +200,6 @@ The first release.
 - What you type into a file of the browser workspace in the last half second
   before a reload or a closed tab is kept. It comes back in the file, or in
   a new file beside it when another tab changed the file in between.
+- When two tabs share the saved draft, the tab whose text was replaced says
+  so and can save its text again. It used to say "saved in this browser"
+  until a reload lost the text.

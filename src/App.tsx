@@ -736,7 +736,7 @@ export function App() {
       <span className="docwalk-source-label">{m.app_sample_banner()}</span>
     </p>
   ) : (
-    <SourceBanner source={doc.source} />
+    <SourceBanner source={doc.source} unsaved={inputs.draftAvailable} />
   );
 
   const followTheme = (

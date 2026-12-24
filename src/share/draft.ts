@@ -73,6 +73,21 @@ export function releaseDraft(): void {
   held = false;
 }
 
+/**
+ * Calls `taken` when another tab saves its document as the draft: this page
+ * holds the slot no longer, so its autosave leaves the other tab's text alone.
+ */
+export function onDraftTaken(taken: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    // An emptied slot is free, and the next save here takes it.
+    if (event.key !== DRAFT_STORAGE_KEY || event.newValue === null) return;
+    held = false;
+    taken();
+  };
+  globalThis.addEventListener("storage", onStorage);
+  return () => globalThis.removeEventListener("storage", onStorage);
+}
+
 /** True when saving now would replace a draft this page does not hold. */
 export function draftWouldBeReplaced(): boolean {
   return !held && loadDraft() !== null;
