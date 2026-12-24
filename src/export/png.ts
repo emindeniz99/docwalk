@@ -46,6 +46,20 @@ function keepNode(node: Node): boolean {
 }
 
 /**
+ * An image that is not shown (blocked, broken, too late) gives way to its alt text in the same
+ * dashed box. The browser draws that text itself, and the capture has no way to copy it.
+ */
+function spellOutMissing(page: HTMLElement): void {
+  for (const img of page.querySelectorAll("img")) {
+    if (img.hasAttribute("src") && img.naturalWidth > 0) continue;
+    const words = document.createElement("span");
+    words.className = "docwalk-blocked-image";
+    words.textContent = img.alt;
+    img.replaceWith(words);
+  }
+}
+
+/**
  * Each slide as a PNG at 2x (decision 9), drawn when the caller asks for the
  * next one. Each slide is mounted off-screen at deck size, so it renders
  * exactly as on the stage, then drawn with modern-screenshot. Fonts are
@@ -76,6 +90,7 @@ export async function* slidePictures(
       host.replaceChildren(page);
       await slideFonts(page);
       if (!(await imagesReady(page))) options.onMissing?.();
+      spellOutMissing(page);
       const blob = await domToBlob(page, {
         type: "image/png",
         scale: 2,

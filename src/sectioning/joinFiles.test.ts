@@ -524,7 +524,7 @@ describe("an unfinished file ends where it ends", () => {
     // The document view shows every file of the deck, one below the other.
     const alone = documentHtml(parseMarkdown(joinFiles([file("b.md", "# B\n\nafter\n")]).markdown));
     const html = documentHtml(d.root);
-    expect(html.slice(html.indexOf('<h1 id="user-content-b~b">'))).toBe(alone);
+    expect(html.slice(html.indexOf('<h1 id="user-content-b~b"'))).toBe(alone);
   });
 });
 

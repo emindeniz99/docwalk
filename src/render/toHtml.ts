@@ -135,6 +135,44 @@ export function remoteImageUrl(src: string): string | null {
   return null;
 }
 
+const DIRECTED = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol"]);
+
+/**
+ * Each block of text takes its direction from its own first letter, as GitHub sets it (decision
+ * 234): left to right, an Arabic sentence with an English word in it showed its parts in the wrong
+ * order. A direction the author set holds for everything inside it.
+ */
+function rehypeTextDirection() {
+  return (tree: HastRoot) => {
+    visit(tree, "element", (node: Element, _index, parent) => {
+      if (node.properties["dir"]) return SKIP;
+      // A list looks past text with a `dir` of its own: with one on the paragraphs of its items it
+      // found no letter, and the bullets stood at the far side.
+      const inItem = parent?.type === "element" && parent.tagName === "li";
+      if (DIRECTED.has(node.tagName) && !(node.tagName === "p" && inItem))
+        node.properties["dir"] = "auto";
+      return undefined;
+    });
+  };
+}
+
+/**
+ * A link beside the document (`other.md`, `/docs/x.md`, an empty one) has no page here: the
+ * browser would resolve it against docwalk's own address and open docwalk again in place of
+ * the talk. It becomes its words, with the address in the tooltip (decision 232).
+ */
+function rehypeUnlinkLocal() {
+  return (tree: HastRoot) => {
+    visit(tree, "element", (node: Element) => {
+      const { href, ...rest } = node.properties;
+      if (node.tagName !== "a" || typeof href !== "string") return;
+      if (href.startsWith("#") || remoteImageUrl(href) !== null) return;
+      node.tagName = "span";
+      node.properties = href && !rest["title"] ? { ...rest, title: href } : rest;
+    });
+  };
+}
+
 /**
  * Remote images leak the viewer's IP address to the image host, and docwalk
  * has no proxy. So the sanitizer is the gate (decision 33): it moves a
@@ -171,6 +209,8 @@ function rehypeBlockRemoteImages(options: HtmlOptions = {}) {
         ? node.properties["className"]
         : [];
       node.properties["className"] = [...classes, BLOCKED_IMAGE_CLASS];
+      // The page loads images over https alone (decision 33), so a button here would do nothing.
+      if (!/^https:/i.test(remote)) return;
       const alt = typeof node.properties["alt"] === "string" ? node.properties["alt"] : "";
       const host = URL.canParse(remote) ? new URL(remote).host : m.render_another_site();
       const label = alt ? m.render_load_image_alt({ alt, host }) : m.render_load_image({ host });
@@ -320,7 +360,8 @@ function citedDefinitions(
  * 4. rehype-github-alert turns `> [!NOTE]` quotes into alerts. It runs after
  *    the sanitizer (decision 25), so the alert markup it adds is ours and the
  *    schema needs no class or SVG allowances that raw HTML could then forge;
- * 5. the remote image gate (decision 33);
+ * 5. the remote image gate (decision 33), links that lead nowhere (decision 232) and
+ *    the direction of the text (decision 234);
  * 6. task list marks: the checkbox remark-rehype writes is replaced before
  *    the sanitizers and drawn after them (decision 86).
  *
@@ -364,6 +405,8 @@ export function nodesToHtml(nodes: RootContent[], options: RenderContext = {}): 
       .use(rehypeDrawTasks(nonce))
       .use(rehypeGithubAlert)
       .use(rehypeLocalizeAlertTitles)
+      .use(rehypeTextDirection)
+      .use(rehypeUnlinkLocal)
       .use(rehypeBlockRemoteImages, options)
       .use(rehypeStringify);
     // remark-rehype builds a new tree, so a failed run leaves `root` intact for the retry.

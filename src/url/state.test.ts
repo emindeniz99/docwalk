@@ -202,6 +202,22 @@ describe("formatViewerUrl", () => {
   });
 });
 
+describe("?loop= (decision 241)", () => {
+  test("only the value the app writes turns the loop on, so a stray parameter never changes a talk", () => {
+    expect(parse("/?loop=on").loop).toBe(true);
+    const stray = ["", "?loop", "?loop=", "?loop=off", "?loop=ON", "?loop=1", "?loop=on,on"];
+    expect(stray.filter((query) => parse(`/${query}`).loop)).toEqual([]);
+  });
+
+  test("off leaves the parameter out, and a field left out leaves the link as it was", () => {
+    const written = (query: string, state: Partial<ViewerUrlState>) =>
+      formatViewerUrl(new URL(`/${query}`, BASE), state).search;
+    expect(written("?src=x", { loop: true })).toBe("?src=x&loop=on");
+    expect(written("?src=x&loop=on", { loop: false })).toBe("?src=x");
+    expect(written("?loop=on", { level: 2 })).toBe("?loop=on&level=2");
+  });
+});
+
 describe("format then parse round-trips every valid state", () => {
   // Includes 4-byte characters (𝒜 encodes to 12) and ids up to the 200 cap.
   const slugChar = fc.constantFrom(...Array.from("abcxyz019-_éıß日本‿ⓐ𝒜"));
@@ -227,6 +243,7 @@ describe("format then parse round-trips every valid state", () => {
       view: fc.option(fc.constantFrom("edit", "document", "map", "present", "presenter" as const)),
       sections: fc.option(fc.uniqueArray(shortId, { minLength: 1, maxLength: 5 })),
       frame: fc.option(sectionId),
+      loop: fc.boolean(),
     })
     .map((s) => (s.address === null ? { ...s, frame: null } : s)) as fc.Arbitrary<ViewerUrlState>;
   const unrelated = fc.constantFrom(

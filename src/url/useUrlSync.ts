@@ -20,6 +20,8 @@ export interface UrlSyncOptions {
    * `?sections=`.
    */
   sections?: readonly string[] | null | undefined;
+  /** Loop the deck (decision 241). Left out by a page that does not manage it. */
+  loop?: boolean | undefined;
   /** Called once on mount when the URL carries a valid `?level=`. */
   onLevel: (level: NonNullable<ViewerUrlState["level"]>) => void;
   /** Called once on mount when the URL carries a valid `?view=`. */
@@ -64,6 +66,11 @@ function currentState(): ViewerUrlState | undefined {
 /** The valid `?sections=` the page was opened with, or `null`; the app seeds its state from it. */
 export function readInitialSections(): string[] | null {
   return currentState()?.sections ?? null;
+}
+
+/** Whether the page was opened with `?loop=on` (decision 241); the app seeds its state from it. */
+export function readInitialLoop(): boolean {
+  return currentState()?.loop ?? false;
 }
 
 /** The section of the slide address the page was opened with, or `null`; a link's frame lies in it (decision 153). */
@@ -132,6 +139,7 @@ export function useUrlSync({
   view,
   sections,
   frame,
+  loop,
   onLevel,
   onView,
   onFrame,
@@ -169,6 +177,14 @@ export function useUrlSync({
     reflectedFrame.current = frame;
     if (frame !== undefined) replaceUrl({ frame });
   }, [frame]);
+
+  // The loop (decision 241): the app seeds it from the link, so only a switch is written.
+  const reflectedLoop = useRef(loop);
+  useEffect(() => {
+    if (loop === reflectedLoop.current) return;
+    reflectedLoop.current = loop;
+    if (loop !== undefined) replaceUrl({ loop });
+  }, [loop]);
 
   // The choice of sections: written only when it changes, and compared by
   // content because the app may hand over a new array with the same ids.

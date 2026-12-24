@@ -45,6 +45,14 @@
   color: var(--dw-color-primary-ink);
 }
 
+/* Code and diagrams run left to right in any text: "code()" in an Arabic list read "()code". */
+:is(.docwalk-slide-body, .docwalk-document) :is(code, pre, .docwalk-diagram) {
+  direction: ltr;
+  /* A list item hands its own side down, as `right`. */
+  text-align: start;
+  unicode-bidi: isolate;
+}
+
 /*
  * A long address or identifier breaks at the end of the line instead of running off the page,
  * where a reader could not get at the rest. `break-word`, not `anywhere`: a table's columns then

@@ -14,6 +14,7 @@ import type { HeadingDepth } from "../sectioning/sectionize";
  *   ?view=edit|document|map|present|presenter
  *   ?sections=<id>,<id>     the sections to present (decision 100)
  *   ?frame=<id>             the map's current frame, beside view=map (decision 153)
+ *   ?loop=on                forward from the last slide shows the first (decision 241)
  */
 
 export interface ViewerUrlState {
@@ -30,4 +31,6 @@ export interface ViewerUrlState {
    * it lies in. Only the map reads it; the other views ignore it.
    */
   frame: string | null;
+  /** Forward from the last slide shows the first (decision 241). */
+  loop: boolean;
 }

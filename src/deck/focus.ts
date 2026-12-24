@@ -404,7 +404,8 @@ function diagramStage(stage: HTMLElement, diagram: HTMLElement, close: () => voi
     emitFocus({ kind: "view", ...view }),
   );
   // Canvas mode (decision 54): the app opens the sketch dialog, lazily, in place of this view.
-  const source = diagram.dataset["source"];
+  // A follow screen has no sketch dialog, so no button that would open one (decision 233).
+  const source = diagram.closest('[data-view="follow"]') ? undefined : diagram.dataset["source"];
   const count = nodesInDiagram(copy).length;
   const tour =
     count >= TOUR_MIN_NODES

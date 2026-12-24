@@ -108,7 +108,9 @@ export function PresenterView({ channel }: PresenterViewProps) {
 
   const addresses = state?.addresses ?? NO_ADDRESSES;
   const index = state ? addresses.indexOf(state.current) : -1;
-  const nextAddress = index >= 0 ? addresses[index + 1] : undefined;
+  // After the last slide comes the first when the deck loops (decision 241).
+  const after = index + 1 === addresses.length && index > 0 && state?.loop ? 0 : index + 1;
+  const nextAddress = index >= 0 ? addresses[after] : undefined;
 
   // The build reads which slides to do first as it goes, so a slide change
   // during a long build brings that slide's preview forward.
@@ -243,7 +245,7 @@ export function PresenterView({ channel }: PresenterViewProps) {
           <Button
             className="docwalk-presenter-control"
             aria-label={m.presenter_next()}
-            isDisabled={!state || (index >= 0 && index >= addresses.length - 1)}
+            isDisabled={!state || (index >= 0 && nextAddress === undefined)}
             onPress={() => step(1)}
           >
             <ChevronRight size={22} aria-hidden="true" />

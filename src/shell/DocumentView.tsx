@@ -96,13 +96,14 @@ export function DocumentView({
     const stopClickToLoad = enableClickToLoad(el);
     // Content ids carry GitHub's `user-content-` prefix and links do not, so
     // `#retry-budget` and footnote links are resolved here, as GitHub's page
-    // script does. A link with no target here keeps its default behaviour.
+    // script does. A link with no target here does nothing, as on a slide: its
+    // fragment would replace the document in the address (`#doc=`).
     const onClick = (event: MouseEvent) => {
       const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
-      const target = link && fragmentTarget(el, link.getAttribute("href") ?? "");
-      if (!target) return;
+      if (!link) return;
       event.preventDefault();
-      focusTarget(target);
+      const target = fragmentTarget(el, link.getAttribute("href") ?? "");
+      if (target) focusTarget(target);
     };
     el.addEventListener("click", onClick);
     // Diagrams, code blocks, tables and loaded images open the focus view, as on a slide

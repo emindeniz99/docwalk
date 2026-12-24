@@ -83,6 +83,8 @@ export function appCommands({
   agenda,
   sectionProgress,
   slideTone,
+  loop,
+  setLoop,
   resolved,
   setLevel,
   locale,
@@ -128,6 +130,8 @@ export function appCommands({
   agenda: boolean;
   sectionProgress: boolean;
   slideTone: boolean;
+  loop: boolean;
+  setLoop: (on: boolean) => void;
   resolved: string;
   setLevel: (level: LevelOption) => void;
   locale: Locale;
@@ -235,6 +239,9 @@ export function appCommands({
     slideTone
       ? { id: "tone-off", label: m.cmd_tone_off(), run: () => setSlideTone(false) }
       : { id: "tone-on", label: m.cmd_tone_on(), run: () => setSlideTone(true) },
+    loop
+      ? { id: "loop-off", label: m.cmd_loop_off(), run: () => setLoop(false) }
+      : { id: "loop-on", label: m.cmd_loop_on(), run: () => setLoop(true) },
     {
       id: "level-auto",
       label: m.level_command({ level: m.level_auto_resolved({ resolved }) }),
