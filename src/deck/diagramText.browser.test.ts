@@ -58,7 +58,7 @@ function wordsOnScreen(root: HTMLElement): Word[] {
       range.setStart(node, match.index);
       range.setEnd(node, match.index + match[0].length);
       const box = range.getBoundingClientRect();
-      // The branch a <switch> does not take has no box.
+      // The branch a <switch> does not take has no box (in Chromium, which runs this file).
       if (box.width === 0) continue;
       words.push({
         word: match[0],
