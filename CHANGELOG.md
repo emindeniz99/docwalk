@@ -17,12 +17,16 @@ The first release.
 - Slides from an unmodified GitHub Markdown file: the slide level comes from
   Pandoc's rule or your choice, a lone H1 becomes the cover, and slides are
   addressed by section (`<section-id>/<n>`) so links survive edits.
+- YAML front matter (`---`, `status: accepted`, `---` at the top of a file)
+  shows as a table in the document view and on the map, as on GitHub, and
+  makes no slide. Its `title` names a document without an H1.
 - Semantic pagination: an overflowing slide splits at sub-headings, then at
   paragraphs, list items and table rows, with "· continued" titles and
   repeated table headers. Code blocks, diagrams and images stay whole, and
   one taller than a slide gets a visible note.
 - Mermaid diagrams in strict mode, fitted from their viewBox, with diagram
-  focus: zoom, pan, pen and laser.
+  focus: zoom, pan, pen and laser. Labels that Mermaid writes as HTML show
+  as SVG text, and a formula in a label shows its source.
 - An editor view with live preview, outline, command palette and slide
   overview; a GitHub-style document view; presentation mode.
 - A presenter window on the same machine; a phone remote and follow-along
@@ -160,6 +164,15 @@ The first release.
   a file another tab changed or deleted. Save refuses to write over a local
   file it cannot read, and the zip export refuses to leave out files past the
   listing cap.
+- "Open files as one deck" in a folder's menu, the Files menu and the
+  palette presents the Markdown files of one folder together, a README first
+  and then in the list's order, without subfolders. Each file opens with its
+  title and without its front matter, links between the files go to their slides, and what one file
+  defines or leaves open does not reach the next. The deck follows its files,
+  and a file that comes or goes leaves the slide on screen, marks and shared
+  links where they are. A file that cannot be read is left out and named. The
+  deck is read-only: comments are off, marks last until you leave it and stay
+  out of exports, and a press on a file in the source pane opens it.
 - `docwalk-mcp`, a local MCP server through which a coding agent reads the
   presenter's document, moves the deck and, when allowed, edits it.
 - English and Turkish UI.
@@ -172,6 +185,9 @@ The first release.
 
 ### Fixed
 
+- A section chosen in the outline right after an edit stays on screen. The
+  outline stood empty while the slides were rebuilt, so a click there was
+  lost, and the preview then went back to the section of the cursor.
 - A link that opens the document view or the map no longer shows an error in
   place of a Git graph or an architecture diagram, and no diagram takes the
   title or the nodes of another. A diagram that never finishes gives way to

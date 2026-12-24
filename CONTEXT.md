@@ -79,6 +79,16 @@ and pan on a canvas; code and tables scroll and zoom by type size. One
 dialog, toolbar, Tab trap and focus return serve all four (87). Code:
 `src/deck/focus.ts`, `focusTargets.ts`.
 
+**Folder deck**: the Markdown files of one workspace folder shown as one
+read-only deck, a README first, then in the file list's order. Its text is
+**joined** from the files so that each reads as it does alone, and every
+file opens with an H1 slide. An anchor in it is the **file's name**, a `~`
+and the heading's anchor in its file (`0003-read-replica~context`), so a
+file that comes or goes moves no other file's slides. It has no document identity: comments are off,
+and marks and moved frames last until the reader leaves it (215). Code:
+`joinFiles`, `fileAnchor`, `src/workspace/folderDeck.ts`, document source
+`{ kind: "folder-deck" }`.
+
 **Frame**: one section of the map's plan, drawn as a box on the map: a
 heading at the document's slide level or one below it, or a part cut by a
 thematic break. Its id is the heading's anchor. The map has one **current
@@ -86,6 +96,12 @@ frame**. The slide address stays the deck section that holds the frame's
 first line; `?frame=<id>` in the link and `frame` in the room's state name
 the frame inside it, only while the map shows (140, 145, 153). Code:
 `MapFrame`, `MapView`, `src/map/route.ts`.
+
+**Front matter**: the YAML block between two `---` lines that a file may open
+with: the document's metadata, not Markdown and not a slide. The document
+view and the map's first frame show it as a table, and its `title` names a
+document whose first heading is no H1 (217). Code: `frontMatter`,
+`frontMatterTable`.
 
 **Full mode**: a deployment with the Worker, so `/api` exists: OAuth and
 remote control (37, 38). Opposite: **static mode**.
@@ -297,6 +313,7 @@ Add a row here before introducing a new one.
 | walkthrough recording       | video kaydı                 | "kaydı durdur"; saved marks stay "kayıtlı" |
 | agenda (slide)              | gündem (slaydı)             | "slaydı", as "slayt" softens               |
 | map (the view)              | harita                      | not "kanvas" (sketch), "genel bakış"       |
+| front matter                | belge bilgileri             | the table's name for screen readers        |
 | frame (on the map)          | çerçeve                     | one section of the map; not "slayt"        |
 | arrange frames              | çerçeveleri yerleştir       | not "düzenle", which means edit            |
 | layout (of the map)         | yerleşim                    | "sıfırla" resets it                        |
@@ -320,6 +337,7 @@ Add a row here before introducing a new one.
 | comment, resolved, orphaned | yorum, çözüldü, sahipsiz    |                                            |
 | quote (selected words)      | sözcükler                   | "seçili metin" for the selection itself    |
 | workspace, local folder     | çalışma alanı, yerel klasör |                                            |
+| files as one deck           | dosyalar tek sunumda        | "tek sunum olarak aç" for the action       |
 | draft                       | taslak                      |                                            |
 | editor                      | düzenleyici                 | CodeMirror and Monaco keep their names     |
 | token                       | erişim anahtarı             | "anahtar" once the context is clear        |

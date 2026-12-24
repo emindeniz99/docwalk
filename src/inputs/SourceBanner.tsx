@@ -37,6 +37,8 @@ function hostOf(url: string): string {
 
 function describe(source: DocumentSource): { Icon: LucideIcon; label: ReactNode } | null {
   switch (source.kind) {
+    // App shows a folder deck with src/workspace/DeckBanner (decision 215).
+    case "folder-deck":
     case "sample":
       return null;
     case "paste":

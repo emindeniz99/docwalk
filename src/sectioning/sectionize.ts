@@ -2,6 +2,8 @@ import GithubSlugger, { slug } from "github-slugger";
 import type { Heading, Root, RootContent } from "mdast";
 import { toString } from "mdast-util-to-string";
 import { SKIP, visit } from "unist-util-visit";
+import { filesOf } from "./fileAnchors";
+import { frontMatter, type FrontMatterEntry } from "./frontMatter";
 import { settleInlineMath } from "./math";
 import { onlyComments, onlyCommentsOrSpace } from "./notes";
 import { markdownReader } from "./syntax";
@@ -56,6 +58,14 @@ export interface SectionPlan {
    * the first slide.
    */
   leadingComments: RootContent[];
+  /** The document's metadata, for the document view and the map; no slide shows it (decision 217). */
+  frontMatter: readonly FrontMatterEntry[];
+}
+
+declare module "mdast" {
+  interface RootData {
+    frontMatter?: readonly FrontMatterEntry[];
+  }
 }
 
 /**
@@ -67,10 +77,19 @@ export function headingText(heading: Heading): string {
   return toString(heading).replace(/\s+/g, " ").trim();
 }
 
-/** The Markdown tree. GitHub's math forms become `math` and `inlineMath` nodes (decision 101). */
+/**
+ * The Markdown tree. GitHub's math forms become `math` and `inlineMath` nodes (decision 101).
+ * Front matter is no Markdown: it goes to the root's `data` and its lines are read as blank ones,
+ * so every node keeps its line and offset in `markdown` (decision 217).
+ */
 export function parseMarkdown(markdown: string): Root {
-  const tree = markdownReader(true).parse(markdown);
-  settleInlineMath(tree, markdown);
+  const front = frontMatter(markdown);
+  const text = front
+    ? markdown.slice(0, front.end).replace(/[^\r\n]/g, " ") + markdown.slice(front.end)
+    : markdown;
+  const tree = markdownReader(true).parse(text);
+  settleInlineMath(tree, text);
+  if (front) tree.data = { frontMatter: front.entries };
   return tree;
 }
 
@@ -163,9 +182,27 @@ export function anchoredHeadings(root: Root): Heading[] {
  * in document order), or a `fallbackHeadingId` when GitHub's would be empty.
  * The sections take their ids from here, and the renderer writes them as
  * `id="user-content-<anchor>"`, so a link to a sub-heading can find the
- * slide that holds it.
+ * slide that holds it. In a folder deck's text each file's anchors are counted
+ * alone and carry its name (decision 215).
  */
 export function headingIds(root: Root): Map<Heading, string> {
+  const files = new Map<string, RootContent[]>();
+  for (const { before, nodes } of filesOf(root)) {
+    // A file named twice is one file: its anchors go on counting.
+    const all = files.get(before);
+    if (all) for (const node of nodes) all.push(node);
+    else files.set(before, nodes);
+  }
+  const ids = new Map<Heading, string>();
+  for (const [before, children] of files) {
+    for (const [heading, id] of anchorsOf({ type: "root", children }))
+      ids.set(heading, `${before}${id}`);
+  }
+  return ids;
+}
+
+/** `headingIds` for text of one file. */
+function anchorsOf(root: Root): Map<Heading, string> {
   const slugger = new GithubSlugger();
   const ids = new Map<Heading, string>();
   const empty: Heading[] = [];
@@ -336,7 +373,15 @@ export function sectionize(
   if (last) last.nodes.push(...hidden.flatMap((s) => s.nodes));
   // Nothing else to show: the part that carries the heading's title keeps its slide.
   else if (hidden.length > 0) keep(hidden.pop()!);
-  return { levels, titleHeading, sections: kept, headingIds: slugs, definitions, leadingComments };
+  return {
+    levels,
+    titleHeading,
+    sections: kept,
+    headingIds: slugs,
+    definitions,
+    leadingComments,
+    frontMatter: root.data?.frontMatter ?? [],
+  };
 }
 
 function lineOf(node: RootContent): number {

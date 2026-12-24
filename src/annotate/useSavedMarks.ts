@@ -9,6 +9,8 @@ const PROBLEM: Record<MarksProblem, () => string> = {
   failed: m.marks_save_failed,
 };
 
+const unsavedMarks = () => new DocumentMarks("", [], null, () => {});
+
 const noSubscription = () => () => {};
 
 interface SavedMarksApi {
@@ -32,6 +34,7 @@ export function useSavedMarks({
   documentKey,
   legacyKey = null,
   unidentified,
+  documentId,
   enabled,
   setNotice,
 }: {
@@ -40,11 +43,15 @@ export function useSavedMarks({
   legacyKey?: string | null;
   /** The document cannot get a key (no `crypto.subtle`): marks stay in memory and nothing is saved. */
   unidentified: boolean;
+  /** Changes with each document opened: marks of one without a key must not show on the next. */
+  documentId: number;
   enabled: boolean;
   setNotice: (notice: Notice | null) => void;
 }): SavedMarksApi {
   const [store] = useState(() => (enabled ? openMarksStore() : null));
-  const [unsaved] = useState(() => new DocumentMarks("", [], null, () => {}));
+  const unsavedFor = unidentified ? documentId : null;
+  const [unsaved, setUnsaved] = useState(() => ({ id: unsavedFor, marks: unsavedMarks() }));
+  if (unsaved.id !== unsavedFor) setUnsaved({ id: unsavedFor, marks: unsavedMarks() });
   const [loaded, setLoaded] = useState<DocumentMarks | null>(null);
   const notify = useRef(setNotice);
   // Read when a document's marks load, not a reason to load them again.
@@ -72,7 +79,8 @@ export function useSavedMarks({
     };
   }, [store, documentKey, loaded, onProblem]);
 
-  const marks = !enabled || unidentified ? unsaved : loaded?.doc === documentKey ? loaded : null;
+  const marks =
+    !enabled || unidentified ? unsaved.marks : loaded?.doc === documentKey ? loaded : null;
   const subscribe = useCallback(
     (onChange: () => void) => (marks ? marks.subscribe(onChange) : noSubscription()),
     [marks],

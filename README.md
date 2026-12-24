@@ -51,6 +51,8 @@ lists every settled design decision.
   its sub-headings, then at paragraphs, list items and table rows, with
   "· continued" titles and repeated table headers. A code block, diagram or
   image taller than a slide gets a visible note.
+- YAML front matter, as in an ADR or a docs site page, is a table above the
+  text in the document view and on the map, as on GitHub. It makes no slide.
 - Three views: an editor with a live slide preview and an outline, a
   document view that renders the file as GitHub would, and presentation
   mode. ⌘K or Ctrl+K opens a command palette that finds a slide by its title
@@ -149,6 +151,10 @@ lists every settled design decision.
   with templates and zip import and export. In Chromium you can open a local
   folder instead: docwalk reloads files that change on disk and writes only
   when you save.
+- A folder of files as one deck: an ADR folder, or a design in several
+  files. Choose "Open files as one deck" in the folder's menu. A README goes
+  first, links between the files go to their slides, and the deck follows
+  edits to the files. The deck is read-only: open a file to edit or comment.
 - Share links: `?src=` and `?repo=` links for files on GitHub, or the whole
   document compressed into the link's fragment.
 - English and Turkish UI, switched in More actions › Language.
