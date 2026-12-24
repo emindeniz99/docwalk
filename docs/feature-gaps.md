@@ -153,7 +153,7 @@ effort and rule fit.
 6. **Slide tone.** Small, and it serves a blind or low-vision presenter, whom the WCAG target covers.
 7. **Richer MCP tools.** Comments and pointing at a node for agents; Slidev's MCP covers notes and reordering, and runs over stdio.
 8. **Present a workspace folder as one deck.** ADR folders and multi-file designs, as a viewer action with no include syntax.
-9. **Local walkthrough recording.** Async review for other time zones; the file stays on the machine.
+9. **Local walkthrough recording.** Async review for other time zones; the file stays on the machine. Built without the camera overlay on 2026-12-24 (decision 219, `feat/recording`).
 10. **Presenter polish:** hide the idle cursor, projector colour filters and an advance debounce, a day's work each.
 
 Next tier: transitions with reduced motion; image auto-stretch; a dark slide (needs a row against

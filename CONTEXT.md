@@ -236,6 +236,12 @@ searched (81). Code: `SlideInfo.text`, `searchText`.
 **Title slide**: a slide for a heading above the base level that has its own
 content (15).
 
+**Walkthrough recording**: one video file of the presented deck and the
+presenter's voice, built in the browser and saved as a download (219). The
+capture is restricted to the deck's element, or to the focus view while one
+is open; what stands outside it is never in the picture. It ends with the
+presentation. Code: `src/record/`, `openCapture`, `canRecord`.
+
 **Wake lock**: the browser's Screen Wake Lock, held while presenting and
 while the presenter window is open, so the screen does not dim. It fails
 without a message when the API is missing or refuses (80). Code:
@@ -288,6 +294,7 @@ Add a row here before introducing a new one.
 | section progress            | bölüm ilerlemesi            | the mark reads "Bölüm 3 / 8"               |
 | slide overview              | slaytlara genel bakış       |                                            |
 | slide tone                  | slayt sesi                  | the switch says "ses çal"                  |
+| walkthrough recording       | video kaydı                 | "kaydı durdur"; saved marks stay "kayıtlı" |
 | agenda (slide)              | gündem (slaydı)             | "slaydı", as "slayt" softens               |
 | map (the view)              | harita                      | not "kanvas" (sketch), "genel bakış"       |
 | frame (on the map)          | çerçeve                     | one section of the map; not "slayt"        |

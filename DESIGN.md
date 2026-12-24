@@ -456,6 +456,9 @@ phone controls. Pills (`full`) are only for status chips.
   fill frame the bar is a `stage` strip over the top of the slide, on the
   card the slide takes its room; the first time, a `stage-raised` pill at the
   bottom of the stage says how to bring them back.
+- **Recording mark** (decision 219): a `stage-raised` pill in the bottom start
+  corner with a `primary` dot and the time recorded, on the presenter's screen
+  only; Stop recording is a stage control beside Exit.
 - **Slide overview** (O, or the grid button beside the slide counter): every
   page as a white thumbnail on the stage, numbered, with a `stage-note`
   "Note" chip on flagged pages. The current slide has an accent border and a

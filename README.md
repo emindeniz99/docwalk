@@ -71,6 +71,12 @@ lists every settled design decision.
   present, low on the first slide and higher towards the last, for a
   presenter who cannot see the screen. It comes from the computer that shows
   the slides. Off by default.
+- More actions › Record a walkthrough makes one video file of the slides you
+  present, your marks and laser, and your voice, for colleagues who could not
+  be there. The browser records the deck alone: notices, the palette and the
+  presenting bar stay out of the picture, and so do speaker notes and
+  comments. Press Stop recording, or leave the presentation, and the file
+  lands in your downloads. In Chrome and Edge on a computer.
 - Drawing: a pen (P), a see-through highlighter (H), an arrow (A), a
   straight line (S; Shift keeps it level, upright or at 45 degrees), a
   rectangle (R), an ellipse (C), an eraser (E) and a laser (L). W opens a whiteboard, a blank page over the
@@ -251,6 +257,9 @@ the phone remote, the editor choice and the language.
   only when you click them or switch on "Always load remote images".
 - A pasted GitHub token stays in `sessionStorage` for that tab. Sign-in
   through the GitHub App asks for read access to the repositories you pick.
+- A recorded walkthrough is built in your browser and saved as a download on
+  your device. docwalk asks for the tab and the microphone only when you start
+  one, and lets go of both when it ends.
 - Fonts come from the build, not a font CDN.
 
 ## Browser support
@@ -258,6 +267,10 @@ the phone remote, the editor choice and the language.
 docwalk targets Baseline widely available features, with Safari 17.4 as the
 floor. CI runs the end-to-end suite on Chromium, Firefox and WebKit.
 
+- Recording a walkthrough needs Element Capture, which keeps everything but
+  the deck out of the video: Chrome and Edge 132 or later on a computer.
+  Firefox, Safari and phones do not have it, and docwalk hides the action
+  there.
 - Local folders need the File System Access API, so only Chromium-based
   browsers offer them.
 - The browser workspace needs writable OPFS files: Safari 26 or later, and

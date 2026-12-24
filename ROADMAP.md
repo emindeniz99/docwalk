@@ -1043,6 +1043,20 @@ smallest first; each needs a failing test before code:
   opened a file in PowerPoint, Keynote or Google Slides; how PowerPoint's
   outline, accessibility checker and "use destination theme" treat the title
   above the slide; a Cancel for the PNG export.
+- Recording a walkthrough, built 2026-12-24 on `feat/recording` (decision
+  219; the row waits for the owner): the presented deck, marks, laser and
+  focus views with the presenter's voice in one 1080p file, saved on the
+  device, in desktop Chrome and Edge. Tests:
+  `src/record/RecordPart.browser.test.ts` (the browser's capture stood in
+  for) and `e2e/record.spec.ts` (a real capture in full Chromium, the file
+  played back and compared). Left for later: a camera overlay, pause, a
+  microphone level before the start, recording the presented map, a total
+  length written into the MP4 (Windows 11's Media Player is reported to need
+  one to seek), and other browsers once they have Element Capture. Not
+  checked by hand: Chrome's and Edge's real prompts, a real microphone, the
+  mouse cursor in the picture, H.264 with AAC on Windows and macOS, the file
+  in QuickTime, Media Player and a chat app, a talk of half an hour, a
+  screen reader during a recording.
 - Slide tone and idle cursor, built 2026-12-23 on `feat/presenter-polish`
   (decisions 209 and 210, merged; the rows wait for the owner): an
   opt-in tone on each slide change while presenting, from C4 on the first

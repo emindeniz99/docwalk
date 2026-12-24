@@ -81,6 +81,11 @@ The first release.
   Code blocks are searched; diagrams and speaker notes are not.
 - The screen stays awake while you present and while the presenter window is
   open, where the browser supports the Screen Wake Lock API.
+- Record a walkthrough, in More actions and the palette: the presented
+  slides, your marks and laser, and your voice in one 1080p video file, saved
+  on your device and sent nowhere. Notices, the presenting bar, speaker notes
+  and comments stay out of the picture. In Chrome and Edge 132 or later on a
+  computer.
 - A slide tone for blind and low-vision presenters: with More actions › Play
   a tone on each slide change, or Slide tone in the palette, each slide you
   move to while presenting plays a soft tone that rises through the deck.

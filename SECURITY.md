@@ -46,6 +46,13 @@ protects:
   "Always load remote images" setting. A `?src=` link to a host other than
   GitHub's raw and gist hosts asks before fetching. docwalk sends no
   analytics or telemetry.
+- **The presenter's tab and microphone.** docwalk asks for them only after
+  "Continue" in the Record a walkthrough dialog, and stops both when the
+  recording ends or the dialog closes. It accepts a capture of its own tab
+  only, restricted to the deck's element, and drops any other tab, window or
+  screen before it asks for the microphone. The file is built in memory and
+  saved as a download. The deployed site's `Permissions-Policy` allows the
+  microphone to docwalk's own origin (`microphone=(self)`) and no camera.
 - **GitHub credentials.** A pasted token lives in `sessionStorage` for one
   tab. Sign-in uses a GitHub App with read access to the repositories the
   user picks, PKCE and a fixed redirect URI. The Worker exchanges codes,
