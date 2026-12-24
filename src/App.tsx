@@ -26,6 +26,7 @@ import { Deck, type DeckReport } from "./deck/Deck";
 import { observeFocus } from "./deck/focusEvents";
 import { COARSE_POINTER, useEditorChoice, useStoredEditorChoice } from "./editor/choice";
 import { EditorSlot } from "./editor/EditorSlot";
+import type { UndoMemory } from "./editor/types";
 import { useEditorSync } from "./editor/useEditorSync";
 import { getAppLocale, useLocale } from "./i18n/locale";
 import { useExportOptions } from "./export/useExportOptions";
@@ -211,6 +212,8 @@ export function App() {
   const [current, setCurrent] = useState<SlideInfo | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [revealLine, setRevealLine] = useState<number | null>(null);
+  /** The undo history while the editor is off screen (decision 231). */
+  const undoMemory = useRef<UndoMemory | null>(null);
   const share = useLazyDialog();
   const overview = useLazyDialog();
   const sectionPicker = useLazyDialog();
@@ -527,6 +530,7 @@ export function App() {
 
   const { diagnostics, onCursorLine, onBrowse } = useEditorSync({
     controller,
+    documentId: inputs.openedId,
     plan,
     slides,
     sectionLines,
@@ -743,7 +747,7 @@ export function App() {
       <span className="docwalk-source-label">{m.app_sample_banner()}</span>
     </p>
   ) : (
-    <SourceBanner source={doc.source} />
+    <SourceBanner source={doc.source} unsaved={inputs.draftAvailable} />
   );
 
   const followTheme = (
@@ -985,6 +989,7 @@ export function App() {
                   Editor={Editor}
                   value={markdown}
                   documentId={inputs.docId}
+                  undoMemory={undoMemory}
                   onChange={onEdit}
                   onCursorLine={onCursorLine}
                   revealLine={revealLine}
@@ -1195,7 +1200,7 @@ export function App() {
         <CommandPalette
           isOpen={paletteOpen}
           onOpenChange={setPaletteOpen}
-          slides={slides}
+          slides={outlined.slides}
           commands={commands}
           onGoTo={goTo}
         />

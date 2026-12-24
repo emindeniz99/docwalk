@@ -197,3 +197,56 @@ The first release.
   place of a Git graph or an architecture diagram, and no diagram takes the
   title or the nodes of another. A diagram that never finishes gives way to
   the others after 20 seconds and says so.
+- Editing a long document no longer fills the tab's memory. Each pause in
+  typing left the previous slides behind; after 50 of them a document with
+  30 diagrams held 562,000 page elements, and now holds 24,000.
+- Saving a workspace file keeps its Windows line endings and byte order
+  mark. One typed letter used to change every line of such a file.
+- What you type into a file of the browser workspace in the last half second
+  before a reload or a closed tab is kept. It comes back in the file, or in
+  a new file beside it when another tab changed the file in between.
+- When two tabs share the saved draft, the tab whose text was replaced says
+  so and can save its text again. It used to say "saved in this browser"
+  until a reload lost the text.
+- Undo still works after a look at the document view, the map or the slides,
+  in both editors.
+- A long address or identifier breaks at the end of the line on slides, on
+  the map and in the document view. It used to run off the page. Tables keep
+  their words whole.
+- A black screen (B or .) stays black when the file changes on disk or an
+  agent writes. The slide used to come back on the wall.
+- Enter in the command palette opens the highlighted result even when the
+  slides were rebuilt since you typed. It used to do nothing until an arrow
+  key was pressed.
+- With forced colours (Windows high contrast) the three pen colours show
+  again.
+- Exported files keep İ and the vowel signs of scripts such as Hindi and
+  Thai in their names: "İstanbul" is `istanbul`, and was `i-stanbul`.
+- A clicker's Page Up, Page Down and black-screen keys work while you present
+  wherever focus is: after a click on a tool in the bar, and after a diagram
+  or a code block closes its full-screen view.
+- Coming back to docwalk's browser tab leaves the caret in the editor and the
+  keys with the deck. Focus used to be taken away on each return, and what you
+  typed next was lost.
+- Opening a file keeps an earlier file that you had edited in docwalk. The
+  next file used to take its place in the saved draft, and the edits, which
+  the file on disk never had, were gone. "Open draft" brings them back.
+- Edits of a document you opened from a link are there after a reload. The
+  header said they were saved, but the address still named the link, and the
+  link's own text came back.
+- A document with a long title no longer pushes the header's buttons off a
+  phone's screen.
+- F puts the whole page in full screen, not the slides alone: the palette, the
+  tools and Exit stay visible. `?`, F1 and G no longer open pages of the slide
+  library's own over a talk.
+- A table wider than the slide splits by its height and no longer into one
+  slide per row, and a list with one long address stays on one slide.
+- A document opens on its first slide. The preview kept following the line the
+  cursor had in the document before it, and opened the next one in the middle.
+- On a phone a swipe over the slide's text, code or diagram turns the slide.
+  Only a swipe beside the slide did. Code and tables too wide for the slide
+  scroll under the finger as before.
+- Pointing with the laser by finger no longer turns the slide.
+- A web page that opened docwalk can no longer steer the slides or make them
+  load an image from its own server. The slide library took such commands from
+  any page.

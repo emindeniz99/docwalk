@@ -45,6 +45,19 @@
   color: var(--dw-color-primary-ink);
 }
 
+/*
+ * A long address or identifier breaks at the end of the line instead of running off the page,
+ * where a reader could not get at the rest. `break-word`, not `anywhere`: a table's columns then
+ * stay as wide as their longest word. A diagram's labels keep the breaks Mermaid measured.
+ */
+:is(.docwalk-slide, .docwalk-document) {
+  overflow-wrap: break-word;
+}
+
+:is(.docwalk-slide, .docwalk-document) .docwalk-diagram {
+  overflow-wrap: normal;
+}
+
 /* ---- Alerts (> [!NOTE] …), as GitHub draws them ------------------------- */
 
 .markdown-alert {

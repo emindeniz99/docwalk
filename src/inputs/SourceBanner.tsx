@@ -17,6 +17,8 @@ import type { DocumentSource } from "./types";
 interface SourceBannerProps {
   /** Where the current document came from; the sample shows no banner. */
   source: DocumentSource | null;
+  /** The saved draft is another text, so a pasted document is not saved (decision 230). */
+  unsaved?: boolean;
   /**
    * An untrusted `?src=` address waiting for consent (a `needs-confirmation`
    * load error). While set, the prompt replaces the banner and nothing is fetched.
@@ -35,14 +37,17 @@ function hostOf(url: string): string {
   }
 }
 
-function describe(source: DocumentSource): { Icon: LucideIcon; label: ReactNode } | null {
+function describe(
+  source: DocumentSource,
+  unsaved: boolean,
+): { Icon: LucideIcon; label: ReactNode } | null {
   switch (source.kind) {
     // App shows a folder deck with src/workspace/DeckBanner (decision 215).
     case "folder-deck":
     case "sample":
       return null;
     case "paste":
-      return { Icon: ClipboardPaste, label: m.source_paste() };
+      return { Icon: ClipboardPaste, label: unsaved ? m.source_paste_unsaved() : m.source_paste() };
     case "file":
       return {
         Icon: FileText,
@@ -79,7 +84,13 @@ function describe(source: DocumentSource): { Icon: LucideIcon; label: ReactNode 
  * from any host other than raw GitHub content. All text goes in as React
  * text nodes; nothing from the address is parsed as HTML.
  */
-export function SourceBanner({ source, confirm, onLoad, onCancel }: SourceBannerProps) {
+export function SourceBanner({
+  source,
+  unsaved = false,
+  confirm,
+  onLoad,
+  onCancel,
+}: SourceBannerProps) {
   const titleId = useId();
   if (confirm) {
     const host = hostOf(confirm.url);
@@ -110,7 +121,7 @@ export function SourceBanner({ source, confirm, onLoad, onCancel }: SourceBanner
       </section>
     );
   }
-  const description = source ? describe(source) : null;
+  const description = source ? describe(source, unsaved) : null;
   if (!description) return null;
   const { Icon, label } = description;
   return (
