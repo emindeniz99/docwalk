@@ -259,3 +259,5 @@ The first release.
 - An SVG that has a shape but no size, as many drawing tools write it, no
   longer hides the text below it. It fills the slide's width and was measured
   at 300 by 150 pixels, so the rest ran off the slide with no note.
+- The document view scales a picture wider than its column to the column, as
+  GitHub does. A large screenshot used to widen the page.

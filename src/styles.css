@@ -1399,6 +1399,11 @@ kbd {
   letter-spacing: var(--dw-type-heading-letter-spacing);
 }
 
+/* As on GitHub: a screenshot wider than the column widened the whole page. A table scrolls. */
+.docwalk-document img:not(table img) {
+  max-width: 100%;
+}
+
 .docwalk-document table {
   border-collapse: collapse;
   display: block;

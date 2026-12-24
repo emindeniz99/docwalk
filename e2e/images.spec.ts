@@ -26,3 +26,23 @@ test("text below an SVG that has no size of its own stays on a slide", async ({ 
     await page.keyboard.press("ArrowRight");
   }
 });
+
+test("a picture wider than the document view's column is scaled to it, as on GitHub", async ({
+  page,
+}) => {
+  await page.route("**/{wide,cell}.svg", (route) =>
+    route.fulfill(svg('width="3000" height="600" viewBox="0 0 3000 600"')),
+  );
+  await ready(page, docLink("# T\n\n![Wide](/wide.svg)\n\n| A |\n| - |\n| ![Cell](/cell.svg) |\n"));
+  await page.getByRole("radio", { name: "Document" }).click();
+  const pane = page.locator(".docwalk-document-pane");
+  const wide = pane.getByRole("button", { name: /Wide/ });
+  await expect(wide).toBeVisible();
+  const box = (await wide.boundingBox())!;
+  const column = (await pane.locator("h1").boundingBox())!;
+  expect(box.width).toBeCloseTo(column.width, 0);
+  expect(box.width / box.height).toBeCloseTo(5, 1);
+  expect(await pane.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  // A table scrolls by itself, so a picture in it keeps its size.
+  expect((await pane.getByRole("button", { name: /Cell/ }).boundingBox())!.width).toBe(3000);
+});
