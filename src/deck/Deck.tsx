@@ -173,6 +173,9 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
     revealEl.addEventListener("click", onClick);
     const stopClickToLoad = enableClickToLoad(revealEl);
 
+    const onLateFonts = () => {
+      if (!cancelled) setLateFonts((n) => n + 1);
+    };
     void (async () => {
       // Asked for now, so the files arrive while the rest renders; `settled` waits for them.
       void slideFonts(slidesEl);
@@ -185,13 +188,11 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         highlightCode(slidesEl, { stop: () => cancelled }),
         renderMath(slidesEl, { stop: () => cancelled }),
         renderEmoji(slidesEl, { stop: () => cancelled }),
-        renderDiagrams(slidesEl, () => cancelled),
+        renderDiagrams(slidesEl, () => cancelled, { onLateFont: onLateFonts }),
       ]);
       if (cancelled) return;
       fitDiagrams(slidesEl, slideBodySize(SLIDE_SIZE));
-      await settled(slidesEl, () => {
-        if (!cancelled) setLateFonts((n) => n + 1);
-      });
+      await settled(slidesEl, onLateFonts);
       if (cancelled) return;
 
       // Paginate before reveal.js sees the slides, so its slide count,

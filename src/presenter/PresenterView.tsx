@@ -515,7 +515,7 @@ async function buildPreviews(
       highlightCode(slide, { stop: stopped }),
       renderMath(slide, { stop: stopped }),
       renderEmoji(slide, { stop: stopped }),
-      renderDiagrams(slide, stopped, { seen, pause: yieldToEventLoop }),
+      renderDiagrams(slide, stopped, { seen, pause: yieldToEventLoop, onLateFont: onLateFonts }),
     ]);
     fitDiagrams(slide, body);
     // Also a turn of the event loop: it waits for an animation frame.

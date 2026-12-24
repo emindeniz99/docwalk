@@ -1,43 +1,83 @@
 import type { Mermaid } from "mermaid";
 import { m } from "../paraglide/messages.js";
 import { remoteImageUrl } from "../render/toHtml";
+import { fontStack, loadFonts } from "./measure";
 import { purifySvg } from "./purify";
 
 let loaded: Promise<Mermaid> | null = null;
+/** The font stack Mermaid measures and draws labels in now. */
+let drawnIn = "";
 
-/** Mermaid is large; load it only when a document has a diagram. */
-function loadMermaid(): Promise<Mermaid> {
+/** Mermaid is large; load it only when a document has a diagram. Its labels are set in `font`. */
+async function loadMermaid(font: string): Promise<Mermaid> {
   loaded ??= import("mermaid").then(({ default: mermaid }) => {
-    mermaid.initialize({
-      startOnLoad: false,
-      // Encodes HTML in labels and disables click handlers (decision 26).
-      securityLevel: "strict",
-      // SVG text labels only, so the SVG sanitizer can forbid foreignObject.
-      htmlLabels: false,
-      // Mermaid 12 defaults to ELK, a 447 kB gzip chunk on the first diagram.
-      // Dagre (17 kB) lays the sample's diagrams out wider, which suits a
-      // 16:9 slide (decision 26).
-      layout: "dagre",
-      // Keys a diagram's own config can never override.
-      secure: [
-        "secure",
-        "securityLevel",
-        "startOnLoad",
-        "maxTextSize",
-        "htmlLabels",
-        "layout",
-        "suppressErrorRendering",
-      ],
-      suppressErrorRendering: true,
-      theme: "default",
-    });
+    configure(mermaid, font);
     return mermaid;
   });
   // A failed load is not kept: the next render tries again (decision 146).
   loaded.catch(() => {
     loaded = null;
   });
-  return loaded;
+  const mermaid = await loaded;
+  if (font !== drawnIn) configure(mermaid, font);
+  return mermaid;
+}
+
+function configure(mermaid: Mermaid, font: string): void {
+  drawnIn = font;
+  mermaid.initialize({
+    ...fontSettings(mermaid.mermaidAPI.defaultConfig, font),
+    startOnLoad: false,
+    // Encodes HTML in labels and disables click handlers (decision 26).
+    securityLevel: "strict",
+    // SVG text labels only, so the SVG sanitizer can forbid foreignObject.
+    htmlLabels: false,
+    // Mermaid 12 defaults to ELK, a 447 kB gzip chunk on the first diagram.
+    // Dagre (17 kB) lays the sample's diagrams out wider, which suits a
+    // 16:9 slide (decision 26).
+    layout: "dagre",
+    // Keys a diagram's own config can never override.
+    secure: [
+      "secure",
+      "securityLevel",
+      "startOnLoad",
+      "maxTextSize",
+      "htmlLabels",
+      "layout",
+      "suppressErrorRendering",
+      "fontFamily",
+    ],
+    suppressErrorRendering: true,
+    theme: "default",
+  });
+}
+
+/** `font` for every font family in Mermaid's settings: some diagram types name one of their own. */
+function fontSettings(settings: object, font: string): object {
+  const own: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(settings)) {
+    if (/fontFamily$/i.test(key)) own[key] = font;
+    else if (value && typeof value === "object") own[key] = fontSettings(value, font);
+  }
+  return own;
+}
+
+/**
+ * The font stack for a diagram (decision 213): the slide body's, once the files
+ * its labels need are in. Mermaid sizes boxes from the text, so a font that is
+ * late or missing is left out of the stack, and the labels fit their boxes
+ * whether it comes later or not. `onLate` runs when it does.
+ */
+async function diagramFont(source: string, onLate?: () => void): Promise<string> {
+  // Without docwalk's stylesheet, as in a test of this module alone, there is no stack.
+  const stack = fontStack("slide-body") || "sans-serif";
+  // Mermaid's entity codes (`#287;`, `#eacute;`) are HTML's, with # for &; a space brings in the Latin file.
+  const html = source.replace(/#(\d+);/g, "&#$1;").replace(/#([a-z]\w*);/gi, "&$1;");
+  const text = `${source} ${new DOMParser().parseFromString(html, "text/html").body.textContent}`;
+  await loadFonts([stack], text, onLate);
+  return document.fonts.check(`16px ${stack}`, text)
+    ? stack
+    : stack.slice(stack.indexOf(",") + 1).trim();
 }
 
 /**
@@ -47,6 +87,9 @@ function loadMermaid(): Promise<Mermaid> {
  * - YAML front matter (`---` … `---` at the top), which can carry config;
  * - CSS `url(…)` in `style`/`classDef` lines.
  *
+ * A font named in those lines goes too: a box sized for it would have another
+ * size on a device without it (decision 213).
+ *
  * Images are not handled here: shape data is YAML, which no regex reads the
  * way Mermaid does (plain, quoted or escaped keys, block or flow style).
  * `remoteImages` checks what Mermaid itself parsed instead.
@@ -54,7 +97,10 @@ function loadMermaid(): Promise<Mermaid> {
 export function prepareDiagramSource(source: string): string {
   return stripFrontMatter(source)
     .replace(/%%\{[\s\S]*?\}%%/g, "")
-    .replace(/url\(\s*[^)]*\)/gi, "none");
+    .replace(/url\(\s*[^)]*\)/gi, "none")
+    .replace(/(?:^|;)[^\S\n]*(?:style|classDef|linkStyle)\s.*$/gm, (line) =>
+      line.replace(/\b(font(?:-family)?)\s*:(?:\\,|[^,;])*/gi, "$1:inherit"),
+    );
 }
 
 type ParsedDiagram = Awaited<ReturnType<Mermaid["mermaidAPI"]["getDiagramFromText"]>>;
@@ -142,9 +188,9 @@ interface DiagramResult {
 }
 
 /**
- * Rendered diagrams by prepared source (decision 22, "cached SVGs"), so a
- * rebuild clones an unchanged diagram instead of rendering it again. The
- * Mermaid config is fixed in `loadMermaid`, so the source alone is the key.
+ * Rendered diagrams by font stack and prepared source (decision 22, "cached
+ * SVGs"), so a rebuild clones an unchanged diagram instead of rendering it
+ * again. The rest of the Mermaid config is fixed in `configure`.
  * Each entry holds the sanitized nodes as rendered, before fitting.
  */
 const rendered = new Map<string, { nodes: DocumentFragment; edges: readonly DiagramEdge[] }>();
@@ -225,25 +271,28 @@ function showError(
  * Render one diagram source into `host`. Never calls `bindFunctions`: no diagram gets interactive callbacks.
  * `reuse: false` skips the cache, for a second copy of a diagram in the same deck: a shared
  * SVG would repeat its element ids, and its arrowhead markers would point at the first copy.
+ * `onLateFont` runs when the labels' font arrives after the diagram was drawn without it.
  */
 export async function renderDiagram(
   host: HTMLElement,
   source: string,
-  { reuse = true }: { reuse?: boolean } = {},
+  { reuse = true, onLateFont }: { reuse?: boolean; onLateFont?: (() => void) | undefined } = {},
 ): Promise<DiagramResult> {
   const prepared = prepareDiagramSource(source);
-  const hit = reuse ? rendered.get(prepared) : undefined;
+  const font = await diagramFont(prepared, onLateFont);
+  const key = `${font}\n${prepared}`;
+  const hit = reuse ? rendered.get(key) : undefined;
   if (hit) {
     // Refresh its place, so the entries in use are the last to go.
-    rendered.delete(prepared);
-    rendered.set(prepared, hit);
+    rendered.delete(key);
+    rendered.set(key, hit);
     showSvg(host, hit.nodes.cloneNode(true));
     edgesByHost.set(host, hit.edges);
     return { ok: true };
   }
   let mermaid: Mermaid;
   try {
-    mermaid = await loadMermaid();
+    mermaid = await loadMermaid(font);
   } catch (error) {
     // The diagram code did not load (offline before it was cached, a failed
     // deploy). The import's own message can name the chunk's URL, so the note
@@ -262,7 +311,7 @@ export async function renderDiagram(
     const { svg } = await mermaid.render(id, prepared);
     showSvg(host, purifySvg(svg));
     edgesByHost.set(host, edges);
-    rendered.set(prepared, { nodes: cloneChildren(host), edges });
+    rendered.set(key, { nodes: cloneChildren(host), edges });
     if (rendered.size > RENDERED_LIMIT) {
       rendered.delete(rendered.keys().next().value as string);
     }
@@ -293,7 +342,15 @@ export async function renderDiagram(
 export async function renderDiagrams(
   root: ParentNode,
   stop: () => boolean = () => false,
-  { seen = new Set<string>(), pause }: { seen?: Set<string>; pause?: () => Promise<void> } = {},
+  {
+    seen = new Set<string>(),
+    pause,
+    onLateFont,
+  }: {
+    seen?: Set<string>;
+    pause?: () => Promise<void>;
+    onLateFont?: (() => void) | undefined;
+  } = {},
 ): Promise<DiagramResult[]> {
   const blocks = [
     ...root.querySelectorAll<HTMLElement>(
@@ -321,7 +378,7 @@ export async function renderDiagrams(
       pre.replaceWith(host);
     }
     const key = prepareDiagramSource(source);
-    results.push(await renderDiagram(host, source, { reuse: !seen.has(key) }));
+    results.push(await renderDiagram(host, source, { reuse: !seen.has(key), onLateFont }));
     seen.add(key);
   }
   return results;

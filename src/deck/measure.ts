@@ -141,19 +141,16 @@ let patience: Promise<boolean> | null = null;
 const loadedFaces = () => [...document.fonts].filter((face) => face.status === "loaded").length;
 
 /**
- * Loads the font files that the text under `root` needs, and waits for them
- * (decision 211). `document.fonts.ready` alone waits for what a layout has
- * asked for, and reveal.js hides slides until it starts, so nothing had asked.
- * A font that fails leaves its text in the fallback; one that is still loading
- * after `FONT_TIMEOUT_MS` does too, and `onLate` runs when it arrives.
+ * Loads the files of the font stacks in `families` that hold the characters of
+ * `text`, and waits for them. One that is still loading after `FONT_TIMEOUT_MS`
+ * is left behind, and `onLate` runs when it arrives.
  */
-export async function slideFonts(root: ParentNode & Node, onLate?: () => void): Promise<void> {
-  const type = getComputedStyle(document.documentElement);
-  const families = SLIDE_TYPE.map((level) => type.getPropertyValue(`--dw-type-${level}-family`));
-  // Temml's stylesheet sets script letters and primes in a font of its own.
-  if (root.querySelector(".mathscr, .tml-prime")) families.push("Temml");
+export async function loadFonts(
+  families: string[],
+  text: string,
+  onLate?: () => void,
+): Promise<void> {
   // The text picks the files: a face's `unicode-range` says which characters it holds.
-  const text = root.textContent ?? "";
   const all = Promise.allSettled(
     families.map((family) => document.fonts.load(`16px ${family}`, text)),
   );
@@ -173,6 +170,24 @@ export async function slideFonts(root: ParentNode & Node, onLate?: () => void): 
   void all.then(() => {
     if (loadedFaces() > before) onLate?.();
   });
+}
+
+/** The font stack of a DESIGN.md type level. */
+export const fontStack = (level: string) =>
+  getComputedStyle(document.documentElement).getPropertyValue(`--dw-type-${level}-family`).trim();
+
+/**
+ * Loads the font files that the text under `root` needs, and waits for them
+ * (decision 211). `document.fonts.ready` alone waits for what a layout has
+ * asked for, and reveal.js hides slides until it starts, so nothing had asked.
+ * A font that fails leaves its text in the fallback; one that is still loading
+ * after `FONT_TIMEOUT_MS` does too, and `onLate` runs when it arrives.
+ */
+export function slideFonts(root: ParentNode & Node, onLate?: () => void): Promise<void> {
+  const families = SLIDE_TYPE.map(fontStack);
+  // Temml's stylesheet sets script letters and primes in a font of its own.
+  if (root.querySelector(".mathscr, .tml-prime")) families.push("Temml");
+  return loadFonts(families, root.textContent ?? "", onLate);
 }
 
 /**
