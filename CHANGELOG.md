@@ -192,3 +192,28 @@ The first release.
   place of a Git graph or an architecture diagram, and no diagram takes the
   title or the nodes of another. A diagram that never finishes gives way to
   the others after 20 seconds and says so.
+- Editing a long document no longer fills the tab's memory. Each pause in
+  typing left the previous slides behind; after 50 of them a document with
+  30 diagrams held 562,000 page elements, and now holds 24,000.
+- Saving a workspace file keeps its Windows line endings and byte order
+  mark. One typed letter used to change every line of such a file.
+- What you type into a file of the browser workspace in the last half second
+  before a reload or a closed tab is kept. It comes back in the file, or in
+  a new file beside it when another tab changed the file in between.
+- When two tabs share the saved draft, the tab whose text was replaced says
+  so and can save its text again. It used to say "saved in this browser"
+  until a reload lost the text.
+- Undo still works after a look at the document view, the map or the slides,
+  in both editors.
+- A long address or identifier breaks at the end of the line on slides, on
+  the map and in the document view. It used to run off the page. Tables keep
+  their words whole.
+- A black screen (B or .) stays black when the file changes on disk or an
+  agent writes. The slide used to come back on the wall.
+- Enter in the command palette opens the highlighted result even when the
+  slides were rebuilt since you typed. It used to do nothing until an arrow
+  key was pressed.
+- With forced colours (Windows high contrast) the three pen colours show
+  again.
+- Exported files keep İ and the vowel signs of scripts such as Hindi and
+  Thai in their names: "İstanbul" is `istanbul`, and was `i-stanbul`.

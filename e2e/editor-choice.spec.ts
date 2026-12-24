@@ -242,3 +242,40 @@ test.describe("a browser that prefers Turkish", () => {
     ).toBeVisible();
   });
 });
+
+for (const name of ["CodeMirror", "Monaco"] as const) {
+  test(`undo in ${name} still works after a look at the document, the map and the slides`, async ({
+    page,
+  }) => {
+    // Decision 231: each of these views takes the editor down, and its undo history went with
+    // it. A paste over everything, a look at the slides, and the old text could not come back.
+    await ready(page, docLink(SHORT_DOC));
+    if (name === "Monaco") await pickEditor(page, "Monaco");
+    const text = name === "Monaco" ? monacoLines(page) : page.locator(".cm-content");
+    await expect(text).toContainText("Second point");
+    await text.click();
+    const mod = name === "Monaco" ? (await findKey(page)).replace("+f", "") : "ControlOrMeta";
+    await page.keyboard.press(`${mod}+a`);
+    await page.keyboard.press("Delete");
+    await page.keyboard.insertText("Overwritten");
+    await expect(text).toContainText("Overwritten");
+
+    for (const view of ["Document", "Map"]) {
+      await page.getByRole("radio", { name: view }).click();
+      await expect(text).toHaveCount(0);
+      await page.getByRole("radio", { name: "Edit" }).click();
+      await expect(text).toContainText("Overwritten");
+    }
+    await page.getByRole("button", { name: "Present", exact: true }).click();
+    await expect(text).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(text).toContainText("Overwritten");
+
+    await text.click();
+    // Two steps: the word, then the deletion. (Monaco makes a step of every typed word.)
+    await page.keyboard.press(`${mod}+z`);
+    await page.keyboard.press(`${mod}+z`);
+    await expect(text).toContainText("Second point");
+    await expect(page.locator(".docwalk-outline-item")).toHaveCount(3);
+  });
+}

@@ -16,12 +16,14 @@ import {
   flushDraft,
   holdDraft,
   loadDraft,
+  onDraftTaken,
   releaseDraft,
   saveDraft,
 } from "../share/draft";
 import { isDocHash, readFragment } from "../share/fragment";
 import { m } from "../paraglide/messages.js";
 import { withoutDocumentLink } from "../url/state";
+import { toLineFeeds } from "../workspace/lineEndings";
 import { rememberedFile } from "../workspace/store";
 
 const SAMPLE: LoadedDocument = { markdown: sample, source: { kind: "sample" } };
@@ -30,6 +32,9 @@ const SAMPLE: LoadedDocument = { markdown: sample, source: { kind: "sample" } };
 const DAMAGED_LINK = m.doc_damaged_link;
 
 export const DRAFT_KEPT = m.doc_draft_kept;
+
+/** Another tab saved its text in the one draft slot, over this tab's. */
+export const DRAFT_TAKEN = m.doc_draft_taken;
 
 /** An opened file did not replace the pasted draft, which exists nowhere else. */
 export const FILE_DRAFT_KEPT = m.doc_file_draft_kept;
@@ -378,7 +383,9 @@ export function useDocument({ follow }: { follow: boolean }) {
       if (before === "folder-deck") return;
       // A workspace file is saved by the workspace (src/workspace), never into the draft slot.
       if (before === "workspace") {
-        setDoc((prev) => ({ markdown, source: prev?.source ?? { kind: "paste" } }));
+        // An agent's write may carry `\r\n`; the file's own line endings come back on the save (228).
+        const text = toLineFeeds(markdown);
+        setDoc((prev) => ({ markdown: text, source: prev?.source ?? { kind: "paste" } }));
         return;
       }
       const own = before === "paste" || before === "file";
@@ -474,6 +481,23 @@ export function useDocument({ follow }: { follow: boolean }) {
       loadDraft() !== null,
     [docSource, draftChoices],
   );
+
+  // There is one draft slot for every tab. The tab that loses it used to go on saying "saved in
+  // this browser" until a reload showed the other tab's text (decision 230).
+  const isOwnText = docSource?.kind === "paste" || docSource?.kind === "file";
+  useEffect(() => {
+    if (follow) return;
+    return onDraftTaken(() => {
+      setDraftChoices((n) => n + 1);
+      // A tab whose text is not the draft has been told already; each save of the other one lands here.
+      if (!isOwnText || draftAvailable) return;
+      setNotice({
+        message: DRAFT_TAKEN(),
+        tone: "info",
+        action: { label: m.doc_replace_draft(), run: replaceDraft },
+      });
+    });
+  }, [follow, isOwnText, draftAvailable, replaceDraft]);
 
   /** The open workspace file was renamed or moved: same text, new address. */
   const retarget = useCallback((source: LoadedDocument["source"]) => {

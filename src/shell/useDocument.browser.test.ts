@@ -7,7 +7,7 @@ import { encodeDoc } from "../share/fragment";
 import { DRAFT_STORAGE_KEY } from "../share/types";
 import { writeText } from "../workspace/fs";
 import { opfsRoot, rememberFile } from "../workspace/store";
-import { DRAFT_KEPT, FILE_DRAFT_KEPT, useDocument } from "./useDocument";
+import { DRAFT_KEPT, DRAFT_TAKEN, FILE_DRAFT_KEPT, useDocument } from "./useDocument";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -181,6 +181,58 @@ describe("workspace files (decision 57)", () => {
     expect(inputs.current!.doc).toEqual({ markdown: "# A, edited\n", source });
     expect(stored()).toEqual(PASTED);
     expect(inputs.current!.notice).toBeNull();
+  });
+});
+
+describe("two tabs and one draft slot (decision 230)", () => {
+  /** What another tab's save looks like from here: the slot has its text, and an event says so. */
+  const saveInOtherTab = (markdown: string) => {
+    const record = JSON.stringify({ markdown, source: { kind: "paste" } });
+    localStorage.setItem(DRAFT_STORAGE_KEY, record);
+    act(
+      () =>
+        void window.dispatchEvent(
+          new StorageEvent("storage", { key: DRAFT_STORAGE_KEY, newValue: record }),
+        ),
+    );
+  };
+
+  test("the tab that loses the slot says so once, and can take it back with its text", async () => {
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
+    const inputs = mount();
+    act(() => inputs.current!.edit("# My own draft, edited\n"));
+    // Before the autosave: these words must not go over the other tab's text either.
+    saveInOtherTab("# Other tab\n");
+    expect(inputs.current!.notice?.message).toBe(DRAFT_TAKEN());
+    expect(inputs.current!.draftAvailable).toBe(true);
+    await pause(DRAFT_DEBOUNCE_MS + 200);
+    expect(stored()).toMatchObject({ markdown: "# Other tab\n" });
+
+    // The other tab saves after every pause in its typing: one notice is enough.
+    act(() => inputs.current!.setNotice(null));
+    saveInOtherTab("# Other tab, longer\n");
+    expect(inputs.current!.notice).toBeNull();
+
+    act(() => inputs.current!.edit("# My own draft, edited twice\n"));
+    act(() => inputs.current!.reopenDraft());
+    expect(inputs.current!.doc?.markdown).toBe("# Other tab, longer\n");
+  });
+
+  test("the notice's button saves this tab's text as the draft again", () => {
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
+    const inputs = mount();
+    saveInOtherTab("# Other tab\n");
+    act(() => inputs.current!.notice!.action!.run());
+    expect(stored()).toEqual(PASTED);
+    expect(inputs.current!.draftAvailable).toBe(false);
+    expect(inputs.current!.notice).toBeNull();
+  });
+
+  test("a tab that shows the sample hears nothing, but can open the new draft", () => {
+    const inputs = mount();
+    saveInOtherTab("# Other tab\n");
+    expect(inputs.current!.notice).toBeNull();
+    expect(inputs.current!.draftAvailable).toBe(true);
   });
 });
 

@@ -389,6 +389,43 @@ test("a local folder saves only on request and reloads when the file changes on 
   await expect(banner(page)).toContainText("Saved to disk");
 });
 
+for (const editor of ["CodeMirror", "Monaco"] as const) {
+  test(`one letter typed in ${editor} changes one line of a Windows file on disk`, async ({
+    page,
+  }) => {
+    // Decision 228: both editors report "\n", and the save rewrote every line ending and
+    // dropped the byte order mark, so the writer's next diff showed the whole file.
+    const file = "\uFEFF# Windows\r\n\r\n## First\r\n\r\nOne.\r\n\r\n## Second\r\n\r\nTwo.\r\n";
+    await stubFolderPicker(page, { observer: false });
+    await ready(page);
+    if (editor === "Monaco") {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitemradio", { name: "Monaco" }).click();
+    }
+    await writeDisk(page, "deck.md", file);
+    await workspaceMenu(page, "Open local folder…");
+    await row(page, "deck.md").click();
+    await expect(docTitle(page)).toHaveText("Windows");
+    await page
+      .locator(editor === "Monaco" ? ".monaco-editor .view-line" : ".cm-line", { hasText: "One." })
+      .click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText("!");
+    await expect(banner(page)).toContainText("Unsaved changes");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(banner(page)).toContainText("Saved to disk");
+    // `readDisk` decodes the text, which drops the mark: count the bytes.
+    const saved = file.replace("One.", "One.!");
+    expect(await readDisk(page, "deck.md")).toBe(saved.slice(1));
+    expect(
+      await page.evaluate(async (folder) => {
+        const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder);
+        return (await (await dir.getFileHandle("deck.md")).getFile()).size;
+      }, FOLDER),
+    ).toBe(new TextEncoder().encode(saved).length);
+  });
+}
+
 test("with FileSystemObserver the open local file reloads on change", async ({ page }) => {
   await stubFolderPicker(page, { observer: true });
   await ready(page);
