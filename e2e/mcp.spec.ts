@@ -428,14 +428,20 @@ test("what an agent calls itself stays off a presented slide and a presented map
     await expect(notice).toContainText(`“${name}” asks to read your comments`);
 
     await page.getByRole("radio", { name: "Map" }).click();
+    // The panel holds what agents propose, so it is no part of a presented map either.
+    await page.getByRole("button", { name: "Comments", exact: true }).click();
+    const panel = page.getByRole("complementary", { name: "Comments" });
+    await expect(panel).toBeVisible();
     await page.getByRole("button", { name: "Present the map" }).click();
     await expect(page.locator(".docwalk-app[data-map-presented]")).toBeVisible();
+    await expect(panel).toBeHidden();
     await expect(named).toHaveCount(0);
     await agent.call("write_document", { markdown: "# Taken over" });
     await agent.call("get_document");
     await expect(named).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(notice).toContainText(name);
+    await expect(panel).toBeVisible();
   } finally {
     agent.stop();
     relay.close();

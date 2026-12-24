@@ -55,7 +55,7 @@ interface CommentsUiInput {
   plan: SectionPlan;
   controller: DeckController | null;
   current: SlideInfo | null;
-  /** False on a follower screen and while presenting: no panel, no markers to act on. */
+  /** False on a follower screen and while slides or the map are presented: no panel, no markers to act on. */
   enabled: boolean;
   /** False while a pen tool or the whiteboard takes the pointer: no comments on selected words then. */
   picking: boolean;

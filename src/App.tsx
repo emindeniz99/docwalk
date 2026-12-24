@@ -580,7 +580,7 @@ export function App() {
     plan,
     controller,
     current,
-    enabled: !follow && view !== "present",
+    enabled: !follow && !presenting,
     picking: mode === "off" && boardPage === null,
     phone,
     setNotice,
