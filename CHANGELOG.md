@@ -256,3 +256,6 @@ The first release.
 - In a window 641 to 768 px wide the header shows all of its actions: the
   Map choice was cut off, in Turkish and in English, and the last buttons
   stood past the window's edge, as they did at 320 px.
+- An SVG that has a shape but no size, as many drawing tools write it, no
+  longer hides the text below it. It fills the slide's width and was measured
+  at 300 by 150 pixels, so the rest ran off the slide with no note.
