@@ -586,7 +586,7 @@
   "ws_deck_empty": "Klasörde Markdown dosyası yok.",
   "ws_deck_failed": "Klasör tek sunum olarak açılamadı.",
   "ws_deck_files": "Bu sunumdaki dosyalar",
-  "ws_deck_note": "Bu sunum salt okunur. Düzenlemek veya yorum yazmak için bir dosya açın. İşaretler ve haritada taşınan çerçeveler sayfayı kapatana kadar kalır.",
+  "ws_deck_note": "Bu sunum salt okunur. Düzenlemek veya yorum yazmak için bir dosya açın. İşaretler ve haritada taşınan çerçeveler siz sunumdan çıkana kadar kalır.",
   "ws_deck_open": "Dosyaları tek sunum olarak aç",
   "ws_deck_stale": "{name} klasörü artık okunamıyor. Slaytlar dosyaların son okunan hâlini gösteriyor.",
   "ws_deck_too_large": "Dosyalar birlikte {mb} MB sınırını aşıyor. Tek sunum için bu çok fazla.",
