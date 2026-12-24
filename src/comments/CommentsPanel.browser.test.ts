@@ -496,6 +496,7 @@ describe("a comment on selected words (decision 208)", () => {
       act(() =>
         root!.render(
           h(CommentsPanel, {
+            proposals: NO_PROPOSALS,
             isOpen: true,
             onClose: () => {},
             sheet: false,
