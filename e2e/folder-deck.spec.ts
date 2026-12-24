@@ -1,0 +1,193 @@
+import { readFile } from "node:fs/promises";
+import { AxeBuilder } from "@axe-core/playwright";
+import { expect, type Page } from "@playwright/test";
+import { docTitle, fakeWorker, opfsTest as test, outline, ready } from "./helpers";
+
+/**
+ * A folder's files as one deck (decision 215) in the assembled app. The
+ * module tests hold the joined text and the workspace hook; here the pieces
+ * that read that text (slides, links, presenter window, a follower, a share
+ * link, an export) must agree on one deck, and the way back to a file must
+ * be one press.
+ */
+
+const FILES = {
+  "README.md": "# Decisions\n\nStart with [Postgres](0002-use-postgres.md#why).\n",
+  "0001-record-decisions.md":
+    "# 1. Record decisions\n\nDate: 2026-01-01\n\n## Why\n\nWe forget.[^1]\n\n## What\n\nOne file each.\n\n[^1]: Often.\n",
+  "0002-use-postgres.md":
+    "# 2. Use Postgres\n\nDate: 2026-01-02\n\n## Why\n\nRead [the first record](./0001-record-decisions.md).[^1]\n\n## What\n\nPostgres 18.\n\n[^1]: Boring.\n\n```sql\nselect 1;",
+  "0010-drop-redis.md": "Superseded nothing.\n\n## Why\n\nOne store is enough.\n",
+};
+const TITLES = [
+  "Decisions",
+  "1. Record decisions",
+  "Why",
+  "What",
+  "2. Use Postgres",
+  "Why",
+  "What",
+  "0010-drop-redis",
+  "Why",
+];
+
+/** Puts `files` into the browser workspace's folder `adr`, past the app. */
+async function write(page: Page, files: Record<string, string>) {
+  await page.evaluate(async (entries) => {
+    const top = await navigator.storage.getDirectory();
+    const root = await top.getDirectoryHandle("docwalk-workspace", { create: true });
+    const adr = await root.getDirectoryHandle("adr", { create: true });
+    for (const [name, text] of entries) {
+      const stream = await (await adr.getFileHandle(name, { create: true })).createWritable();
+      await stream.write(text);
+      await stream.close();
+    }
+  }, Object.entries(files));
+}
+
+async function openDeck(page: Page) {
+  await ready(page);
+  await write(page, FILES);
+  await page.reload();
+  const row = page.getByRole("treegrid").getByRole("row", { name: "adr", exact: true });
+  await row.hover();
+  await page.getByRole("button", { name: "Actions for adr" }).click();
+  await page.getByRole("menuitem", { name: "Open files as one deck" }).click();
+  await expect(docTitle(page)).toHaveText("adr");
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(TITLES.length);
+}
+
+const counter = (page: Page) => page.locator(".docwalk-preview-count strong");
+const files = (page: Page) => page.getByRole("region", { name: "Files in this deck" });
+const slide = (page: Page) => page.locator(".reveal .slides > section.present");
+/** Section titles in the outline, without their page counts. */
+const titles = async (page: Page) => (await outline(page)).map((t) => t.split("\n")[0]);
+
+test("a folder opens as one deck, links go to slides, and a press opens the file", async ({
+  page,
+}) => {
+  await openDeck(page);
+  expect(await titles(page)).toEqual(TITLES);
+  await expect(page.locator(".docwalk-source-banner")).toHaveText("4 files as one deck, read-only");
+
+  // No editor for a text that is in no file, no comments, and no serious a11y finding.
+  await expect(page.locator(".cm-content")).toHaveCount(0);
+  await expect(page.locator("[data-comments-toggle]")).toHaveCount(0);
+  await expect(files(page).getByRole("button")).toHaveText([
+    "README.md",
+    "0001-record-decisions.md",
+    "0002-use-postgres.md",
+    "0010-drop-redis.md",
+  ]);
+  const axe = await new AxeBuilder({ page }).include(".docwalk-source").analyze();
+  expect(axe.violations.map((v) => v.id)).toEqual([]);
+
+  // The README's link to the second record's "Why" passes the first record's own "Why".
+  await slide(page).getByRole("link", { name: "Postgres" }).click();
+  await expect(slide(page)).toContainText("Boring.");
+  await expect(counter(page)).toHaveText("6 / 9");
+  await expect(page).toHaveURL(/#why-1\/1$/);
+  await expect(files(page).locator('[aria-current="true"]')).toHaveText("0002-use-postgres.md");
+
+  await files(page).getByRole("button", { name: "0010-drop-redis.md" }).click();
+  await expect(page.locator(".docwalk-ws-banner")).toContainText("adr/0010-drop-redis.md");
+  await expect(page.locator(".cm-content")).toContainText("One store is enough.");
+});
+
+test("a reload while presenting comes back to the deck, on the slide it left", async ({ page }) => {
+  await openDeck(page);
+  await page.getByRole("option", { name: /^2\. Use Postgres/ }).click();
+  await expect(counter(page)).toHaveText("5 / 9");
+  await page.getByRole("button", { name: "Present", exact: true }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(counter(page)).toHaveText("6 / 9");
+  await page.reload();
+  await expect(docTitle(page)).toHaveText("adr");
+  await expect(counter(page)).toHaveText("6 / 9", { timeout: 30_000 });
+});
+
+test("the deck follows a file changed in another tab, on the slide shown", async ({
+  page,
+  context,
+}) => {
+  await openDeck(page);
+  await page.getByRole("option", { name: /^0010-drop-redis/ }).click();
+  await expect(counter(page)).toHaveText("8 / 9");
+  const other = await context.newPage();
+  await ready(other);
+  await write(other, { "0009-new.md": "# 9. New\n\nAdded elsewhere.\n" });
+  await other.close();
+  await page.evaluate(() => globalThis.dispatchEvent(new Event("focus")));
+  await expect(counter(page)).toHaveText("9 / 10", { timeout: 30_000 });
+  await expect(slide(page)).toContainText("Superseded nothing.");
+});
+
+test("the document view shows every file, though one leaves its fence open", async ({ page }) => {
+  await openDeck(page);
+  await page.getByRole("radio", { name: "Document" }).click();
+  const article = page.locator(".docwalk-document");
+  await expect(article.locator("h1")).toHaveText([
+    "Decisions",
+    "1. Record decisions",
+    "2. Use Postgres",
+    "0010-drop-redis",
+  ]);
+  await expect(article.locator(".footnotes li, [data-footnotes] li")).toHaveCount(2);
+});
+
+test("a shared link and the HTML export hold the same slides as the deck", async ({
+  page,
+  context,
+}) => {
+  await openDeck(page);
+  await page.getByRole("button", { name: "Share" }).click();
+  const url = await page.getByRole("textbox", { name: "Link" }).inputValue();
+  await page.keyboard.press("Escape");
+  expect(url).not.toContain("adr");
+  const recipient = await context.newPage();
+  await ready(recipient, url);
+  await expect(recipient.locator(".docwalk-outline-item")).toHaveCount(TITLES.length);
+  expect(await titles(recipient)).toEqual(TITLES);
+  await recipient.close();
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("menuitem", { name: "Download HTML", exact: true }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("adr.html");
+  const html = await readFile(await file.path(), "utf8");
+  expect((html.match(/class="docwalk-export-page"/g) ?? []).length).toBe(TITLES.length);
+});
+
+test("the presenter window and a follower show the deck the presenter sees", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000);
+  await fakeWorker(context);
+  await openDeck(page);
+  await page.getByRole("option", { name: /^2\. Use Postgres/ }).click();
+  await expect(counter(page)).toHaveText("5 / 9");
+
+  const popup = context.waitForEvent("page");
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("presenter");
+  await page.getByRole("menuitem", { name: "Open presenter view" }).click();
+  const presenter = await popup;
+  await expect(presenter.locator(".docwalk-presenter-current .docwalk-presenter-title")).toHaveText(
+    "2. Use Postgres",
+    { timeout: 30_000 },
+  );
+  await presenter.close();
+
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Remote and followers…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remote control" });
+  await expect(dialog.getByText("Room open")).toBeVisible();
+  const followUrl = await dialog.getByRole("textbox", { name: "Follow along link" }).inputValue();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  const follower = await context.newPage();
+  await ready(follower, followUrl);
+  await expect(counter(follower)).toHaveText("5 / 9");
+  await expect(slide(follower)).toContainText("2. Use Postgres");
+});
