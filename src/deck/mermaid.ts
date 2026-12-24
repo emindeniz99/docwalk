@@ -182,6 +182,74 @@ function stripFrontMatter(source: string): string {
 
 let counter = 0;
 
+/** Diagrams that wait for Mermaid, in the order they came. */
+const waiting: { host: HTMLElement; start: () => void }[] = [];
+let drawing = false;
+
+/**
+ * Waits until no other diagram is being parsed or drawn; `endTurn` lets the next one start.
+ *
+ * Mermaid keeps what it parses in module state until the picture is finished: one parsed
+ * graph per type for about half of the types, one parser for the others, and one title for all.
+ * The deck, the document view, the map and a rebuild ask at the same time, and a parse
+ * between another diagram's parse and its drawing gave that one an error, or this one's
+ * nodes or title without a word (decision 216). So every call into Mermaid's state is made
+ * within a turn.
+ */
+async function takeTurn(host: HTMLElement): Promise<void> {
+  if (drawing) await new Promise<void>((start) => waiting.push({ host, start }));
+  drawing = true;
+}
+
+/** A diagram on the screen goes before those of a hidden view, which nobody waits for. */
+function endTurn(): void {
+  const shown = waiting.findIndex(({ host }) => host.checkVisibility());
+  const [next] = waiting.splice(Math.max(shown, 0), 1);
+  if (next) next.start();
+  else drawing = false;
+}
+
+/**
+ * How long one diagram may keep its turn. Parsing and layout are tasks the timer cannot
+ * interrupt, so it only ends a wait: for a diagram type's code on a stalled connection, or
+ * for an image.
+ */
+export const DRAW_LIMIT_MS = 20_000;
+
+/** Parses, checks and draws one diagram. Only within a turn. */
+async function drawDiagram(
+  mermaid: Mermaid,
+  id: string,
+  prepared: string,
+): Promise<{ svg: string; edges: DiagramEdge[] }> {
+  let late = false;
+  const draw = async () => {
+    // Parse first and refuse a diagram that names a remote image: rendering
+    // it would contact that host with no click (rule 8, decision 26).
+    const parsed = await mermaid.mermaidAPI.getDiagramFromText(prepared);
+    // The turn is another diagram's by now.
+    if (late) throw new Error(m.diagram_too_slow());
+    const graph = (parsed.db as ParsedState).getData?.();
+    if (remoteImages(parsed, graph).length > 0) throw new Error(m.diagram_remote_image());
+    const edges = parsedEdges(graph);
+    // Not `mermaid.render`: its own queue would wait for ever on a diagram that ran into the limit.
+    const { svg } = await mermaid.mermaidAPI.render(id, prepared);
+    return { svg, edges };
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      late = true;
+      reject(new Error(m.diagram_too_slow()));
+    }, DRAW_LIMIT_MS);
+  });
+  try {
+    return await Promise.race([draw(), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 interface DiagramResult {
   ok: boolean;
   error?: string;
@@ -267,29 +335,58 @@ function showError(
   edgesByHost.delete(host);
 }
 
+/** Shows a diagram drawn before, if there is one. */
+function showRendered(host: HTMLElement, key: string): boolean {
+  const hit = rendered.get(key);
+  if (!hit) return false;
+  // Refresh its place, so the entries in use are the last to go.
+  rendered.delete(key);
+  rendered.set(key, hit);
+  showSvg(host, hit.nodes.cloneNode(true));
+  edgesByHost.set(host, hit.edges);
+  return true;
+}
+
 /**
  * Render one diagram source into `host`. Never calls `bindFunctions`: no diagram gets interactive callbacks.
  * `reuse: false` skips the cache, for a second copy of a diagram in the same deck: a shared
  * SVG would repeat its element ids, and its arrowhead markers would point at the first copy.
  * `onLateFont` runs when the labels' font arrives after the diagram was drawn without it.
+ * A diagram whose `stop` turned true while it waited for its turn is not drawn.
  */
 export async function renderDiagram(
   host: HTMLElement,
   source: string,
-  { reuse = true, onLateFont }: { reuse?: boolean; onLateFont?: (() => void) | undefined } = {},
+  {
+    reuse = true,
+    stop = () => false,
+    onLateFont,
+  }: { reuse?: boolean; stop?: () => boolean; onLateFont?: (() => void) | undefined } = {},
 ): Promise<DiagramResult> {
   const prepared = prepareDiagramSource(source);
   const font = await diagramFont(prepared, onLateFont);
   const key = `${font}\n${prepared}`;
-  const hit = reuse ? rendered.get(key) : undefined;
-  if (hit) {
-    // Refresh its place, so the entries in use are the last to go.
-    rendered.delete(key);
-    rendered.set(key, hit);
-    showSvg(host, hit.nodes.cloneNode(true));
-    edgesByHost.set(host, hit.edges);
-    return { ok: true };
+  if (reuse && showRendered(host, key)) return { ok: true };
+  const waited = drawing;
+  await takeTurn(host);
+  try {
+    if (waited && stop()) return { ok: false };
+    // Another view of this document may have drawn it in the meantime.
+    if (waited && reuse && showRendered(host, key)) return { ok: true };
+    return await renderNow(host, source, prepared, font, key);
+  } finally {
+    endTurn();
   }
+}
+
+/** The part of `renderDiagram` that needs Mermaid. Only within a turn. */
+async function renderNow(
+  host: HTMLElement,
+  source: string,
+  prepared: string,
+  font: string,
+  key: string,
+): Promise<DiagramResult> {
   let mermaid: Mermaid;
   try {
     mermaid = await loadMermaid(font);
@@ -302,13 +399,7 @@ export async function renderDiagram(
   }
   const id = `docwalk-mermaid-${++counter}`;
   try {
-    // Parse first and refuse a diagram that names a remote image: rendering
-    // it would contact that host with no click (rule 8, decision 26).
-    const parsed = await mermaid.mermaidAPI.getDiagramFromText(prepared);
-    const graph = (parsed.db as ParsedState).getData?.();
-    if (remoteImages(parsed, graph).length > 0) throw new Error(m.diagram_remote_image());
-    const edges = parsedEdges(graph);
-    const { svg } = await mermaid.render(id, prepared);
+    const { svg, edges } = await drawDiagram(mermaid, id, prepared);
     showSvg(host, purifySvg(svg));
     edgesByHost.set(host, edges);
     rendered.set(key, { nodes: cloneChildren(host), edges });
@@ -378,7 +469,7 @@ export async function renderDiagrams(
       pre.replaceWith(host);
     }
     const key = prepareDiagramSource(source);
-    results.push(await renderDiagram(host, source, { reuse: !seen.has(key), onLateFont }));
+    results.push(await renderDiagram(host, source, { reuse: !seen.has(key), stop, onLateFont }));
     seen.add(key);
   }
   return results;

@@ -30,6 +30,8 @@ Naming goes through [`CONTEXT.md`](./CONTEXT.md). The roadmap is in
    animation frame. `settled` (`src/deck/measure.ts`) does the last three;
    `document.fonts.ready` alone does not wait for a font that only hidden
    slides use (decision 211).
+   Mermaid measures its labels too, so `renderDiagram` waits for their font
+   first (decision 213).
    Measure each Mermaid host on its own as well as the slide, because
    diagram hosts hide their own overflow.
 5. **Every input is hostile.** Markdown goes through rehype-sanitize with

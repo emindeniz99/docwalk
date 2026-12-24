@@ -51,6 +51,30 @@ for (const [name, viewport] of [
   });
 }
 
+for (const view of ["document", "map"] as const) {
+  test(`a link that opens the ${view} view draws the diagrams the hidden deck draws too`, async ({
+    page,
+  }) => {
+    // Both parsed into Mermaid's one Git graph and one architecture parser, so every open showed
+    // "Trying to create an existing branch" and "already in use" (decision 216).
+    const markdown = [
+      "# Shared",
+      "```mermaid\ngitGraph\n  commit\n  branch develop\n  commit\n```",
+      "```mermaid\narchitecture-beta\n  group api(cloud)[API]\n  service db(database)[Store] in api\n```",
+      "",
+    ].join("\n\n");
+    await page.goto(docLink(markdown).replace("/#", `/?view=${view}#`));
+    const shown = page.locator(view === "map" ? "[data-map-frame]" : ".docwalk-document");
+    await expect(shown.locator("figure.docwalk-diagram > svg")).toHaveCount(2, {
+      timeout: 30_000,
+    });
+    await expect(page.locator(".docwalk-statusbar")).toContainText(/\d+ slides?/, {
+      timeout: 30_000,
+    });
+    await expect(page.locator(".docwalk-diagram-error")).toHaveCount(0);
+  });
+}
+
 test("in document mode the outline scrolls the reading view to the section and stays in Document", async ({
   page,
 }) => {

@@ -575,6 +575,7 @@ export function App() {
     controller,
     current,
     enabled: !follow && view !== "present",
+    picking: mode === "off" && boardPage === null,
     phone,
     setNotice,
     goTo,
@@ -761,7 +762,7 @@ export function App() {
         </div>
         {!follow && !phone && (
           <Button className="docwalk-palette-trigger" onPress={() => setPaletteOpen(true)}>
-            {m.cmd_palette_trigger()}
+            <span className="docwalk-palette-label">{m.cmd_palette_trigger()}</span>
             <kbd>
               <ModShortcut keyName="K" />
             </kbd>
@@ -1109,6 +1110,7 @@ export function App() {
         </div>
         {comments.panel}
       </main>
+      {comments.selection}
 
       <footer ref={statusbarRef} className="docwalk-statusbar" aria-label={m.app_status()}>
         <span>

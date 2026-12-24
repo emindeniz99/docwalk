@@ -990,6 +990,16 @@ smallest first; each needs a failing test before code:
   view at another Fit and cut its pages elsewhere than the presenter (up to
   27 of 42 pages). Open: print, PNG and the diagram tour still wait for a
   hung font with no bound.
+- Mixed diagrams, fixed 2026-12-24 on `fix/mermaid-race` (decision 216,
+  merged): the hidden deck and the document view or the map parsed into
+  Mermaid's shared state at once, so Git graphs and architecture diagrams
+  showed an error and other types could show another diagram's title or nodes.
+  Diagrams now draw one at a time. Open: the owner has not confirmed the 20 s
+  limit; Mermaid 13.0.0 (2026-12-16) drops the `mermaidAPI` that docwalk
+  parses and draws with, so the upgrade needs another way to refuse remote
+  images; an event modeling diagram shows its boxes without their text (found
+  on the way, not fixed): Mermaid writes them as `foreignObject`, which the
+  SVG sanitizer removes without a note, against rule 3.
 - Flaky math tests, fixed 2026-12-23 on the same branch: "the next formula
   draws on a new worker" (`mathRender.browser.test.ts`) and "a formula after
   one that overran still draws" (`math.browser.test.ts`) gave a healthy
@@ -1000,6 +1010,10 @@ smallest first; each needs a failing test before code:
 - Flaky candidate, found 2026-12-23: `src/render/highlight.browser.test.ts`,
   "keywords, strings, comments and numbers each get their own colour", failed
   1 of 12 runs at load 27 with eight spinners on two cores, after 12.5 s.
+- Seen once, 2026-12-24, at load 11: `mermaidLayout.browser.test.ts` drew its
+  flowchart but found no `dagre-` entry among the page's resource timings. The
+  timing buffer was not full (88 of 250 entries), and 12 copies of the test
+  beside the same heavy files all passed. The cause is unknown.
 - Line numbers in the code focus view, built 2026-12-23 on
   `feat/line-numbers` (decision 204, not merged; the row waits for the
   owner): always on, in the code focus view alone, pinned at the start edge
@@ -1008,6 +1022,22 @@ smallest first; each needs a failing test before code:
   Safari on iPhone, a screen reader and Windows' contrast themes; a listing
   with an image taller than a line shows the image's top beside the number
   when it scrolls sideways.
+- Comments on selected words, built 2026-12-23 on `feat/text-comments`
+  (decision 208, not merged; the row waits for the owner): on slides and in
+  the document view, by a button beside the selection, Ctrl/⌘+Alt+M or the
+  palette; the words are tinted without touching the page.
+  `e2e/text-comments.spec.ts` covers three engines,
+  `src/comments/useTextComments.browser.test.ts` the button and the clicks.
+  A review on 2026-12-24 found ten faults, fixed on the branch. Open: a real phone,
+  where the system's menu and handles sit beside the button; a screen
+  reader; Windows' contrast themes; Safari has no caret browsing, so a
+  sighted keyboard user there cannot make a selection to comment on; a
+  double-click on a word in a table or code block opens the focus view (87)
+  before the word is selected, so there you drag; footnotes take no
+  comments on words; Chrome takes up to a second to paint one unwrapped line
+  of 100,000 characters with 500 commented words in it, which a link can
+  carry; a writer's name can end its `<bdi>` early with U+2069, as an
+  orphan's quote could.
 - PowerPoint export, built 2026-12-23 on `feat/pptx-export` (decision 207,
   not merged; the row waits for the owner): Export › Download PowerPoint and
   the palette save one `.pptx` with a 2x picture and a title per slide; a
