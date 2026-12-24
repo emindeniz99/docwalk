@@ -373,7 +373,7 @@ describe("exportPng", () => {
       expect(
         (await ink(`<img alt="Queue length by hour" ${rest}>`)) -
           (await ink(`<img alt="" ${rest}>`)),
-        rest || "no address",
+        `words of <img ${rest}>`,
       ).toBeGreaterThan(500);
   });
 
