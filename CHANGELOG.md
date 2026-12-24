@@ -296,3 +296,5 @@ The first release.
   second key and swallowed the next letter you typed.
 - On a phone a swipe that starts on the slide's arrow turns one slide. It
   turned two, so a thumb at the corner skipped one.
+- Enter in the command palette works when the mouse rests over the list. For
+  "map" from the editor, say, it did nothing in Chromium and Firefox.
