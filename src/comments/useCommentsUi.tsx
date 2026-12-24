@@ -48,6 +48,8 @@ const headingOf = ({ slug }: Extract<Anchor, { kind: "heading" }>): Anchor => ({
 
 interface CommentsUiInput {
   doc: LoadedDocument | null;
+  /** Changes whenever another document opens (`openedId`). */
+  documentId: number;
   title: string;
   root: Root;
   plan: SectionPlan;
@@ -80,6 +82,7 @@ export interface ShareComments {
  */
 export function useCommentsUi({
   doc,
+  documentId,
   title,
   root,
   plan,
@@ -194,11 +197,12 @@ export function useCommentsUi({
   }, [article, index, api.comments, show]);
 
   // What an agent in the room gets and may propose (decision 212); the presenter's switch is host.ts's.
-  const proposals = useProposals(api);
+  const proposals = useProposals({ document: documentId, add: api.add });
   const { items: proposed, propose } = proposals;
   const agents: AgentComments = useMemo(
     () => ({
       key: api.key,
+      document: documentId,
       index,
       list: () => commentsForAgent(api.comments, index, nodes),
       propose: (place, text, name) => {
@@ -206,7 +210,7 @@ export function useCommentsUi({
         return anchor ? propose(anchor, text, name) : "no-place";
       },
     }),
-    [api.key, api.comments, index, nodes, propose],
+    [api.key, documentId, api.comments, index, nodes, propose],
   );
   // Said once per proposal, without its text. While the slides are presented comments are off
   // the screen (decision 94), so the notice waits until the presenter is back.

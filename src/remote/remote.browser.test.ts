@@ -1348,9 +1348,10 @@ describe("presenter host and agents (decision 59)", () => {
     expect(reply.type === "slides" && reply.slides).toHaveLength(5);
   });
 
-  /** The comments of the document `key`, with one whose text names it. */
-  const commentsOf = (key: string | null): AgentComments => ({
+  /** The comments kept under `key`, with one whose text names it; `document` counts what was opened. */
+  const commentsOf = (key: string | null, document = 1): AgentComments => ({
     key,
+    document,
     index: { headings: [], bySlug: new Map(), diagrams: [] },
     list: () => [{ place: { heading: "one" }, orphaned: false, text: `About ${key}` }],
     propose: () => null,
@@ -1381,19 +1382,34 @@ describe("presenter host and agents (decision 59)", () => {
       comments: [{ text: "About ledger" }],
     });
 
-    render({ agentComments: commentsOf("payroll") });
+    render({ agentComments: commentsOf("payroll", 2) });
     expect(host.current!.shareComments).toBe(false);
     expect(await ask(agent, "AskThreeAskT")).toMatchObject(off);
     // While a document loads it has no key, and null is not a document anyone agreed to.
-    render({ agentComments: commentsOf(null) });
+    render({ agentComments: commentsOf(null, 3) });
     expect(host.current!.canShareComments).toBe(false);
     act(() => host.current!.setShareComments(true));
     expect(await ask(agent, "AskFourAskFo")).toMatchObject(off);
 
-    render({ agentComments: commentsOf("ledger") });
+    render({ agentComments: commentsOf("ledger", 4) });
     act(() => host.current!.setShareComments(true));
     act(() => host.current!.setShareComments(false));
     expect(await ask(agent, "AskFiveAskFi")).toMatchObject(off);
+  });
+
+  test("another file of the same name is another document (decision 212)", async () => {
+    // Comments of an opened file are kept by its name, and those of a `?src=` URL without its
+    // query, so two documents can share a key. A yes for one must not open the other's.
+    const { host, agent, render } = await mountAgentHost({
+      controller: fakeController(),
+      agentComments: commentsOf("file:README.md", 1),
+    });
+    await opened(agent);
+    act(() => host.current!.setShareComments(true));
+    expect(await ask(agent, "AskOneAskOne")).toMatchObject({ type: "comments" });
+    render({ agentComments: commentsOf("file:README.md", 2) });
+    expect(host.current!.shareComments).toBe(false);
+    expect(await ask(agent, "AskTwoAskTwo")).toMatchObject({ error: "comments-off" });
   });
 
   test("a phone and a follower in the room never get the comments an agent reads (decision 212)", async () => {

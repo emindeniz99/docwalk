@@ -293,11 +293,12 @@ export function useRemoteHost({
   // Keyed by room, so a new room (a duplicated tab) starts with edits off.
   const [agentEdits, setAgentEdits] = useState<{ room: string; allow: boolean } | null>(null);
   const allowAgentEdits = creds !== null && agentEdits?.room === creds.room && agentEdits.allow;
-  // Keyed by room and document: another document's comments were not agreed to (decision 212).
-  const [sharing, setSharing] = useState<{ room: string; document: string } | null>(null);
-  const documentKey = agentComments?.key ?? null;
+  // Keyed by room and opened document: another document's comments were not agreed to (decision 212).
+  const [sharing, setSharing] = useState<{ room: string; document: number } | null>(null);
+  const canShareComments = agentComments !== null && agentComments.key !== null;
+  const openedDocument = agentComments?.document ?? 0;
   const shareComments =
-    creds !== null && sharing?.room === creds.room && sharing.document === documentKey;
+    creds !== null && sharing?.room === creds.room && sharing.document === openedDocument;
   const [lastAgentEdit, setLastAgentEdit] = useState<RemoteHost["lastAgentEdit"]>(null);
   const [laser, setLaser] = useState<{ x: number; y: number } | null>(null);
   const [docLinkTooLong, setDocLinkTooLong] = useState(false);
@@ -702,11 +703,11 @@ export function useRemoteHost({
   const setShareComments = useCallback(
     (share: boolean) =>
       setSharing(
-        share && roomId !== null && documentKey !== null
-          ? { room: roomId, document: documentKey }
+        share && roomId !== null && canShareComments
+          ? { room: roomId, document: openedDocument }
           : null,
       ),
-    [roomId, documentKey],
+    [roomId, canShareComments, openedDocument],
   );
 
   const joinBase = base ?? globalThis.location.href;
@@ -726,7 +727,7 @@ export function useRemoteHost({
     setAllowAgentEdits,
     shareComments,
     setShareComments,
-    canShareComments: documentKey !== null,
+    canShareComments,
     lastAgentEdit,
   };
 }

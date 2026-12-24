@@ -572,6 +572,7 @@ export function App() {
   // Comments (decision 55): App only places the pieces the hook builds.
   const comments = useCommentsUi({
     doc: follow ? null : doc,
+    documentId: inputs.openedId,
     title: docTitle,
     root,
     plan,

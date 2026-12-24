@@ -17,8 +17,13 @@ import type { Anchor, DocComment } from "./types";
 
 /** What the shell hands to the presenter's side of the room. */
 export interface AgentComments {
-  /** The document's identity: a consent to share its comments does not cover another document. */
+  /** The key the document's comments are stored under; null while they load, or when it has none. */
   key: string | null;
+  /**
+   * Changes whenever another document opens, never on an edit (`openedId`). A consent
+   * goes by this one: two files of one name share a key.
+   */
+  document: number;
   index: AnchorIndex;
   list: () => AgentComment[];
   /** Holds a comment an agent proposes; null when it waits for the presenter now. */

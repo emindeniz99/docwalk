@@ -36,7 +36,7 @@ export function agentAuthor(name: string): string {
 }
 
 interface Held {
-  key: string | null;
+  document: number | null;
   items: readonly Proposal[];
 }
 
@@ -45,10 +45,15 @@ const NOTHING: readonly Proposal[] = [];
 /**
  * The comments agents propose for the current document (decision 212), in this
  * page's memory like an offered text (decision 196). A dropped one is not
- * held again while the page lives, so an agent in a loop cannot nag.
+ * held again while the document stays open, so an agent in a loop cannot nag.
+ * `document` changes whenever another document opens: the comments' key does
+ * not, for two files of one name.
  */
-export function useProposals({ key, add }: Pick<CommentsApi, "key" | "add">): ProposalsApi {
-  const [held, setHeld] = useState<Held>({ key: null, items: NOTHING });
+export function useProposals({
+  document,
+  add,
+}: { document: number } & Pick<CommentsApi, "add">): ProposalsApi {
+  const [held, setHeld] = useState<Held>({ document: null, items: NOTHING });
   // An agent's request is answered at once, between renders.
   const now = useRef(held);
   const dropped = useRef(new Set<string>());
@@ -59,21 +64,21 @@ export function useProposals({ key, add }: Pick<CommentsApi, "key" | "add">): Pr
 
   const same = useCallback(
     (p: Pick<Proposal, "anchor" | "text">) =>
-      JSON.stringify([key, anchorKey(p.anchor), p.text.trim()]),
-    [key],
+      JSON.stringify([document, anchorKey(p.anchor), p.text.trim()]),
+    [document],
   );
 
   const propose = useCallback(
     (anchor: Anchor, text: string, name: string): AgentError | null => {
-      const items = now.current.key === key ? now.current.items : NOTHING;
+      const items = now.current.document === document ? now.current.items : NOTHING;
       const mine = same({ anchor, text });
       if (dropped.current.has(mine)) return "declined";
       if (items.some((p) => same(p) === mine)) return null;
       if (items.length >= MAX_PROPOSALS) return "too-many";
-      set({ key, items: [...items, { id: crypto.randomUUID(), anchor, text, name }] });
+      set({ document, items: [...items, { id: crypto.randomUUID(), anchor, text, name }] });
       return null;
     },
-    [key, same, set],
+    [document, same, set],
   );
   const accept = useCallback(
     (id: string) => {
@@ -81,19 +86,19 @@ export function useProposals({ key, add }: Pick<CommentsApi, "key" | "add">): Pr
       if (!proposal || !add(proposal.anchor, proposal.text, agentAuthor(proposal.name))) {
         return false;
       }
-      set({ key, items: now.current.items.filter((p) => p.id !== id) });
+      set({ document, items: now.current.items.filter((p) => p.id !== id) });
       return true;
     },
-    [key, add, set],
+    [document, add, set],
   );
   const drop = useCallback(
     (ids: readonly string[]) => {
       for (const p of now.current.items) if (ids.includes(p.id)) dropped.current.add(same(p));
-      set({ key, items: now.current.items.filter((p) => !ids.includes(p.id)) });
+      set({ document, items: now.current.items.filter((p) => !ids.includes(p.id)) });
     },
-    [key, same, set],
+    [document, same, set],
   );
 
-  const items = held.key === key ? held.items : NOTHING;
+  const items = held.document === document ? held.items : NOTHING;
   return useMemo(() => ({ items, propose, accept, drop }), [items, propose, accept, drop]);
 }

@@ -38,8 +38,8 @@ afterEach(() => {
 function setup(add: CommentsApi["add"] = () => true) {
   const said: CommentNotice[] = [];
   const now: { api: ProposalsApi } = { api: null as unknown as ProposalsApi };
-  function Harness({ documentKey }: { documentKey: string }) {
-    const api = useProposals({ key: documentKey, add });
+  function Harness({ document: opened }: { document: number }) {
+    const api = useProposals({ document: opened, add });
     now.api = api;
     const title = useRef<HTMLHeadingElement>(null);
     return h(
@@ -61,8 +61,8 @@ function setup(add: CommentsApi["add"] = () => true) {
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  const show = (documentKey: string) => act(() => root!.render(h(Harness, { documentKey })));
-  show("ledger");
+  const show = (opened: number) => act(() => root!.render(h(Harness, { document: opened })));
+  show(1);
   const propose = (text: string, name = "codex", anchor = GOALS) => {
     let answer: ReturnType<ProposalsApi["propose"]> = null;
     act(() => {
@@ -136,10 +136,12 @@ describe("a proposed comment", () => {
     expect(said.at(-1)?.message).toContain("Delete one");
   });
 
-  test("belongs to the document it was made for", () => {
+  test("belongs to the document it was made for, not to another of the same name", () => {
+    // Two files named README.md share one storage key: counted by what was opened instead, the
+    // words about one never wait under the other.
     const { propose, show } = setup();
     propose("Name the region.");
-    show("payroll");
+    show(2);
     expect(items()).toHaveLength(0);
   });
 });

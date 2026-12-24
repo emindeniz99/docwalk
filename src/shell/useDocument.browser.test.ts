@@ -319,7 +319,17 @@ describe("replacing the document (review findings 9, 11)", () => {
       inputs.current!.openDocument({ markdown: "# B\n", source: { ...file, path: "b.md" } }),
     );
     expect(inputs.current!.openedId).not.toBe(opened);
-    const b = inputs.current!.openedId;
+    let b = inputs.current!.openedId;
+    // The same path in another folder is another document, whatever the folder is called: an
+    // agent allowed to read the comments of one may not read the other's (decision 212).
+    act(() =>
+      inputs.current!.openDocument({
+        markdown: "# B\n",
+        source: { ...file, folder: "f2", path: "b.md" },
+      }),
+    );
+    expect(inputs.current!.openedId).not.toBe(b);
+    b = inputs.current!.openedId;
     act(() => inputs.current!.closeDocument());
     expect(inputs.current!.openedId).not.toBe(b);
   });
