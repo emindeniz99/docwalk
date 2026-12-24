@@ -581,6 +581,7 @@ export function App() {
     controller,
     current,
     enabled: !follow && !presenting,
+    asked: agents.asking > 0,
     picking: mode === "off" && boardPage === null,
     phone,
     setNotice,

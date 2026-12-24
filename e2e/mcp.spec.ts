@@ -302,6 +302,7 @@ test("an agent reads the comments once the presenter allows its code, and its ow
 
   const agent = await startAgent(link, "e2e-agent");
   const stranger = await startAgent(link, "e2e-agent");
+  const late = await startAgent(link, "late-agent");
   try {
     const asked = await agent.call("list_comments");
     expect(asked.isError).toBe(true);
@@ -347,6 +348,8 @@ test("an agent reads the comments once the presenter allows its code, and its ow
     // While the talk runs a proposal stays off the screen, notice included.
     await page.getByRole("button", { name: "Present", exact: true }).click();
     await expect(page.locator('.docwalk-app[data-view="present"]')).toBeVisible();
+    // Another agent asks first: its question is what the presenter sees after the talk.
+    await late.call("list_comments");
     const text = "Name the queue behind it.";
     const proposed = await agent.call("propose_comment", { heading: "flow", node: "api", text });
     expect(proposed.isError, proposed.text).toBeFalsy();
@@ -354,6 +357,10 @@ test("an agent reads the comments once the presenter allows its code, and its ow
     await expect(page.getByText("proposes a comment")).toHaveCount(0);
     // The bar with Exit steps aside after a few still seconds; the key always works.
     await page.keyboard.press("Escape");
+    await expect(notice).toContainText("“late-agent” asks to read your comments");
+    await notice.getByRole("button", { name: "Answer" }).click();
+    await dialogOf(page).getByRole("button", { name: "Refuse" }).click();
+    await dialogOf(page).getByRole("button", { name: "Close" }).click();
     await expect(notice).toContainText("“e2e-agent” proposes a comment");
     await notice.getByRole("button", { name: "Show comments" }).click();
     const proposal = panel.getByRole("region", { name: "1 comment proposed by an agent" });
@@ -385,6 +392,7 @@ test("an agent reads the comments once the presenter allows its code, and its ow
   } finally {
     agent.stop();
     stranger.stop();
+    late.stop();
     relay.close();
   }
 });

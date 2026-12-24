@@ -28,7 +28,7 @@ afterEach(() => {
 function setup() {
   const setNotice = vi.fn<(notice: Notice | null) => void>();
   const now: { ui: ReturnType<typeof useCommentsUi> | null } = { ui: null };
-  function Harness({ enabled }: { enabled: boolean }) {
+  function Harness({ enabled, asked }: { enabled: boolean; asked: boolean }) {
     now.ui = useCommentsUi({
       doc,
       documentId: 1,
@@ -38,6 +38,7 @@ function setup() {
       controller: null,
       current: null,
       enabled,
+      asked,
       picking: false,
       phone: false,
       setNotice,
@@ -48,7 +49,8 @@ function setup() {
   const container = document.createElement("div");
   document.body.append(container);
   app = createRoot(container);
-  const show = (enabled: boolean) => act(() => app!.render(h(Harness, { enabled })));
+  const show = (enabled: boolean, asked = false) =>
+    act(() => app!.render(h(Harness, { enabled, asked })));
   const propose = (text: string) =>
     act(() => void now.ui!.agents.propose({ heading: "goals" }, text, "codex"));
   return { setNotice, show, propose };
@@ -68,6 +70,17 @@ describe("a proposed comment's notice", () => {
     });
     show(false);
     show(true);
+    expect(setNotice).toHaveBeenCalledTimes(1);
+  });
+
+  test("waits behind an agent's question, which asks for an answer", () => {
+    // Both come up when the talk ends, and there is room for one: the last to come would take it.
+    const { setNotice, show, propose } = setup();
+    show(false, true);
+    propose("Which goal?");
+    show(true, true);
+    expect(setNotice).not.toHaveBeenCalled();
+    show(true, false);
     expect(setNotice).toHaveBeenCalledTimes(1);
   });
 

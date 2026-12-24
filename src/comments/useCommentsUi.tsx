@@ -59,6 +59,8 @@ interface CommentsUiInput {
   enabled: boolean;
   /** False while a pen tool or the whiteboard takes the pointer: no comments on selected words then. */
   picking: boolean;
+  /** True while an agent's question about the comments waits: its notice comes before others' (decision 212). */
+  asked: boolean;
   /** The header moves secondary actions into the More menu on a phone. */
   phone: boolean;
   setNotice: (notice: Notice | null) => void;
@@ -89,6 +91,7 @@ export function useCommentsUi({
   controller,
   current,
   enabled,
+  asked,
   picking,
   phone,
   setNotice,
@@ -213,12 +216,13 @@ export function useCommentsUi({
     [api.key, documentId, api.comments, index, nodes, propose],
   );
   // Said once per proposal, without its text. While the slides are presented comments are off
-  // the screen (decision 94), so the notice waits until the presenter is back.
+  // the screen (decision 94), so the notice waits until the presenter is back. It waits behind
+  // an agent's question too: the two would come up together, and one would push the other out.
   const announced = useRef(new Set<string>());
   useEffect(() => {
     const fresh = proposed.filter((p) => !announced.current.has(p.id));
     const last = fresh.at(-1);
-    if (!enabled || !last) return;
+    if (!enabled || asked || !last) return;
     for (const p of fresh) announced.current.add(p.id);
     setNotice({
       message: m.agent_proposed({ count: fresh.length, name: last.name }),
@@ -226,7 +230,7 @@ export function useCommentsUi({
       offStage: true,
       action: { label: m.comments_show(), run: () => show(true) },
     });
-  }, [enabled, proposed, setNotice, show]);
+  }, [enabled, asked, proposed, setNotice, show]);
   // Comments on selected words (decision 208): the tint, and the button beside a selection.
   const { picked, pick } = useTextComments({
     controller,

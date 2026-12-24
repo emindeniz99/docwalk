@@ -333,7 +333,7 @@ Add a row here before introducing a new one.
 | editor                      | düzenleyici                 | CodeMirror and Monaco keep their names     |
 | token                       | erişim anahtarı             | "anahtar" once the context is clear        |
 | agent, room                 | ajan, oda                   |                                            |
-| allow, refuse (an agent)    | izin ver, reddet            | "Paylaşmayı durdur" takes a yes back       |
+| allow, refuse (an agent)    | izin ver, reddet            | "Yeniden sor" brings a question back       |
 | export, import              | dışa aktar, içe aktar       |                                            |
 | footer, title in footer     | altbilgi, altbilgide başlık | the Export menu's checkbox (181)           |
 | load                        | yükle                       |                                            |
