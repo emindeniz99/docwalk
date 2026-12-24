@@ -25,7 +25,8 @@ The first release.
   repeated table headers. Code blocks, diagrams and images stay whole, and
   one taller than a slide gets a visible note.
 - Mermaid diagrams in strict mode, fitted from their viewBox, with diagram
-  focus: zoom, pan, pen and laser.
+  focus: zoom, pan, pen and laser. Labels that Mermaid writes as HTML show
+  as SVG text, and a formula in a label shows its source.
 - An editor view with live preview, outline, command palette and slide
   overview; a GitHub-style document view; presentation mode.
 - A presenter window on the same machine; a phone remote and follow-along

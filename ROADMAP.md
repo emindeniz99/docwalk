@@ -997,9 +997,19 @@ smallest first; each needs a failing test before code:
   Diagrams now draw one at a time. Open: the owner has not confirmed the 20 s
   limit; Mermaid 13.0.0 (2026-12-16) drops the `mermaidAPI` that docwalk
   parses and draws with, so the upgrade needs another way to refuse remote
-  images; an event modeling diagram shows its boxes without their text (found
-  on the way, not fixed): Mermaid writes them as `foreignObject`, which the
-  SVG sanitizer removes without a note, against rule 3.
+  images.
+- Diagram text the sanitizer removed, fixed 2026-12-24 on `fix/diagram-text`
+  (decision 218; the row waits for the owner): event modeling boxes, text in
+  Venn sets, architecture icon text, journey section titles, formulas in
+  sequence and class diagrams, and nodes with a `click` or `link` line. Open:
+  - In WebKit an event modeling diagram whose box has data shows the error
+    note ("svg element not in render tree") and its source. Mermaid measures
+    an empty line as 0 by 0 there and throws; to report upstream.
+  - A diagram's link does nothing in docwalk, and no note says so.
+  - An image of docwalk's own origin (`img` shape data, a sequence actor's
+    `icon`) loses its picture and keeps its label; a remote one gets a note.
+  - A label set smaller to fit its box does not count for "too small to
+    read", which goes by the diagram's scale.
 - Flaky math tests, fixed 2026-12-23 on the same branch: "the next formula
   draws on a new worker" (`mathRender.browser.test.ts`) and "a formula after
   one that overran still draws" (`math.browser.test.ts`) gave a healthy
