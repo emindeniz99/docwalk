@@ -14,6 +14,7 @@ import { headingIds, parseMarkdown, sectionize } from "../sectioning/sectionize"
 import { buildAnchorIndex, type AnchorIndex } from "./anchors";
 import { findQuote } from "./quotes";
 import { quoteOf, quoteRanges, readText, textUnderHeadings } from "./quoteText";
+import { parseCommentsText, serializeComments } from "./schema";
 import type { Quote } from "./types";
 
 /**
@@ -225,6 +226,17 @@ describe("taking and showing the words", () => {
     const across = quoteOf(select(article, lastRow, nextRow), article, index)!;
     expect(across.quote!.text).toBe(`${lastRow} ${nextRow}`);
     expect(shown(stage, index, "rows", across.quote!)).toEqual([lastRow, nextRow]);
+  });
+
+  test("a control character near the words does not make the comment unreadable", async () => {
+    // Terminal output has them. The schema refuses one, and with it the comment or the whole link.
+    const { article, index } = await render(
+      "## Logs\n\n```\n\u001b[31merror\u001b[0m in the output\n```\n",
+    );
+    const anchor = quoteOf(select(article, "output"), article, index)!;
+    const comment = { id: "a", anchor, text: "x", created: 1, updated: 1, resolved: false };
+    expect(parseCommentsText(serializeComments([comment]))).toMatchObject({ comments: [comment] });
+    expect(shown(article, index, "logs", anchor.quote!)).toEqual(["output"]);
   });
 
   test("a selection over two headings keeps the part under the first", async () => {

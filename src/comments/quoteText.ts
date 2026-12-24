@@ -40,7 +40,10 @@ interface Piece {
 }
 
 interface RenderedText {
-  /** One line: every run of whitespace, and every edge of a block, is one space. */
+  /**
+   * One line: every run of whitespace, and every edge of a block, is one space. So is a control
+   * character (terminal output has them): the schema refuses one, and with it the whole link.
+   */
   text: string;
   pieces: Piece[];
 }
@@ -103,8 +106,8 @@ export function readText(surface: ParentNode, { headings, bySlug }: Headings) {
   const walk = (node: Node): void => {
     if (node.nodeType === Node.TEXT_NODE) {
       const { data } = node as Text;
-      for (const { 0: run, index } of data.matchAll(/\s+|\S+/g)) {
-        if (/^\s/.test(run)) line.gap(node as Text, index);
+      for (const { 0: run, index } of data.matchAll(/[\s\p{Cc}]+|[^\s\p{Cc}]+/gu)) {
+        if (/^[\s\p{Cc}]/u.test(run)) line.gap(node as Text, index);
         else line.put(run, node as Text, index);
       }
       return;
