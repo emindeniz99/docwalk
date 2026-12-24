@@ -6,19 +6,33 @@ significant work; prune past ~100 lines. One dated line per entry; rewrite
 
 ## Now
 
-2026-12-10: v1, the v2 workspace and agent work, and map mode (136) are
-built; the owner's `main` (0543771) holds decision rows to 200, PR #10's map
-follow-ups included. Rows 152 to 169 are the map's range, 170
-onward the lead's. The round of 2026-12-10
-adds, from 0543771: a focus view that leaves no overlay when its stage throws,
-one Escape handler for both Exit buttons (`useExitEscape`), the camera's dead
-guards removed, a comment-only part that opens no slide and hands its notes to
-the next one (202),
-the follower kept on the link's frame after a presenter reload (159), moving
-frames by hand on the map (158), and the feature-gap survey re-checked
-(`docs/feature-gaps.md`). Rows 152 to 159, 202 and 206 are the lead's reading and
-wait for the owner; 158's nine questions are in ROADMAP "Map: to do" item 6.
-Left for the owner: the diagram reload retry (needs a row), real-device checks.
+2026-12-24: v1, the v2 workspace and agent work, map mode (136), folder
+decks (215), front matter (217), loop (241) and the list of drafts (237) are
+on `main`, with the fixes of three bug hunts. Rows 152 to 169 are the map's
+range; 189, 193, 197 to 199, 236 and 242 onward are free.
+
+Five branches are finished and wait for the owner's yes. `main` was merged
+into each on 2026-12-24. Merge them one at a time, with CI on `main` between:
+
+1. `feat/two-column`: text beside a diagram (203).
+2. `feat/diagram-look`, on top of it: docwalk's font in diagrams (213) and a
+   lone diagram that grows into the free space (214).
+3. `feat/mcp-comments`: agents read comments and propose some, with the
+   presenter's consent for each agent (212).
+4. `feat/recording`: record a walkthrough as a video (219). It opens the
+   microphone and has not been tried in a real Chrome.
+5. `deps/lhci-latest`: needs an override for one package, `chromium-bidi`.
+   The reasons are in its `pnpm-workspace.yaml`. The
+   branch brings a second "Dependencies of 2026-12-23" line that says "not
+   merged"; drop that one and keep the line below.
+
+Two questions wait for an answer before any code: a button for the links
+inside a diagram (220), and whether a link to another site opens a new tab
+(232). Every row with the status "waits for the owner" is the lead's reading.
+Only the owner can do these: a swipe on a real phone, a `.pptx` in PowerPoint
+or Keynote, the v0.1.0 tag, and the npm packages. After that comes the next
+tier in `docs/feature-gaps.md` and "Left open by the third bug hunt" in
+ROADMAP.
 
 The project is public at github.com/emindeniz99/docwalk with the static
 build on GitHub Pages (`deploy-pages.yml` runs after CI passes on `main`, or
