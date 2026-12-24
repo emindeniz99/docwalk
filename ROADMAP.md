@@ -1010,7 +1010,9 @@ smallest first; each needs a failing test before code:
   - In WebKit an event modeling diagram whose box has data shows the error
     note ("svg element not in render tree") and its source. Mermaid measures
     an empty line as 0 by 0 there and throws; to report upstream.
-  - A diagram's link does nothing in docwalk, and no note says so.
+  - A diagram's link (a `click` or `link` line) does nothing in docwalk, and
+    no note says so. Decision 220 recommends a Links button in the diagram's
+    focus view that lists them; it waits for the owner and is not built.
   - A label set smaller to fit its box does not count for "too small to
     read", which goes by the diagram's scale.
 - Flaky math tests, fixed 2026-12-23 on the same branch: "the next formula
