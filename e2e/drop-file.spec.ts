@@ -33,7 +33,8 @@ test("a file dropped on the editor opens, and none of its text lands in the one 
   await page.waitForTimeout(700);
   await expect(page.locator(".docwalk-notice")).toHaveCount(0);
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }));
-  expect(stored).not.toContain("Other words");
+  // Nobody edited it, so no draft holds it (WebKit saves the opened file as one).
+  expect(stored).not.toContain("Round trip");
 });
 
 test("a dropped file that docwalk cannot open leaves the text alone", async ({ page }) => {
