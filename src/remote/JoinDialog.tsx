@@ -14,6 +14,7 @@ import {
 } from "react-aria-components";
 import { ariaLocale, getAppLocale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
+import { AgentQuestion, AnsweredAgents } from "./AgentConsents";
 import type { RemoteStatus } from "./client";
 import type { RemoteHost } from "./host";
 import "./remote.css";
@@ -63,11 +64,12 @@ interface JoinDialogProps {
     | "docLinkTooLong"
     | "allowAgentEdits"
     | "setAllowAgentEdits"
-    | "shareComments"
-    | "setShareComments"
-    | "canShareComments"
+    | "consents"
+    | "answerConsent"
     | "lastAgentEdit"
   >;
+  /** True while slides or the map are presented: what an agent asks, and its name, stay off the projected screen. */
+  presenting?: boolean;
 }
 
 /** "Changed by <agent> at 14:03", in the UI language and its time format. */
@@ -159,48 +161,18 @@ function JoinLink({ kind, url }: { kind: keyof typeof LINK_TEXT; url: string }) 
   );
 }
 
-/** One permission for agents: a named switch and the sentence that says what it allows. */
-function AgentSwitch({
-  label,
-  note,
-  isSelected,
-  onChange,
-  isDisabled = false,
-}: {
-  label: string;
-  note: string;
-  isSelected: boolean;
-  onChange: (on: boolean) => void;
-  isDisabled?: boolean;
-}) {
-  const noteId = useId();
-  return (
-    <>
-      <Switch
-        className="docwalk-switch"
-        isSelected={isSelected}
-        onChange={onChange}
-        isDisabled={isDisabled}
-        aria-describedby={noteId}
-      >
-        <span className="docwalk-switch-track" aria-hidden="true">
-          <span className="docwalk-switch-thumb" />
-        </span>
-        {label}
-      </Switch>
-      <p id={noteId} className="docwalk-join-muted">
-        {note}
-      </p>
-    </>
-  );
-}
-
 /** Lets the presenter hand out the phone-remote and follow links (decision 8). */
-export function JoinDialog({ isOpen, onOpenChange, host }: JoinDialogProps) {
+export function JoinDialog({ isOpen, onOpenChange, host, presenting = false }: JoinDialogProps) {
   const { joinUrls, participants, status, docLinkTooLong } = host;
   const { allowAgentEdits, setAllowAgentEdits, lastAgentEdit } = host;
-  const { shareComments, setShareComments, canShareComments } = host;
+  const { consents, answerConsent } = host;
   const agentsId = useId();
+  const agentsTitle = useRef<HTMLHeadingElement>(null);
+  const answer = (id: string, allow: boolean) => {
+    answerConsent(id, allow);
+    // The button goes with the question: focus moves to where the answer now shows.
+    agentsTitle.current?.focus();
+  };
   return (
     <ModalOverlay
       isOpen={isOpen}
@@ -232,6 +204,11 @@ export function JoinDialog({ isOpen, onOpenChange, host }: JoinDialogProps) {
                 {participants.agents > 0 &&
                   ` · ${m.join_agents_connected({ agents: participants.agents })}`}
               </p>
+              {/* First, and with the code in view: someone waits for the answer (decision 212). */}
+              {!presenting &&
+                consents
+                  .filter((agent) => agent.state === "waiting")
+                  .map((agent) => <AgentQuestion key={agent.id} agent={agent} onAnswer={answer} />)}
               {/* No link before the presenter's socket is open: a joiner must not reach the relay first (decision 74). */}
               {joinUrls ? (
                 <div className="docwalk-join-cards">
@@ -246,28 +223,42 @@ export function JoinDialog({ isOpen, onOpenChange, host }: JoinDialogProps) {
               <section className="docwalk-join-agents" aria-labelledby={`${agentsId}-title`}>
                 <div className="docwalk-join-agents-head">
                   <Bot aria-hidden size={18} />
-                  <h3 id={`${agentsId}-title`} className="docwalk-join-card-title">
+                  <h3
+                    id={`${agentsId}-title`}
+                    ref={agentsTitle}
+                    tabIndex={-1}
+                    className="docwalk-join-card-title"
+                  >
                     {m.join_agents()}
                   </h3>
+                  <Switch
+                    className="docwalk-switch"
+                    isSelected={allowAgentEdits}
+                    onChange={setAllowAgentEdits}
+                    aria-describedby={`${agentsId}-note`}
+                  >
+                    <span className="docwalk-switch-track" aria-hidden="true">
+                      <span className="docwalk-switch-thumb" />
+                    </span>
+                    {m.join_allow_agent_edits()}
+                  </Switch>
                 </div>
-                <AgentSwitch
-                  label={m.join_allow_agent_edits()}
-                  note={AGENT_NOTE()}
-                  isSelected={allowAgentEdits}
-                  onChange={setAllowAgentEdits}
-                />
-                {lastAgentEdit && (
+                <p id={`${agentsId}-note`} className="docwalk-join-muted">
+                  {AGENT_NOTE()}
+                </p>
+                {lastAgentEdit && !presenting && (
                   <p className="docwalk-join-muted" data-testid="agent-last-edit">
                     {describeAgentEdit(lastAgentEdit)}
                   </p>
                 )}
-                <AgentSwitch
-                  label={m.join_share_comments()}
-                  note={m.join_share_comments_note()}
-                  isSelected={shareComments}
-                  onChange={setShareComments}
-                  isDisabled={!canShareComments}
-                />
+                {presenting ? (
+                  <p className="docwalk-join-muted">{m.consent_after_talk()}</p>
+                ) : (
+                  <AnsweredAgents
+                    agents={consents.filter((agent) => agent.state !== "waiting")}
+                    onAnswer={answer}
+                  />
+                )}
               </section>
               <p className="docwalk-join-note">
                 <KeyRound aria-hidden size={18} />

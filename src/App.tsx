@@ -321,8 +321,8 @@ export function App() {
     onFollowUpdate,
     onFollowDocument,
   } = useRemoteRoom({ follow, health, loadFromLink, setNotice, setLevel });
-  // Whether agents in the room can read the comments now, as RemotePresenter reports it (decision 212).
-  const [commentsShared, setCommentsShared] = useState(false);
+  // The agents that ask for the comments and those that can read them, as RemotePresenter reports them (decision 212).
+  const [agents, setAgents] = useState({ asking: 0, reading: 0 });
   // A follow screen shows the map while the presenter's state says map (decision 150), once
   // the presenter's document is here; its deck stays mounted, hidden, on the presenter's slide.
   const followState = followUpdate.state;
@@ -1127,11 +1127,16 @@ export function App() {
           {report ? m.app_status_notes({ count: slides.filter((s) => s.flagged).length }) : ""}
         </span>
         <span>{report ? m.app_status_diagram_errors({ count: report.diagramErrors }) : ""}</span>
-        {commentsShared && (
-          // Shown for as long as agents can read them, and one press from the switch (decision 212).
+        {agents.asking + agents.reading > 0 && (
+          // Shown for as long as an agent asks or can read them, one press from the answers (decision 212).
           <Button className="docwalk-statusbar-agents" onPress={openRemote}>
             <Bot size={14} aria-hidden="true" />
-            {m.app_status_comments_shared()}
+            {[
+              agents.asking > 0 ? m.app_status_agents_ask({ count: agents.asking }) : "",
+              agents.reading > 0 ? m.app_status_agents_read({ count: agents.reading }) : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </Button>
         )}
         <span className="docwalk-statusbar-end">{m.app_status_offline()}</span>
@@ -1198,7 +1203,8 @@ export function App() {
             onOpenChange={join.onOpenChange}
             edit={onEdit}
             agentComments={comments.agents}
-            onShareComments={setCommentsShared}
+            onAgents={setAgents}
+            presenting={view === "present" || mapPresented}
             setNotice={setNotice}
           />
         )}

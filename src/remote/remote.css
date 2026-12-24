@@ -499,3 +499,58 @@
 .docwalk-switch[data-selected] .docwalk-switch-thumb {
   background: var(--dw-color-slide);
 }
+
+/* ---- An agent asks for the comments (decision 212) --------------------------- */
+
+.docwalk-join-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-sm);
+  padding: var(--dw-space-lg);
+  border: 2px solid var(--focus);
+  border-radius: var(--dw-radius-lg);
+}
+
+.docwalk-join-ask p {
+  margin: 0;
+}
+
+.docwalk-join-ask h3,
+.docwalk-join-readers span {
+  overflow-wrap: anywhere;
+}
+
+.docwalk-join-code strong {
+  margin-inline-start: var(--dw-space-sm);
+  font-size: var(--dw-type-heading-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.docwalk-join-ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dw-space-sm);
+}
+
+.docwalk-join-copy[data-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.docwalk-join-readers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docwalk-join-readers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-sm);
+}

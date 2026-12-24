@@ -275,7 +275,11 @@ const TALK = [
   "",
 ].join("\n");
 
-test("an agent reads the comments only while they are shared, and its own waits for the presenter (decision 212)", async ({
+const chipOf = (page: Page) => page.locator(".docwalk-statusbar-agents");
+/** The six digits an agent's tool result tells it to show its user. */
+const codeIn = (result: { text: string }) => /Code: (\d{3} \d{3})/.exec(result.text)?.[1] ?? "none";
+
+test("an agent reads the comments once the presenter allows its code, and its own waits for them (decision 212)", async ({
   context,
 }) => {
   const relay = await startRelay();
@@ -292,42 +296,60 @@ test("an agent reads the comments only while they are shared, and its own waits 
   await panel.getByRole("button", { name: "Close comments" }).click();
 
   const link = await agentLink(page, relay.port);
-  const share = dialogOf(page).getByRole("switch", { name: "Share comments with agents" });
-  await expect(share).not.toBeChecked();
+  await expect(dialogOf(page)).toContainText("No agent can read your comments until you allow it");
   await dialogOf(page).getByRole("button", { name: "Close" }).click();
-  const chip = page.getByRole("button", { name: "Agents can read your comments" });
-  await expect(chip).toHaveCount(0);
+  await expect(chipOf(page)).toHaveCount(0);
 
   const agent = await startAgent(link, "e2e-agent");
+  const stranger = await startAgent(link, "e2e-agent");
   try {
-    const refused = await agent.call("list_comments");
-    expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("Share comments with agents");
-    expect(refused.text).not.toContain("region");
+    const asked = await agent.call("list_comments");
+    expect(asked.isError).toBe(true);
+    expect(asked.text).not.toContain("region");
+    const code = codeIn(asked);
     const notice = page.locator(".docwalk-notice");
-    await expect(notice).toContainText("e2e-agent asked to use your comments");
-    await notice.getByRole("button", { name: "Remote control" }).click();
-    await dialogOf(page).locator("label.docwalk-switch", { hasText: "Share comments" }).click();
-    await expect(share).toBeChecked();
+    await expect(notice).toContainText("“e2e-agent” asks to read your comments.");
+    await expect(chipOf(page)).toHaveText("An agent asks to read your comments");
+    // Another holder of the link asks under the same name: its question has a code of its own.
+    const strange = codeIn(await stranger.call("list_comments"));
+    expect(strange).not.toBe(code);
+
+    await notice.getByRole("button", { name: "Answer" }).click();
+    const questions = dialogOf(page).getByRole("region", {
+      name: "“e2e-agent” asks to read your comments",
+    });
+    await expect(questions).toHaveCount(2);
+    await expect(notice).toHaveCount(0);
+    const results = await new AxeBuilder({ page })
+      .include(".docwalk-join")
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(
+      results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" | ")}`),
+    ).toEqual([]);
+    await questions.filter({ hasText: strange }).getByRole("button", { name: "Refuse" }).click();
+    await questions.filter({ hasText: code }).getByRole("button", { name: "Allow" }).click();
+    await expect(questions).toHaveCount(0);
     await dialogOf(page).getByRole("button", { name: "Close" }).click();
-    // The page says so for as long as it is on.
-    await expect(chip).toBeVisible();
+    await expect(chipOf(page)).toHaveText("1 agent can read your comments");
 
     const listed = await agent.call("list_comments");
     expect(JSON.parse(listed.content[1]!.text!)).toEqual([
       { heading: "round-trip", text: "Which region is this?" },
     ]);
     expect(listed.text).not.toContain("Reviewer A");
+    const refused = await stranger.call("list_comments");
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("does not let you");
 
     // While the talk runs a proposal stays off the screen, notice included.
     await page.getByRole("button", { name: "Present", exact: true }).click();
     await expect(page.locator('.docwalk-app[data-view="present"]')).toBeVisible();
-    await notice.getByRole("button", { name: "Dismiss" }).click();
     const text = "Name the queue behind it.";
     const proposed = await agent.call("propose_comment", { heading: "flow", node: "api", text });
-    expect(proposed.isError).toBeFalsy();
+    expect(proposed.isError, proposed.text).toBeFalsy();
     expect(proposed.text).toContain("waits for the presenter");
-    await expect(notice).toHaveCount(0);
+    await expect(page.getByText("proposes a comment")).toHaveCount(0);
     // The bar with Exit steps aside after a few still seconds; the key always works.
     await page.keyboard.press("Escape");
     await expect(notice).toContainText("e2e-agent proposes a comment");
@@ -335,13 +357,13 @@ test("an agent reads the comments only while they are shared, and its own waits 
     const proposal = panel.getByRole("region", { name: "1 comment proposed by an agent" });
     await expect(proposal).toContainText(text);
     await expect(proposal).toContainText("API gateway (api)");
-    const results = await new AxeBuilder({ page })
+    const panelResults = await new AxeBuilder({ page })
       .include(".docwalk-comments")
       .include(".docwalk-statusbar")
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
     expect(
-      results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" | ")}`),
+      panelResults.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" | ")}`),
     ).toEqual([]);
     await proposal.getByRole("button", { name: "Add comment" }).click();
     await expect(proposal).toHaveCount(0);
@@ -352,12 +374,59 @@ test("an agent reads the comments only while they are shared, and its own waits 
     expect(missing.isError).toBe(true);
     expect(missing.text).toContain("no such place");
 
-    // Off again from the status bar: the next request is refused.
-    await chip.click();
-    await dialogOf(page).locator("label.docwalk-switch", { hasText: "Share comments" }).click();
+    // Taken back from the status bar: the next request is refused.
+    await chipOf(page).click();
+    await dialogOf(page).getByRole("button", { name: "Stop sharing" }).click();
     await dialogOf(page).getByRole("button", { name: "Close" }).click();
-    await expect(chip).toHaveCount(0);
+    await expect(chipOf(page)).toHaveCount(0);
     expect((await agent.call("list_comments")).isError).toBe(true);
+  } finally {
+    agent.stop();
+    stranger.stop();
+    relay.close();
+  }
+});
+
+test("a yes for one file does not open the comments of another file of that name (decision 212)", async ({
+  context,
+}) => {
+  // Comments of an opened file are kept by its name, so both files show the same ones. What the
+  // presenter agreed to is the file that was open, and what an agent offered for it goes with it.
+  const relay = await startRelay();
+  await fullMode(context, relay.port);
+  const page = await context.newPage();
+  await ready(page);
+  const openFile = async (markdown: string, title: string) => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Open file" }).click();
+    await (
+      await chooser
+    ).setFiles({ name: "README.md", mimeType: "text/markdown", buffer: Buffer.from(markdown) });
+    await expect(page.locator(".docwalk-doc-title > strong")).toHaveText(title);
+  };
+  await openFile("# First file\n\n## Plan\n\nA.\n", "First file");
+  const link = await agentLink(page, relay.port);
+  const agent = await startAgent(link, "e2e-agent");
+  try {
+    const code = codeIn(await agent.call("list_comments"));
+    const question = dialogOf(page).getByRole("region", { name: "asks to read your comments" });
+    await expect(question).toContainText(code);
+    await question.getByRole("button", { name: "Allow" }).click();
+    await dialogOf(page).getByRole("button", { name: "Close" }).click();
+    expect((await agent.call("list_comments")).text).toBe("There are no open comments.");
+    const place = { heading: "plan", text: "Only for the first file." };
+    expect((await agent.call("propose_comment", place)).isError).toBeFalsy();
+
+    await openFile("# Second file\n\n## Plan\n\nB.\n", "Second file");
+    await expect(chipOf(page)).toHaveCount(0);
+    const again = await agent.call("list_comments");
+    expect(again.isError).toBe(true);
+    expect(codeIn(again)).toMatch(/\d/);
+    expect(codeIn(again)).not.toBe(code);
+    await page.getByRole("button", { name: "Comments", exact: true }).click();
+    const panel = page.getByRole("complementary", { name: "Comments" });
+    await expect(panel).toBeVisible();
+    await expect(panel).not.toContainText("Only for the first file.");
   } finally {
     agent.stop();
     relay.close();

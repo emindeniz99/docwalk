@@ -22,8 +22,9 @@
  * or a document write. Those messages are addressed (`from` on a request,
  * `to` on its answer) and can be larger than a relay frame, so they travel as
  * encrypted `part`s (src/remote/parts.ts). The presenter applies a write only
- * while "Allow agent edits" is on, and gives the open comments and takes a
- * proposed one only while "Share comments with agents" is on (decision 212).
+ * while "Allow agent edits" is on. The comments go to the agents the presenter
+ * allows one by one: those requests and answers travel under a key that one
+ * agent and the presenter share, not under the control key (decision 212).
  */
 
 import type { MirrorOp } from "../annotate/mirrorTypes";
@@ -124,18 +125,38 @@ export type RemoteMessage =
       at?: string;
     }
   /**
-   * Agent -> presenter: send me the open comments (decision 212). `name` is
-   * shown to the presenter when the comments are not shared.
+   * Agent -> presenter: may I use the comments (decision 212)? `key` is the agent's
+   * public key for this run and `name` is shown to the presenter. Asked again before
+   * every request about comments: the answer says where the question stands.
    */
-  | { type: "comments-get"; request: string; from: string; name: string }
-  /** Presenter -> one agent: the open comments. Signed; an agent drops an unsigned one. */
+  | { type: "consent-ask"; request: string; from: string; name: string; key: string }
+  /**
+   * Presenter -> one agent: where its question stands, and what both derive their
+   * keys and the code from (consent.ts). Signed; an agent drops an unsigned one.
+   */
+  | {
+      type: "consent";
+      request: string;
+      to: string;
+      /** The agent's key, given back: the answer to another key is not this agent's. */
+      agent: string;
+      /** The presenter's key, made for this question once the agent's was known. */
+      presenter: string;
+      /** The question's id: one agent, one opened document. */
+      consent: string;
+      /** The epoch of the presenter's connection (decision 170). */
+      epoch: number;
+      state: ConsentState;
+    }
+  /** Agent -> presenter, private: send me the open comments (decision 212). */
+  | { type: "comments-get"; request: string; from: string }
+  /** Presenter -> one agent, private: the open comments. */
   | { type: "comments"; request: string; to: string; comments: AgentComment[] }
-  /** Agent -> presenter: offer this comment; it waits until the presenter adds or drops it. */
+  /** Agent -> presenter, private: offer this comment; it waits until the presenter adds or drops it. */
   | {
       type: "comment-add";
       request: string;
       from: string;
-      name: string;
       place: AgentPlace;
       text: string;
     }
@@ -151,6 +172,10 @@ export type RemoteMessage =
    * follower takes it only with a valid signature.
    */
   | ({ type: "mirror" } & MirrorOp);
+
+/** An agent's question about the comments: unanswered, allowed, or refused (also after a yes was taken back). */
+export const CONSENT_STATES = ["waiting", "allowed", "refused"] as const;
+export type ConsentState = (typeof CONSENT_STATES)[number];
 
 /** One slide as an agent sees it. `note` is the slide's diagnostic (overflow, diagram error). */
 export interface AgentSlide {
@@ -189,11 +214,11 @@ export interface AgentComment {
  * - `conflict`: the document changed since the revision the agent edited.
  * - `no-document`: the presenter's document is still loading.
  * - `too-large`: the answer or the write is over the size limits.
- * - `comments-off`: "Share comments with agents" is off in the remote dialog.
+ * - `comments-off`: the presenter does not let this agent use the comments of this document (now).
  * - `no-place`: the document has no such place, or a comment cannot attach to it.
  * - `elsewhere`: the place is on another slide than the one showing.
  * - `not-shown`: no slide is showing (the map, the document view, a whiteboard, a focus view).
- * - `too-many`: over the rate limit, or too many proposals wait already.
+ * - `too-many`: over a limit: points, proposals, or agents that ask about the comments.
  * - `declined`: the presenter dropped this proposal before.
  */
 export const AGENT_ERRORS = [

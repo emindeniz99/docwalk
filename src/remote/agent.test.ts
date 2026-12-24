@@ -47,11 +47,15 @@ function context(overrides: Partial<AgentHostContext> = {}) {
     }),
     refused: vi.fn<(name: string) => void>(),
     settled: async () => {},
-    sharesComments: () => false,
+    ask: vi.fn<AgentHostContext["ask"]>(async ({ request, from }) => ({
+      type: "done",
+      request,
+      to: from,
+    })),
+    reader: () => null,
     comments: () => COMMENTS,
     propose: vi.fn<AgentHostContext["propose"]>(() => null),
     point: vi.fn<AgentHostContext["point"]>(() => null),
-    commentsRefused: vi.fn<(name: string) => void>(),
     limits: agentLimits(() => clock),
     ...overrides,
   };
@@ -158,13 +162,12 @@ describe("answering an agent", () => {
   });
 });
 
-const list = { type: "comments-get", request: "ListListList", from: FROM, name: "codex" } as const;
+const list = { type: "comments-get", request: "ListListList", from: FROM } as const;
 const propose = (text = "Name the region.") =>
   ({
     type: "comment-add",
     request: "AddAddAddAdd",
     from: FROM,
-    name: "codex",
     place: { heading: "one" },
     text,
   }) as const;
@@ -177,19 +180,17 @@ const point = {
 } as const;
 
 describe("comments and pointing (decision 212)", () => {
-  test("comments stay in the browser until the presenter shares them, and the presenter hears who asked", async () => {
+  test("comments stay in the browser until the presenter allows the agent that asks", async () => {
     // Allowing edits is another consent: it must not open what the team wrote about the text.
     const { ctx } = context({ allowEdits: () => true });
     const refusal = { type: "result", to: FROM, ok: false, error: "comments-off" };
     expect(await answerAgent(list, ctx)).toEqual({ ...refusal, request: list.request });
     expect(await answerAgent(propose(), ctx)).toEqual({ ...refusal, request: "AddAddAddAdd" });
     expect(ctx.propose).not.toHaveBeenCalled();
-    expect(ctx.commentsRefused).toHaveBeenCalledTimes(2);
-    expect(ctx.commentsRefused).toHaveBeenCalledWith("codex");
   });
 
-  test("shared, the open comments go to the agent that asked and to no other", async () => {
-    const { ctx } = context({ sharesComments: () => true });
+  test("allowed, the open comments go to the agent that asked and to no other", async () => {
+    const { ctx } = context({ reader: () => "codex" });
     expect(await answerAgent(list, ctx)).toEqual({
       type: "comments",
       request: list.request,
@@ -198,10 +199,10 @@ describe("comments and pointing (decision 212)", () => {
     });
   });
 
-  test("the switch is read when the answer is made, so one switched off while the deck builds shares nothing", async () => {
+  test("the presenter's answer is read when the comments go out: taken back while the deck builds, it shares nothing", async () => {
     let shared = true;
     const { ctx } = context({
-      sharesComments: () => shared,
+      reader: () => (shared ? "codex" : null),
       settled: async () => {
         shared = false;
       },
@@ -209,8 +210,18 @@ describe("comments and pointing (decision 212)", () => {
     expect(await answerAgent(list, ctx)).toMatchObject({ ok: false, error: "comments-off" });
   });
 
-  test("a proposal reaches the presenter with the agent's name, and its refusal reaches the agent", async () => {
-    const { ctx } = context({ sharesComments: () => true });
+  test("a document with no comments to give puts no question to the presenter, and its loading reads as no empty list", async () => {
+    // Its comments load, or this browser cannot keep any. "No open comments" would be untrue.
+    const { ctx } = context({ comments: () => null, reader: () => "codex" });
+    const none = { ok: false, error: "no-document" };
+    const ask = { ...point, type: "consent-ask", key: "K".repeat(87) } as const;
+    expect(await answerAgent(ask, ctx)).toMatchObject(none);
+    expect(ctx.ask).not.toHaveBeenCalled();
+    expect(await answerAgent(list, ctx)).toMatchObject(none);
+  });
+
+  test("a proposal reaches the presenter with the name they allowed, and its refusal reaches the agent", async () => {
+    const { ctx } = context({ reader: () => "codex" });
     expect(await answerAgent(propose(), ctx)).toEqual({
       type: "done",
       request: "AddAddAddAdd",
@@ -222,7 +233,7 @@ describe("comments and pointing (decision 212)", () => {
   });
 
   test("an agent in a loop proposes ten times a minute at most", async () => {
-    const { ctx } = context({ sharesComments: () => true });
+    const { ctx } = context({ reader: () => "codex" });
     for (let i = 0; i < MAX_PROPOSALS_PER_MINUTE; i++) {
       expect(await answerAgent(propose(`Note ${i}`), ctx)).toMatchObject({ type: "done" });
     }
@@ -259,6 +270,8 @@ describe("comments and pointing (decision 212)", () => {
   });
 });
 
+/** The shape of a raw P-256 point in base64url. */
+const KEY = "K".repeat(87);
 const SEAL = { sender: "SenderSender", counter: 1 };
 
 describe("agent messages on the wire", () => {
@@ -280,6 +293,17 @@ describe("agent messages on the wire", () => {
       { type: "result", request: "WriteWriteWr", to: FROM, ok: true, revision: "r".repeat(22) },
       { type: "result", request: "WriteWriteWr", to: FROM, ok: false, error: "edits-off" },
       { type: "part", to: FROM, id: "PartPartPart", seq: 0, total: 1, data: "AAAA" },
+      { type: "consent-ask", request: "AskAskAskAsk", from: FROM, name: "codex", key: KEY },
+      {
+        type: "consent",
+        request: "AskAskAskAsk",
+        to: FROM,
+        agent: KEY,
+        presenter: KEY,
+        consent: "ConsentConse",
+        epoch: 1_766_000_000_000,
+        state: "waiting",
+      },
       list,
       { type: "comments", request: "ListListList", to: FROM, comments: COMMENTS },
       propose(),

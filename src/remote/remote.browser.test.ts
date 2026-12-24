@@ -27,6 +27,8 @@ import {
   type SocketFactory,
   type SocketHandlers,
 } from "./client";
+import { createConsentKeys, deriveConsent, type PrivateChannel } from "./consent";
+import { MAX_ASKED, MAX_WAITING, type AgentConsent } from "./consents";
 import {
   createPresenterCredentials,
   createRoomCredentials,
@@ -35,6 +37,7 @@ import {
   formatJoinUrl,
   importKey,
   parseJoinFragment,
+  randomId,
 } from "./crypto";
 import {
   followedDocument,
@@ -1356,81 +1359,165 @@ describe("presenter host and agents (decision 59)", () => {
     list: () => [{ place: { heading: "one" }, orphaned: false, text: `About ${key}` }],
     propose: () => null,
   });
-  const ask = async (agent: Peer, request: string) => {
-    await agent.conn.send({ type: "comments-get", request, from: agent.conn.id, name: "codex" });
-    return agentReply(agent, request);
-  };
+  /** An agent of its own in the room: its keys, its questions, and what it does with the answers. */
+  async function joinAgent(relay: FakeRelay, host: { current: RemoteHost | null }) {
+    const creds = await joinCreds(host, "remote");
+    const self = peer(relay, creds, "agent");
+    await opened(self);
+    const keys = await createConsentKeys();
+    /** Asks where the question stands; the code and the keys come from the answer. */
+    const ask = async (name = "codex", key = keys.publicKey) => {
+      const request = randomId();
+      await self.conn.send({ type: "consent-ask", request, from: self.conn.id, name, key });
+      const reply = await agentReply(self, request);
+      if (reply.type !== "consent") return { reply, code: "", channel: null };
+      const terms = { ...reply, room: creds.room };
+      const { code, channel } = await deriveConsent(terms, "agent", keys.privateKey);
+      self.conn.listen(channel);
+      return { reply, code, channel };
+    };
+    const read = async (channel: PrivateChannel) => {
+      const request = randomId();
+      await self.conn.send({ type: "comments-get", request, from: self.conn.id }, channel);
+      return agentReply(self, request);
+    };
+    return { ...self, creds, ask, read };
+  }
+  /** Asks until the presenter's side lists the question, then answers it. */
+  const answerFor = (host: { current: RemoteHost | null }, code: string, allow: boolean) =>
+    act(() => {
+      const question = host.current!.consents.find((c) => c.code === code)!;
+      host.current!.answerConsent(question.id, allow);
+    });
+  const about = (key: string) => ({ type: "comments", comments: [{ text: `About ${key}` }] });
+  const off = { type: "result", ok: false, error: "comments-off" };
 
-  test("the comments are shared per document and room, and closed again at once (decision 212)", async () => {
-    // A yes for one document is no yes for the next: its comments may be about anything.
-    const onAgentCommentsRefused = vi.fn<(name: string) => void>();
-    const { host, agent, render } = await mountAgentHost({
+  test("each agent asks for itself, and only the one the presenter allows can read the comments (decision 212)", async () => {
+    // Every holder of the phone remote link can ask, under any name. The code is what tells
+    // the presenter's own agent from the others.
+    const { relay, host } = await mountAgentHost({
       controller: fakeController(),
       agentComments: commentsOf("ledger"),
-      onAgentCommentsRefused,
     });
-    await opened(agent);
-    const off = { type: "result", ok: false, error: "comments-off" };
     act(() => host.current!.setAllowAgentEdits(true));
-    expect(await ask(agent, "AskOneAskOne")).toMatchObject(off);
-    expect(onAgentCommentsRefused).toHaveBeenCalledWith("codex");
+    const mine = await joinAgent(relay, host);
+    const stranger = await joinAgent(relay, host);
+    const listener = peer(relay, mine.creds, "remote");
+    const follower = peer(relay, await joinCreds(host, "follow"), "follower");
+    for (const p of [listener, follower]) await opened(p);
 
-    act(() => host.current!.setShareComments(true));
-    expect(host.current!.shareComments).toBe(true);
-    expect(await ask(agent, "AskTwoAskTwo")).toMatchObject({
-      type: "comments",
-      comments: [{ text: "About ledger" }],
-    });
+    const first = await mine.ask("claude-code");
+    const second = await stranger.ask("claude-code");
+    expect(first.reply).toMatchObject({ state: "waiting" });
+    expect(second.code).not.toBe(first.code);
+    expect(host.current!.consents.map(({ name, code, state }) => [name, code, state])).toEqual([
+      ["claude-code", first.code, "waiting"],
+      ["claude-code", second.code, "waiting"],
+    ]);
+    // Nobody has a yes, whatever they do with their keys.
+    expect(await mine.read(first.channel!)).toMatchObject(off);
 
-    render({ agentComments: commentsOf("payroll", 2) });
-    expect(host.current!.shareComments).toBe(false);
-    expect(await ask(agent, "AskThreeAskT")).toMatchObject(off);
-    // While a document loads it has no key, and null is not a document anyone agreed to.
-    render({ agentComments: commentsOf(null, 3) });
-    expect(host.current!.canShareComments).toBe(false);
-    act(() => host.current!.setShareComments(true));
-    expect(await ask(agent, "AskFourAskFo")).toMatchObject(off);
+    answerFor(host, first.code, true);
+    answerFor(host, second.code, false);
+    expect((await mine.ask()).reply).toMatchObject({ state: "allowed" });
+    expect((await stranger.ask()).reply).toMatchObject({ state: "refused" });
+    expect(await mine.read(first.channel!)).toMatchObject(about("ledger"));
+    expect(await stranger.read(second.channel!)).toMatchObject(off);
 
-    render({ agentComments: commentsOf("ledger", 4) });
-    act(() => host.current!.setShareComments(true));
-    act(() => host.current!.setShareComments(false));
-    expect(await ask(agent, "AskFiveAskFi")).toMatchObject(off);
+    // Neither key of the room opens the frames, so a listener with changed code reads nothing.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    for (const p of [listener, follower, stranger]) expect(ofType(p, "comments")).toEqual([]);
+    const control = await importKey(mine.creds.key!);
+    const view = await importKey((await joinCreds(host, "follow")).view!);
+    for (const key of [control, view]) {
+      for (const frame of relay.wire) {
+        const sealed = await decrypt(key, JSON.parse(frame));
+        expect(JSON.stringify(sealed)).not.toContain("About ledger");
+        expect(sealed?.message.type).not.toBe("comments-get");
+      }
+    }
   });
 
-  test("another file of the same name is another document (decision 212)", async () => {
+  test("a yes holds for the opened document until the presenter takes it back (decision 212)", async () => {
     // Comments of an opened file are kept by its name, and those of a `?src=` URL without its
     // query, so two documents can share a key. A yes for one must not open the other's.
-    const { host, agent, render } = await mountAgentHost({
+    const { relay, host, render } = await mountAgentHost({
       controller: fakeController(),
       agentComments: commentsOf("file:README.md", 1),
     });
-    await opened(agent);
-    act(() => host.current!.setShareComments(true));
-    expect(await ask(agent, "AskOneAskOne")).toMatchObject({ type: "comments" });
+    const agent = await joinAgent(relay, host);
+    const first = await agent.ask();
+    answerFor(host, first.code, true);
+    expect(await agent.read(first.channel!)).toMatchObject(about("file:README.md"));
+
     render({ agentComments: commentsOf("file:README.md", 2) });
-    expect(host.current!.shareComments).toBe(false);
-    expect(await ask(agent, "AskTwoAskTwo")).toMatchObject({ error: "comments-off" });
+    expect(host.current!.consents).toEqual([]);
+    expect(await agent.read(first.channel!)).toMatchObject(off);
+    // The same agent asks again, with a new code: the old one says nothing about this document.
+    const second = await agent.ask();
+    expect(second.reply).toMatchObject({ state: "waiting" });
+    expect(second.code).not.toBe(first.code);
+    answerFor(host, second.code, true);
+    expect(await agent.read(second.channel!)).toMatchObject({ type: "comments" });
+
+    answerFor(host, second.code, false);
+    expect((await agent.ask()).reply).toMatchObject({ state: "refused" });
+    expect(await agent.read(second.channel!)).toMatchObject(off);
+    // While a document's comments load there is nothing to ask about.
+    render({ agentComments: commentsOf(null, 3) });
+    expect((await agent.ask()).reply).toMatchObject({ ok: false, error: "no-document" });
   });
 
-  test("a phone and a follower in the room never get the comments an agent reads (decision 212)", async () => {
-    const { relay, host, agent } = await mountAgentHost({
+  test("a yes ends with the room: in the next one nobody is listed and the old keys open nothing (decision 212)", async () => {
+    const { relay, host } = await mountAgentHost({
       controller: fakeController(),
       agentComments: commentsOf("ledger"),
     });
-    const phone = peer(relay, await joinCreds(host, "remote"), "remote");
-    const follower = peer(relay, await joinCreds(host, "follow"), "follower");
-    for (const p of [agent, phone, follower]) await opened(p);
-    act(() => host.current!.setShareComments(true));
-    expect(await ask(agent, "AskOneAskOne")).toMatchObject({ type: "comments" });
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(ofType(phone, "comments")).toEqual([]);
-    expect(ofType(follower, "comments")).toEqual([]);
-    // The follow link's key does not open the frame at all.
-    const view = await importKey((await joinCreds(host, "follow")).view!);
-    for (const frame of relay.wire) {
-      const sealed = await decrypt(view, JSON.parse(frame));
-      expect(sealed?.message.type).not.toBe("comments");
+    const agent = await joinAgent(relay, host);
+    const first = await agent.ask();
+    answerFor(host, first.code, true);
+    expect(host.current!.consents).toHaveLength(1);
+
+    // Someone else's key takes the seats: the presenter moves to a new room (decision 74).
+    relay.taken.add(relay.urls[0]!);
+    relay.drop(0);
+    await vi.waitFor(
+      async () => expect((await joinCreds(host, "remote")).room).not.toBe(agent.creds.room),
+      { timeout: 5000 },
+    );
+    expect(host.current!.consents).toEqual([]);
+    const next = await joinAgent(relay, host);
+    next.conn.listen(first.channel!);
+    await next.conn.send(
+      { type: "comments-get", request: "OldKeysOldKe", from: next.conn.id },
+      first.channel!,
+    );
+    expect((await next.ask()).reply).toMatchObject({ state: "waiting" });
+    expect(next.received.some((m) => "request" in m && m.request === "OldKeysOldKe")).toBe(false);
+  });
+
+  test("at most three questions wait, a repeated one waits once, and twenty agents may ask in all (decision 212)", async () => {
+    // Each question is one chance in a million to show another agent's code, and one more
+    // thing on the presenter's screen: a sender in a loop gets neither for free.
+    const { relay, host } = await mountAgentHost({
+      controller: fakeController(),
+      agentComments: commentsOf("ledger"),
+    });
+    const agent = await joinAgent(relay, host);
+    const key = async () => (await createConsentKeys()).publicKey;
+    const same = await agent.ask();
+    expect((await agent.ask("another name")).code).toBe(same.code);
+    for (let i = 0; i < MAX_WAITING - 1; i++) await agent.ask("loop", await key());
+    expect((await agent.ask("loop", await key())).reply).toMatchObject({ error: "too-many" });
+    expect(host.current!.consents).toHaveLength(MAX_WAITING);
+    expect((await agent.ask()).reply).toMatchObject({ state: "waiting" });
+    for (let i = 0; i < MAX_ASKED + 5; i++) {
+      for (const c of host.current!.consents) {
+        if (c.state === "waiting") act(() => host.current!.answerConsent(c.id, false));
+      }
+      await agent.ask("loop", await key());
     }
+    expect(host.current!.consents).toHaveLength(MAX_ASKED);
   });
 });
 
@@ -2288,9 +2375,8 @@ describe("join dialog", () => {
     docLinkTooLong: false,
     allowAgentEdits: false,
     setAllowAgentEdits: () => {},
-    shareComments: false,
-    setShareComments: vi.fn<(share: boolean) => void>(),
-    canShareComments: true,
+    consents: [] as AgentConsent[],
+    answerConsent: vi.fn<(id: string, allow: boolean) => void>(),
     lastAgentEdit: null,
   };
 
@@ -2369,9 +2455,8 @@ describe("join dialog: agents", () => {
     docLinkTooLong: false,
     allowAgentEdits: false,
     setAllowAgentEdits: vi.fn<(allow: boolean) => void>(),
-    shareComments: false,
-    setShareComments: vi.fn<(share: boolean) => void>(),
-    canShareComments: true,
+    consents: [] as AgentConsent[],
+    answerConsent: vi.fn<(id: string, allow: boolean) => void>(),
     lastAgentEdit: null,
   };
 
@@ -2390,28 +2475,97 @@ describe("join dialog: agents", () => {
     expect(host.setAllowAgentEdits).toHaveBeenCalledWith(true);
   });
 
-  test("sharing comments is a switch of its own, off by default, and says what leaves and what stays (decision 212)", async () => {
-    mount(h(JoinDialog, { isOpen: true, onOpenChange: () => {}, host }));
-    const toggles = [...dialog().querySelectorAll<HTMLInputElement>('input[role="switch"]')];
-    const toggle = toggles.find(
-      (t) => t.closest("label")?.textContent === "Share comments with agents",
-    )!;
-    expect(toggle.checked).toBe(false);
-    const note = document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent;
-    expect(note).toContain("Names and resolved comments stay here");
-    expect(note).toContain("Anyone with the phone remote link could read them too");
-    await userEvent.click(toggle.closest("label")!);
-    expect(host.setShareComments).toHaveBeenCalledWith(true);
-    // Allowing edits is not touched by it.
-    expect(toggles).toHaveLength(2);
+  const consent = (over: Partial<AgentConsent> = {}): AgentConsent => ({
+    id: "q1",
+    name: "claude-code",
+    code: "482 913",
+    state: "waiting",
+    document: 1,
+    ...over,
+  });
+  const show = (consents: AgentConsent[], presenting = false) =>
     mount(
       h(JoinDialog, {
         isOpen: true,
         onOpenChange: () => {},
-        host: { ...host, canShareComments: false },
+        host: { ...host, consents },
+        presenting,
       }),
     );
-    expect(dialog().querySelectorAll('input[role="switch"]:disabled')).toHaveLength(1);
+  const named = (name: string) =>
+    [...dialog().querySelectorAll("button")].filter((b) => b.textContent === name);
+
+  test("an agent's question says who asks, shows the code, then who could read what (decision 212)", async () => {
+    show([consent({ name: "<b>claude</b>" })]);
+    const question = dialog().querySelector(".docwalk-join-ask")!;
+    // The name is the sender's: text, in quotation marks.
+    expect(question.querySelector("h3")!.textContent).toBe(
+      "“<b>claude</b>” asks to read your comments",
+    );
+    expect(question.querySelector(".docwalk-join-code")!.textContent).toBe("Code 482 913");
+    const words = question.textContent;
+    expect(words).toContain("only if your agent shows this same code");
+    expect(words.indexOf("Only this agent")).toBeLessThan(words.indexOf("the text of the open"));
+    for (const part of [
+      "may send that text to its AI service",
+      "Names and resolved comments stay here",
+      "A document you open later is not shared",
+    ]) {
+      expect(words).toContain(part);
+    }
+    // Before the links: the presenter came here to answer.
+    const links = dialog().querySelector(".docwalk-join-cards")!;
+    expect(question.compareDocumentPosition(links)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    for (const b of question.querySelectorAll("button")) {
+      expect(b.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+      const says = b.getAttribute("aria-describedby")!.split(" ");
+      expect(says.map((id) => document.getElementById(id)!.textContent).join(" ")).toContain(
+        "482 913",
+      );
+    }
+    await expect.poll(() => named("Allow")[0]!.disabled, { timeout: 5000 }).toBe(false);
+    await userEvent.click(named("Allow")[0]!);
+    expect(host.answerConsent).toHaveBeenLastCalledWith("q1", true);
+    expect(document.activeElement?.textContent).toBe("Agents");
+    await userEvent.click(named("Refuse")[0]!);
+    expect(host.answerConsent).toHaveBeenLastCalledWith("q1", false);
+  });
+
+  test("a question that lands under the pointer takes no press meant for something else", () => {
+    show([]);
+    show([consent()]);
+    expect(named("Allow")[0]!.disabled).toBe(true);
+    expect(named("Refuse")[0]!.disabled).toBe(false);
+  });
+
+  test("an answer can be changed, and nobody reads the comments by default (decision 212)", async () => {
+    show([]);
+    expect(dialog().textContent).toContain("No agent can read your comments until you allow it");
+    expect(dialog().querySelectorAll('input[role="switch"]')).toHaveLength(1);
+    show([consent({ id: "a", state: "allowed" }), consent({ id: "r", state: "refused" })]);
+    expect(dialog().querySelector(".docwalk-join-ask")).toBeNull();
+    await userEvent.click(named("Stop sharing")[0]!);
+    expect(host.answerConsent).toHaveBeenLastCalledWith("a", false);
+    await userEvent.click(named("Allow")[0]!);
+    expect(host.answerConsent).toHaveBeenLastCalledWith("r", true);
+  });
+
+  test("while presenting, the dialog shows no agent's name or question: the audience sees it (decision 212)", () => {
+    const edited = { name: "claude-code", at: 0 };
+    mount(
+      h(JoinDialog, {
+        isOpen: true,
+        onOpenChange: () => {},
+        host: {
+          ...host,
+          consents: [consent(), consent({ id: "a", state: "allowed" })],
+          lastAgentEdit: edited,
+        },
+        presenting: true,
+      }),
+    );
+    expect(dialog().textContent).not.toContain("claude-code");
+    expect(dialog().textContent).toContain("until you stop presenting");
   });
 
   test("shows which agent changed the document last", () => {

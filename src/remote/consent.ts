@@ -58,11 +58,11 @@ export async function deriveConsent(
   const other = fromBase64Url(side === "agent" ? terms.presenter : terms.agent);
   if (!other) throw new Error("A consent key is a P-256 point in base64url.");
   const publicKey = await crypto.subtle.importKey("raw", other, CURVE, false, []);
-  const shared = await crypto.subtle.deriveBits(
-    { name: "ECDH", public: publicKey },
-    privateKey,
-    256,
-  );
+  // The Workers types, which check this file too, call `public` something else.
+  const exchange = { name: "ECDH", public: publicKey } as Parameters<
+    typeof crypto.subtle.deriveBits
+  >[0];
+  const shared = await crypto.subtle.deriveBits(exchange, privateKey, 256);
   const secret = await crypto.subtle.importKey("raw", shared, "HKDF", false, [
     "deriveBits",
     "deriveKey",

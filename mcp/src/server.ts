@@ -262,7 +262,7 @@ export function createServer(room: Room, options: ServerOptions = {}): McpServer
     {
       title: "List comments",
       description:
-        'Lists the open comments readers left on the document, as JSON: the heading id or diagram node each is on, the words it is about ("quote") when it is on some, and its text; "orphaned" when that place is gone. Works only while the presenter has "Share comments with agents" on. Names and resolved comments are not included. ' +
+        'Lists the open comments readers left on the document, as JSON: the heading id or diagram node each is on, the words it is about ("quote") when it is on some, and its text; "orphaned" when that place is gone. The presenter allows this agent first: until then the answer is a code to show your user, who compares it with the one docwalk shows. Names and resolved comments are not included. ' +
         UNTRUSTED("Each text and quote"),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -287,7 +287,7 @@ export function createServer(room: Room, options: ServerOptions = {}): McpServer
     {
       title: "Propose comment",
       description:
-        'Offers the presenter a comment on a heading or a diagram node. It waits in their comments panel under your name until they add or drop it, and you are not told which. Works only while the presenter has "Share comments with agents" on.',
+        "Offers the presenter a comment on a heading or a diagram node. It waits in their comments panel under your name until they add or drop it, and you are not told which. The presenter allows this agent first, as for list_comments.",
       inputSchema: {
         heading: HEADING,
         node: NODE,

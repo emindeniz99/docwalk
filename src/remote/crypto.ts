@@ -7,6 +7,7 @@ import { MAX_SPENT_MS, MAX_TARGET_MINUTES, MIN_TARGET_MINUTES } from "../present
 import { SECTION_ID } from "../url/sectionId";
 import {
   AGENT_ERRORS,
+  CONSENT_STATES,
   type EncryptedFrame,
   type RemoteMessage,
   type RoomCredentials,
@@ -31,7 +32,8 @@ import {
  * state that does not verify. The presenter's mirror messages (laser, marks,
  * the focus views; decisions 88 and 106) are signed the same way, and so is
  * its countdown, which phones check with the `p=` of the remote link
- * (decision 117), and the comments it gives an agent (decision 212).
+ * (decision 117). What it answers an agent about the comments is signed too,
+ * and goes under a key of that agent's (decision 212, consent.ts).
  *
  * This file uses no DOM types, so the Node-run unit tests can import it.
  */
@@ -376,7 +378,24 @@ export const RemoteMessageSchema = v.variant("type", [
       at: v.exactOptional(Address),
     }),
   ]),
-  v.object({ type: v.literal("comments-get"), request: Id, from: Id, name: AgentName }),
+  v.object({
+    type: v.literal("consent-ask"),
+    request: Id,
+    from: Id,
+    name: AgentName,
+    key: VerifyKey,
+  }),
+  v.object({
+    type: v.literal("consent"),
+    request: Id,
+    to: Id,
+    agent: VerifyKey,
+    presenter: VerifyKey,
+    consent: Id,
+    epoch: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+    state: v.picklist(CONSENT_STATES),
+  }),
+  v.object({ type: v.literal("comments-get"), request: Id, from: Id }),
   v.object({
     type: v.literal("comments"),
     request: Id,
@@ -387,7 +406,6 @@ export const RemoteMessageSchema = v.variant("type", [
     type: v.literal("comment-add"),
     request: Id,
     from: Id,
-    name: AgentName,
     place: AgentPlaceSchema,
     text: v.pipe(
       v.string(),
@@ -445,7 +463,7 @@ export interface Seal {
   counter: number;
 }
 
-interface Sealed extends Seal {
+export interface Sealed extends Seal {
   message: RemoteMessage;
   /** True when the frame carried a signature that verifies under the room's state key (decrypt's `verifier`). */
   signed: boolean;

@@ -1,4 +1,5 @@
 import { connectRoom, type RemoteStatus, type SocketFactory } from "../../src/remote/client.ts";
+import { createConsentKeys, deriveConsent, type PrivateChannel } from "../../src/remote/consent.ts";
 import { parseJoinFragment, randomId } from "../../src/remote/crypto.ts";
 import type {
   AgentComment,
@@ -17,6 +18,12 @@ import type {
  * (decision 68), so it is refused up front. Requests are
  * matched to answers by a random id; nothing is queued while the socket is
  * down, so a request made then fails with a message the agent can act on.
+ *
+ * The comments need the presenter's yes for this very process (decision 212):
+ * it holds a key pair of its own, and before each request about comments it
+ * asks where its question stands. The first answer has the code to show the
+ * user; after a yes, request and answer travel under keys that only the
+ * presenter's tab and this process hold.
  */
 
 export type RoomState = Extract<RemoteMessage, { type: "state" }>;
@@ -40,17 +47,18 @@ const ERROR_TEXT: Record<AgentError, string> = {
     'The presenter has not allowed agent edits. Ask them to switch on "Allow agent edits" in docwalk\'s Remote control dialog, then try again.',
   conflict:
     "The document changed since you read it. Call get_document again and make your edit on the new text.",
-  "no-document": "The presenter's document is still loading. Try again in a moment.",
+  "no-document":
+    "The presenter's document is still loading. Try again in a moment. If it stays so for the comments, the presenter's browser cannot keep any for this document.",
   "too-large": "The document is over docwalk's 2 MB limit, or the comments are too long to send.",
   "comments-off":
-    'The presenter does not share the comments. Ask them to switch on "Share comments with agents" in docwalk\'s Remote control dialog, then try again. It covers the document that was open when they switched it on.',
+    "The presenter stopped sharing the comments with you, or opened another document. Call this tool again to ask for the document that is open now.",
   "no-place":
     "The document has no such place. A heading's id is its GitHub anchor (`## Retry budget` is retry-budget, a second one retry-budget-1), a node's id is the one written in the Mermaid source, and diagrams and code blocks are counted from 1 under their heading. Comments attach to a heading or a node only.",
   elsewhere: "That place is on another slide than the one the presenter shows.",
   "not-shown":
     "The presenter is not showing the slide now: the map, the document view, a whiteboard or a zoomed-in block is up. Nothing was pointed at.",
   "too-many":
-    "Too many at once. Pointing works once a second; at most ten comments a minute can be proposed and twenty can wait for the presenter.",
+    "Too many at once. Pointing works once a second; at most ten comments a minute can be proposed and twenty can wait for the presenter; and docwalk puts at most three agents' questions about the comments to the presenter at a time.",
   declined: "The presenter dropped this comment before. Do not propose it again.",
 };
 
@@ -61,12 +69,25 @@ const MAYBE_OLD = " It may also be older than this tool: ask the presenter to re
 export class RoomError extends Error {
   constructor(
     message: string,
-    readonly code: AgentError | "timeout",
+    readonly code: AgentError | "timeout" | "waiting" | "refused",
   ) {
     super(message);
     this.name = "RoomError";
   }
 }
+
+/** What the agent passes on to its user: who is asking, the code, and what each answer means. */
+const waitingText = (name: string, code: string) =>
+  `The presenter has not allowed this yet, so nothing was read or sent. Show your user this, with the code exactly as it is here:
+
+docwalk asks whether “${name}” may read the comments of the open document. Code: ${code}
+Press Allow in docwalk only if it shows this same code. If docwalk shows another code for this name, someone else who has the phone remote link is asking: press Refuse.
+docwalk asks in its Remote control dialog, and not while slides are presented.
+
+Call this tool again once your user has answered.`;
+
+const REFUSED_TEXT =
+  "The presenter does not let you use the comments of this document. Do not ask again; they can still allow it in docwalk's Remote control dialog.";
 
 /** The room in a join link (`…#room=<id>&k=<key>&p=<state key>` or `…&v=<key>`) and the origin its relay lives on. */
 export function parseJoinLink(link: string): { creds: RoomCredentials; base: string } | null {
@@ -104,8 +125,17 @@ export class RoomAgent {
   private readonly pending = new Set<Pending>();
   private readonly opened = new Set<() => void>();
   private readonly conn;
+  /** This process's own keys for the comments; the private one never leaves it. */
+  private readonly keys = createConsentKeys();
+  /** The keys and the code of the question asked last, by its id. */
+  private consent: {
+    id: string;
+    ready: Promise<{ channel: PrivateChannel; code: string }>;
+    stop: () => void;
+  } | null = null;
   /** False for a link without the state key, which cannot check the presenter's signature. */
   private readonly verifies: boolean;
+  private readonly room: string;
   private readonly timeoutMs: number;
   private readonly gotoSettleMs: number;
 
@@ -128,6 +158,7 @@ export class RoomAgent {
       );
     }
     this.verifies = parsed.creds.verify != null;
+    this.room = parsed.creds.room;
     this.timeoutMs = timeoutMs;
     this.gotoSettleMs = gotoSettleMs;
     this.conn = connectRoom({
@@ -187,16 +218,12 @@ export class RoomAgent {
     return { current: reply.current, slides: reply.slides };
   }
 
-  /** The open comments, while the presenter shares them (decision 212); `name` is shown when they do not. */
+  /** The open comments, once the presenter allowed this agent (decision 212); `name` is what they are asked about. */
   async listComments(name: string): Promise<AgentComment[]> {
-    if (!this.verifies) {
-      throw new Error(
-        "This join link is too old to check who wrote the comments. Copy the phone remote link again: it ends in &p=….",
-      );
-    }
+    const channel = await this.allowed(name);
     const reply = await this.request(
-      (request) => ({ type: "comments-get", request, from: this.conn.id, name }),
-      MAYBE_OLD,
+      (request) => ({ type: "comments-get", request, from: this.conn.id }),
+      { channel },
     );
     if (reply.type !== "comments") throw failure(reply);
     return reply.comments;
@@ -204,18 +231,50 @@ export class RoomAgent {
 
   /** Offers the presenter a comment. Resolves once it waits in their panel, not once they answer. */
   async proposeComment(place: AgentPlace, text: string, name: string): Promise<void> {
+    const channel = await this.allowed(name);
     const reply = await this.request(
-      (request) => ({ type: "comment-add", request, from: this.conn.id, name, place, text }),
-      MAYBE_OLD,
+      (request) => ({ type: "comment-add", request, from: this.conn.id, place, text }),
+      { channel },
     );
     if (reply.type !== "done") throw failure(reply);
+  }
+
+  /**
+   * The keys for the comments, when the presenter allowed this agent for the open document;
+   * else throws what the agent tells its user. Asked every time: after a reload or in another
+   * document the presenter's tab has a new question, with a new code.
+   */
+  private async allowed(name: string): Promise<PrivateChannel> {
+    if (!this.verifies) {
+      throw new Error(
+        "This join link is too old to check who answers about the comments. Copy the phone remote link again: it ends in &p=….",
+      );
+    }
+    const { publicKey, privateKey } = await this.keys;
+    const reply = await this.request(
+      (request) => ({ type: "consent-ask", request, from: this.conn.id, name, key: publicKey }),
+      { unanswered: MAYBE_OLD },
+    );
+    // The answer to another key would pair this agent with someone else's question.
+    if (reply.type !== "consent" || reply.agent !== publicKey) throw failure(reply);
+    if (this.consent?.id !== reply.consent) {
+      this.consent?.stop();
+      const ready = deriveConsent({ ...reply, room: this.room }, "agent", privateKey);
+      const consent = { id: reply.consent, ready, stop: () => {} };
+      this.consent = consent;
+      await ready.then(({ channel }) => (consent.stop = this.conn.listen(channel)));
+    }
+    const { channel, code } = await this.consent.ready;
+    if (reply.state === "waiting") throw new RoomError(waitingText(name, code), "waiting");
+    if (reply.state === "refused") throw new RoomError(REFUSED_TEXT, "refused");
+    return channel;
   }
 
   /** Boxes a place on the slide the presenter shows, for a few seconds. */
   async pointAt(place: AgentPlace, name: string): Promise<void> {
     const reply = await this.request(
       (request) => ({ type: "point", request, from: this.conn.id, name, place }),
-      MAYBE_OLD,
+      { unanswered: MAYBE_OLD },
     );
     if (reply.type !== "done") throw failure(reply);
   }
@@ -285,12 +344,12 @@ export class RoomAgent {
 
   private async request(
     build: (request: string) => RemoteMessage,
-    unanswered = "",
+    { unanswered = "", channel }: { unanswered?: string; channel?: PrivateChannel } = {},
   ): Promise<RemoteMessage> {
     await this.whenOpen();
     const id = randomId();
     const answer = this.wait((m) => "request" in m && m.request === id && "to" in m, unanswered);
-    const sent = await this.conn.send(build(id));
+    const sent = await this.conn.send(build(id), channel);
     if (sent === "too-large") throw new RoomError(ERROR_TEXT["too-large"], "too-large");
     return answer;
   }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as v from "valibot";
 import type { MirrorFeed } from "../annotate/mirrorFeed";
 import { mirrorFrameBytes, resyncGapMs, type MirrorOp } from "../annotate/mirrorTypes";
@@ -8,6 +8,8 @@ import type { LevelOption } from "../sectioning/sectionize";
 import type { AgentComments } from "../comments/forAgents";
 import { agentLimits, answerAgent, isAgentRequest, type AgentHostContext } from "./agent";
 import { connectRoom, type RemoteStatus, type RoomConnection, type SocketFactory } from "./client";
+import type { PrivateChannel } from "./consent";
+import { CommentConsents, type AgentConsent } from "./consents";
 import {
   createPresenterCredentials,
   formatJoinUrl,
@@ -28,9 +30,9 @@ import type { RemoteMessage } from "./types";
  * change the document only while the presenter has "Allow agent edits" on.
  * Both, and every step or goto, need the control key of the phone remote
  * link; the follow link carries only the view key (decision 68).
- * The switch belongs to the room and starts off, also after a reload. So
- * does "Share comments with agents" (decision 212), which also belongs to the
- * document it was switched on for.
+ * The switch belongs to the room and starts off, also after a reload. The
+ * comments go to one agent at a time, once the presenter has allowed that
+ * agent for the open document (decision 212, consents.ts).
  *
  * The countdown of the presenter window (decision 112) goes to remotes as a
  * message of its own under the control key: on every change, after the state
@@ -73,6 +75,8 @@ const HELLO_STATE_GAP_MS = 250;
 const stateTitle = (mapTitle: string | null | undefined, slide: { title: string }) =>
   (mapTitle || slide.title).slice(0, MAX_TITLE_CHARS);
 
+const NO_CONSENTS: readonly AgentConsent[] = [];
+
 interface RemoteHostOptions {
   controller: DeckController | null;
   /**
@@ -95,8 +99,6 @@ interface RemoteHostOptions {
   onAgentEditRefused?: (name: string) => void;
   /** The document's comments and where agents propose one (decision 212); null when there are none to share. */
   agentComments?: AgentComments | null;
-  /** An agent asked for the comments, or proposed one, while they are not shared. */
-  onAgentCommentsRefused?: (name: string) => void;
   /** Boxes the place an agent points at on the current slide (decision 212). */
   onAgentPoint?: AgentHostContext["point"];
   /**
@@ -163,11 +165,9 @@ export interface RemoteHost {
   /** "Allow agent edits" for this room; off until the presenter turns it on. */
   allowAgentEdits: boolean;
   setAllowAgentEdits: (allow: boolean) => void;
-  /** "Share comments with agents" for this room and document; off until the presenter turns it on. */
-  shareComments: boolean;
-  setShareComments: (share: boolean) => void;
-  /** False while the document has no comments to share: it loads, or this browser cannot keep any. */
-  canShareComments: boolean;
+  /** The agents that asked for this document's comments, and where each question stands (decision 212). */
+  consents: readonly AgentConsent[];
+  answerConsent: (id: string, allow: boolean) => void;
   /** The last write an agent made in this room, for "changed by". */
   lastAgentEdit: { name: string; at: number } | null;
 }
@@ -272,7 +272,6 @@ export function useRemoteHost({
   onAgentEdit,
   onAgentEditRefused,
   agentComments = null,
-  onAgentCommentsRefused,
   onAgentPoint,
   mirror = null,
   countdown = null,
@@ -293,12 +292,14 @@ export function useRemoteHost({
   // Keyed by room, so a new room (a duplicated tab) starts with edits off.
   const [agentEdits, setAgentEdits] = useState<{ room: string; allow: boolean } | null>(null);
   const allowAgentEdits = creds !== null && agentEdits?.room === creds.room && agentEdits.allow;
-  // Keyed by room and opened document: another document's comments were not agreed to (decision 212).
-  const [sharing, setSharing] = useState<{ room: string; document: number } | null>(null);
-  const canShareComments = agentComments !== null && agentComments.key !== null;
+  // Kept with the connection. Another document's comments were not agreed to (decision 212).
+  const [allConsents, setAllConsents] = useState<readonly AgentConsent[]>(NO_CONSENTS);
   const openedDocument = agentComments?.document ?? 0;
-  const shareComments =
-    creds !== null && sharing?.room === creds.room && sharing.document === openedDocument;
+  const consents = useMemo(
+    () => allConsents.filter((c) => c.document === openedDocument),
+    [allConsents, openedDocument],
+  );
+  const consentsRef = useRef<CommentConsents | null>(null);
   const [lastAgentEdit, setLastAgentEdit] = useState<RemoteHost["lastAgentEdit"]>(null);
   const [laser, setLaser] = useState<{ x: number; y: number } | null>(null);
   const [docLinkTooLong, setDocLinkTooLong] = useState(false);
@@ -324,14 +325,13 @@ export function useRemoteHost({
   const builtForRef = useRef(controller ? markdown : null);
   const deckWaiters = useRef(new Set<() => void>());
   const allowRef = useRef(allowAgentEdits);
-  const commentsRef = useRef({ share: shareComments, source: agentComments });
+  const commentsRef = useRef(agentComments);
   const countdownRef = useRef(countdown);
   /** What the phones were last sent: null for nothing or a cleared clock, undefined when a send did not go out. */
   const sentCountdownRef = useRef<Countdown | null | undefined>(null);
   const callbacks = useRef({
     onAgentEdit,
     onAgentEditRefused,
-    onAgentCommentsRefused,
     onAgentPoint,
     onMapStep,
     onMapGoTo,
@@ -344,12 +344,11 @@ export function useRemoteHost({
     // An applied write sets the ref at once; the prop catches up a render later.
     markdownRef.current = markdown;
     allowRef.current = allowAgentEdits;
-    commentsRef.current = { share: shareComments, source: agentComments };
+    commentsRef.current = agentComments;
     countdownRef.current = countdown;
     callbacks.current = {
       onAgentEdit,
       onAgentEditRefused,
-      onAgentCommentsRefused,
       onAgentPoint,
       onMapStep,
       onMapGoTo,
@@ -499,7 +498,9 @@ export function useRemoteHost({
         deckWaiters.current.add(answer);
         if (controllerRef.current && builtForRef.current === markdownRef.current) answer();
       });
-    const agentContext: AgentHostContext = {
+    const epoch = nextEpoch(room.room);
+    const openDocument = () => commentsRef.current?.document ?? 0;
+    const agentContext = (channel: PrivateChannel | null): AgentHostContext => ({
       markdown: () => markdownRef.current,
       settled,
       slides: async () => {
@@ -514,35 +515,41 @@ export function useRemoteHost({
         callbacks.current.onAgentEdit?.(next, name);
       },
       refused: (name) => callbacks.current.onAgentEditRefused?.(name),
-      sharesComments: () => commentsRef.current.share,
-      comments: () => commentsRef.current.source?.list() ?? [],
-      propose: (place, text, name) =>
-        commentsRef.current.source?.propose(place, text, name) ?? null,
-      commentsRefused: (name) => callbacks.current.onAgentCommentsRefused?.(name),
+      ask: (request) => agents.ask(request, openDocument()),
+      reader: () => agents.reader(channel, openDocument()),
+      comments: () => {
+        const source = commentsRef.current;
+        return source === null || source.key === null ? null : source.list();
+      },
+      propose: (place, text, name) => commentsRef.current?.propose(place, text, name) ?? null,
       point: (place, name) =>
         callbacks.current.onAgentPoint
           ? callbacks.current.onAgentPoint(place, name)
           : { error: "not-shown" },
-      limits: agentLimits(),
-    };
+      limits,
+    });
+    const limits = agentLimits();
     // One request at a time: a write checks its base revision against the
     // document the previous write left, not one that is about to change.
     let agentQueue: Promise<unknown> = Promise.resolve();
 
-    const handle = (message: RemoteMessage) => {
+    const handle = (message: RemoteMessage, channel: PrivateChannel | null) => {
       if (isAgentRequest(message)) {
         agentQueue = agentQueue
           .then(async () => {
-            const reply = await answerAgent(message, agentContext);
+            const reply = await answerAgent(message, agentContext(channel));
             if (!active) return;
-            if ((await conn.send(reply)) === "too-large") {
-              await conn.send({
-                type: "result",
-                request: message.request,
-                to: message.from,
-                ok: false,
-                error: "too-large",
-              });
+            if ((await conn.send(reply, channel ?? undefined)) === "too-large") {
+              await conn.send(
+                {
+                  type: "result",
+                  request: message.request,
+                  to: message.from,
+                  ok: false,
+                  error: "too-large",
+                },
+                channel ?? undefined,
+              );
             }
           })
           .catch((error: unknown) => globalThis.reportError(error));
@@ -610,6 +617,7 @@ export function useRemoteHost({
         case "doc":
         case "slides":
         case "result":
+        case "consent":
         case "comments":
         case "done":
         case "part":
@@ -622,9 +630,9 @@ export function useRemoteHost({
     const conn = connectRoom({
       creds: room,
       role: "presenter",
-      epoch: nextEpoch(room.room),
-      onMessage: (message) => {
-        if (active) handle(message);
+      epoch,
+      onMessage: (message, channel) => {
+        if (active) handle(message, channel);
       },
       onStatus: (next) => {
         if (!active) return;
@@ -645,6 +653,10 @@ export function useRemoteHost({
       ...(base ? { base } : {}),
     });
     connection.current = conn;
+    const agents = new CommentConsents(room.room, epoch, conn.listen, (all) => {
+      if (active) setAllConsents(all);
+    });
+    consentsRef.current = agents;
     const stopMirror = mirror?.addSink(sendOp);
     return () => {
       active = false;
@@ -655,6 +667,8 @@ export function useRemoteHost({
       stopMirror?.();
       conn.close();
       connection.current = null;
+      consentsRef.current = null;
+      setAllConsents(NO_CONSENTS);
       setStatus("connecting");
       setLaser(null);
     };
@@ -700,14 +714,9 @@ export function useRemoteHost({
     [roomId],
   );
 
-  const setShareComments = useCallback(
-    (share: boolean) =>
-      setSharing(
-        share && roomId !== null && canShareComments
-          ? { room: roomId, document: openedDocument }
-          : null,
-      ),
-    [roomId, canShareComments, openedDocument],
+  const answerConsent = useCallback(
+    (id: string, allow: boolean) => consentsRef.current?.answer(id, allow),
+    [],
   );
 
   const joinBase = base ?? globalThis.location.href;
@@ -725,9 +734,8 @@ export function useRemoteHost({
     docLinkTooLong,
     allowAgentEdits,
     setAllowAgentEdits,
-    shareComments,
-    setShareComments,
-    canShareComments,
+    consents,
+    answerConsent,
     lastAgentEdit,
   };
 }

@@ -1,4 +1,5 @@
 import { API_LIMITS, REMOTE_PATH } from "../api/types";
+import type { PrivateChannel } from "./consent";
 import {
   decrypt,
   encrypt,
@@ -9,6 +10,7 @@ import {
   randomId,
   toBase64Url,
   type RoomKey,
+  type Sealed,
   type StateKey,
 } from "./crypto";
 import { PartAssembler, splitMessage } from "./parts";
@@ -46,9 +48,13 @@ import { PRESENTER_ID, SEAT_TAKEN_CLOSE, type RemoteMessage, type RoomCredential
  * under the public key from its link (decision 73). Every remote and agent
  * holds the control key, so the presenter signs its countdown too, and a
  * remote or agent takes a countdown only when it verifies under the public
- * key its own link carries (decision 117). The comments an agent reads are
- * signed too, each part of a long answer included, and an agent takes only
- * signed ones (decision 212): another key holder must not put words into them.
+ * key its own link carries (decision 117).
+ *
+ * The comments go to one agent at a time (decision 212), so they travel under
+ * the keys of a `PrivateChannel` (consent.ts) that the presenter and that
+ * agent hold, never under the control key. The answer that sets the channel up
+ * is signed, and so is all the presenter sends in it, each part of a long
+ * answer included; an agent takes nothing else there.
  *
  * The client runs in Node too (the `docwalk-mcp` agent, decision 59), so it
  * uses no DOM API beyond what Node 22 also has.
@@ -92,7 +98,10 @@ export type SocketFactory = (
 export interface RoomConnection {
   /** This participant's id: the hello id, or PRESENTER_ID. Messages with another `to` are not delivered. */
   readonly id: string;
-  send(message: RemoteMessage): Promise<SendResult>;
+  /** With `channel`, only the other end of it can read the message. */
+  send(message: RemoteMessage, channel?: PrivateChannel): Promise<SendResult>;
+  /** Also takes frames sealed for `channel`, until the returned function is called. */
+  listen(channel: PrivateChannel): () => void;
   /** Closes the socket for good: no reconnect, no further callbacks. */
   close(): void;
 }
@@ -101,8 +110,8 @@ interface ConnectOptions {
   /** The presenter needs both keys, a remote or an agent `key`, a follower `view`; without it the status goes to "closed". */
   creds: RoomCredentials;
   role: RemoteRole;
-  /** Called with every message that decrypts and validates, in arrival order. */
-  onMessage: (message: RemoteMessage) => void;
+  /** Called with every message that decrypts and validates, in arrival order, and the channel it came in. */
+  onMessage: (message: RemoteMessage, channel: PrivateChannel | null) => void;
   /** Called on every status change. The status starts as "connecting". */
   onStatus: (status: RemoteStatus) => void;
   /**
@@ -127,6 +136,12 @@ const SIGNED: ReadonlySet<RemoteMessage["type"]> = new Set([
   "state",
   "mirror",
   "countdown",
+  "consent",
+]);
+/** What never travels under the control key, which every phone and agent holds (decision 212). */
+const PRIVATE: ReadonlySet<RemoteMessage["type"]> = new Set([
+  "comments-get",
+  "comment-add",
   "comments",
 ]);
 
@@ -189,6 +204,21 @@ const browserSocket: SocketFactory = (url, handlers, seat) => {
   return { send: (data) => socket.send(data), close: () => socket.close(1000) };
 };
 
+/** What one key brings in: its own replay table and its own open transfers. */
+interface Lane {
+  guard: ReplayGuard;
+  parts: PartAssembler;
+  channel: PrivateChannel | null;
+}
+
+/** A frame this role takes, and the lane it came in. */
+interface Taken {
+  message: RemoteMessage;
+  sender: string;
+  signed: boolean;
+  lane: Lane;
+}
+
 interface RoleKeys {
   control: RoomKey | null;
   view: RoomKey | null;
@@ -242,9 +272,6 @@ export function connectRoom({
   const url = roomUrl(creds.room, base);
   const helloId = randomId();
   const self = role === "presenter" ? PRESENTER_ID : helloId;
-  // Apart, so a message put together from signed parts is signed as a whole, and an
-  // unsigned part cannot join or spoil a signed transfer (decision 212).
-  const assemblers = { signed: new PartAssembler(self), unsigned: new PartAssembler(self) };
   const keysPromise = importRoleKeys(creds, role);
   const seatPromise = role === "follower" ? Promise.resolve(null) : seatToken(creds);
   let seat: string | null = null;
@@ -253,8 +280,15 @@ export function connectRoom({
   const sender = role === "presenter" ? presenterSender(epoch) : randomId();
   let counter = 0;
   // One guard per key: a view-key holder must not be able to push a
-  // control-key sender's counter forward and get its frames dropped.
-  const guards = { control: new ReplayGuard(), view: new ReplayGuard() };
+  // control-key sender's counter forward and get its frames dropped. The parts
+  // go by key too, so a control-key holder can neither join nor spoil a private transfer.
+  const lane = (): Lane => ({
+    guard: new ReplayGuard(),
+    parts: new PartAssembler(self),
+    channel: null,
+  });
+  const lanes = { control: lane(), view: lane() };
+  const privateLanes = new Set<Lane & { channel: PrivateChannel }>();
   // One for both keys: only the presenter signs, whichever key it seals under.
   const epochs = new EpochGuard();
 
@@ -332,20 +366,20 @@ export function connectRoom({
         } catch {
           return;
         }
-        const sealed = await unseal(await keysPromise, frame);
-        let message = sealed?.message ?? null;
-        if (message?.type === "part") {
-          message = await assemblers[sealed?.signed ? "signed" : "unsigned"].add(message);
-        }
-        // Any key holder could have sealed these: only the presenter's are the reader's comments.
-        if (message?.type === "comments" && !sealed?.signed) return;
+        const taken = await unseal(await keysPromise, frame);
+        if (!taken) return;
+        const { channel } = taken.lane;
+        let message: RemoteMessage | null = taken.message;
+        if (message.type === "part") message = await taken.lane.parts.add(message);
+        // Any key holder could have sealed these under the control key.
+        if (message && PRIVATE.has(message.type) && !channel) return;
         // An answer for another agent is not this participant's business.
         if (message && "to" in message && message.to !== self) return;
         if (!message || closed) return;
-        if (sealed?.signed && role !== "presenter" && message.type === "state") {
-          noteStateSender(sealed.sender);
+        if (taken.signed && role !== "presenter" && message.type === "state") {
+          noteStateSender(taken.sender);
         }
-        onMessage(message);
+        onMessage(message, channel);
       })
       // A handler that throws (a deck torn down mid-rebuild) must not reject
       // the chain: every later frame would be skipped until a reload. The
@@ -353,28 +387,34 @@ export function connectRoom({
       .catch(reportError);
   }
 
-  /**
-   * The message in `frame`, its sender id and whether the presenter signed it, if it decrypts
-   * under a key this role holds, is new, and that key may carry it.
-   */
-  async function unseal(
-    keys: RoleKeys,
-    frame: unknown,
-  ): Promise<{ message: RemoteMessage; sender: string; signed: boolean } | null> {
+  /** The message in `frame`, if it decrypts under a key this role holds, is new, and that key may carry it. */
+  async function unseal(keys: RoleKeys, frame: unknown): Promise<Taken | null> {
     if (keys.control) {
       const sealed = await decrypt(keys.control, frame, keys.verify ?? undefined);
       if (sealed) {
         // Any remote or agent could have sealed a countdown: only the presenter's signature
         // makes it the presenter window's (decision 117).
-        if (sealed.message.type === "countdown" && role !== "presenter" && !sealed.signed) {
+        // The same goes for the presenter's side of an agent's keys (decision 212).
+        const { type } = sealed.message;
+        if (
+          (type === "countdown" || type === "consent") &&
+          role !== "presenter" &&
+          !sealed.signed
+        ) {
           return null;
         }
         // A signed frame from an earlier presenter connection (decision 170).
         if (sealed.signed && !epochs.accept(sealed.sender)) return null;
-        return guards.control.accept(sealed.sender, sealed.counter)
-          ? { message: sealed.message, sender: sealed.sender, signed: sealed.signed }
-          : null;
+        return admit(lanes.control, sealed);
       }
+    }
+    for (const added of privateLanes) {
+      const sealed = await decrypt(added.channel.open, frame, keys.verify ?? undefined);
+      if (!sealed) continue;
+      // The keys already say who sealed it; the signature is the rule for all the presenter answers.
+      if (role !== "presenter" && !sealed.signed) return null;
+      if (sealed.signed && !epochs.accept(sealed.sender)) return null;
+      return admit(added, sealed);
     }
     if (!keys.view) return null;
     const sealed = await decrypt(keys.view, frame, keys.verify ?? undefined);
@@ -399,9 +439,11 @@ export function connectRoom({
     // first let any view-key holder seal a frame under the presenter's sender
     // id with the largest counter, so followers dropped every real state, or
     // flood the table until the presenter's entry was evicted.
-    return guards.view.accept(sealed.sender, sealed.counter)
-      ? { message, sender: sealed.sender, signed: sealed.signed }
-      : null;
+    return admit(lanes.view, sealed);
+  }
+
+  function admit(from: Lane, { message, sender, counter, signed }: Sealed): Taken | null {
+    return from.guard.accept(sender, counter) ? { message, sender, signed, lane: from } : null;
   }
 
   /** A signed state from a sender id not among the last few: say hello again. */
@@ -432,21 +474,26 @@ export function connectRoom({
     return JSON.stringify(await encrypt(key, message, { sender, counter: ++counter }, signer));
   }
 
-  function transmit(message: RemoteMessage): Promise<SendResult> {
+  function transmit(message: RemoteMessage, channel?: PrivateChannel): Promise<SendResult> {
+    if (PRIVATE.has(message.type) && !channel) {
+      return Promise.reject(new Error(`${message.type} needs a private channel.`));
+    }
     const result = outbound.then(async (): Promise<SendResult> => {
       if (status !== "open" || !socket) return "not-open";
       const keys = await keysPromise;
       // State goes to followers (view key) and remotes and agents (control key). What the
       // presenter mirrors goes to followers alone: remotes and agents never receive it.
       const targets = (
-        message.type === "state"
-          ? [keys.view, keys.control]
-          : message.type === "mirror"
-            ? [keys.view]
-            : [keys.control ?? keys.view]
+        channel
+          ? [channel.seal]
+          : message.type === "state"
+            ? [keys.view, keys.control]
+            : message.type === "mirror"
+              ? [keys.view]
+              : [keys.control ?? keys.view]
       ).filter((key): key is RoomKey => key !== null);
       if (targets.length === 0) return "not-open";
-      const sign = SIGNED.has(message.type);
+      const sign = channel !== undefined || SIGNED.has(message.type);
       const frames: string[] = [];
       for (const key of targets) frames.push(await seal(keys, key, message, sign));
       // Base64url and JSON are ASCII, so length equals bytes.
@@ -505,7 +552,7 @@ export function connectRoom({
 
   return {
     id: self,
-    send(message) {
+    send(message, channel) {
       if (closed) return Promise.resolve("not-open");
       if (isLaser(message)) {
         const wait = lastLaserAt + LASER_INTERVAL_MS - Date.now();
@@ -521,7 +568,12 @@ export function connectRoom({
         laserTimer = undefined;
         pendingLaser = null;
       }
-      return transmit(message);
+      return transmit(message, channel);
+    },
+    listen(channel) {
+      const added = { ...lane(), channel };
+      privateLanes.add(added);
+      return () => privateLanes.delete(added);
     },
     close: stop,
   };

@@ -6,15 +6,16 @@ import type { AgentComment, AgentError, AgentPlace, AgentSlide, RemoteMessage } 
  * list and document writes. Kept apart from the React hook (host.ts) so the
  * rules are tested without a deck: a write is applied only while the
  * presenter allows agent edits, and only onto the revision the agent read
- * when it names one. Comments are given, and a proposed one taken, only
- * while the presenter shares them; pointing needs no switch, like moving
- * the slide (decision 212).
+ * when it names one. Comments are given to, and a proposed one taken from,
+ * an agent the presenter allowed (consents.ts); pointing needs no question,
+ * like moving the slide (decision 212).
  */
 
 const REQUESTS = [
   "doc-get",
   "doc-write",
   "slides-get",
+  "consent-ask",
   "comments-get",
   "comment-add",
   "point",
@@ -69,15 +70,16 @@ export interface AgentHostContext {
   refused(name: string): void;
   /** Resolves once the deck shows the current document, or after a wait. */
   settled(): Promise<void>;
-  /** The "Share comments with agents" switch for this room and document. */
-  sharesComments(): boolean;
-  comments(): AgentComment[];
+  /** Puts an agent's question about the comments to the presenter, or says where it stands. */
+  ask(request: Extract<RemoteMessage, { type: "consent-ask" }>): Promise<RemoteMessage>;
+  /** The name of the agent this request came from while the presenter lets it use the comments, else null. */
+  reader(): string | null;
+  /** The open comments, or null while the document has none to give: they load, or cannot be kept. */
+  comments(): AgentComment[] | null;
   /** Holds a proposed comment for the presenter; null when it waits now. */
   propose(place: AgentPlace, text: string, name: string): AgentError | null;
   /** Boxes a place on the current slide; null when it shows now. */
   point(place: AgentPlace, name: string): PointRefusal | null;
-  /** An agent asked for the comments, or proposed one, while they are not shared. */
-  commentsRefused(name: string): void;
   limits: ReturnType<typeof agentLimits>;
 }
 
@@ -141,18 +143,19 @@ export async function answerAgent(
       ctx.apply(request.markdown, request.name);
       return { type: "result", ...reply, ok: true, revision: await revisionOf(request.markdown) };
     }
+    case "consent-ask":
+      return ctx.comments() === null ? refuse({ error: "no-document" }) : ctx.ask(request);
     case "comments-get":
     case "comment-add": {
-      // The switch is read after the wait, so one turned off meanwhile shares nothing.
+      // The answer is read after the wait, so a yes taken back meanwhile shares nothing.
       await ctx.settled();
-      if (!ctx.sharesComments()) {
-        ctx.commentsRefused(request.name);
-        return refuse({ error: "comments-off" });
-      }
-      if (request.type === "comments-get")
-        return { type: "comments", ...reply, comments: ctx.comments() };
+      const name = ctx.reader();
+      if (name === null) return refuse({ error: "comments-off" });
+      const comments = ctx.comments();
+      if (comments === null) return refuse({ error: "no-document" });
+      if (request.type === "comments-get") return { type: "comments", ...reply, comments };
       const refusal = ctx.limits.proposals.run(() => {
-        const error = ctx.propose(request.place, request.text, request.name);
+        const error = ctx.propose(request.place, request.text, name);
         return error && { error };
       });
       return refusal ? refuse(refusal) : { type: "done", ...reply };

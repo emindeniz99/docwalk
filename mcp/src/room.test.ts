@@ -11,6 +11,8 @@ import {
   type SocketFactory,
   type SocketHandlers,
 } from "../../src/remote/client.ts";
+import { createConsentKeys } from "../../src/remote/consent.ts";
+import { CommentConsents, type AgentConsent } from "../../src/remote/consents.ts";
 import {
   createPresenterCredentials,
   createRoomCredentials,
@@ -95,24 +97,29 @@ function presenter(
     apply: (next) => (doc.markdown = next),
     refused: () => {},
     settled: async () => {},
-    sharesComments: () => false,
+    ask: (request) => consents.ask(request, 1),
+    reader: () => null,
     comments: () => [],
     propose: () => null,
     point: () => null,
-    commentsRefused: () => {},
     limits: agentLimits(),
     ...rest,
   };
   let index = 0;
+  let queue: Promise<unknown> = Promise.resolve();
   const conn: RoomConnection = connectRoom({
     creds,
     role: "presenter",
     base: BASE,
     socketFactory: factory,
     onStatus: () => {},
-    onMessage: (message: RemoteMessage) => {
+    onMessage: (message, channel) => {
       if (isAgentRequest(message)) {
-        void answerAgent(message, ctx).then((reply) => conn.send(reply));
+        const reader = () => consents.reader(channel, 1);
+        // One at a time, as the app does (host.ts).
+        queue = queue
+          .then(() => answerAgent(message, { ...ctx, reader }))
+          .then((reply) => conn.send(reply, channel ?? undefined));
       } else if (message.type === "goto" || message.type === "step") {
         const announce = () =>
           conn.send({
@@ -142,7 +149,16 @@ function presenter(
     },
   });
   open.push(conn);
-  return { link: formatJoinUrl(BASE, "remote", creds), doc, conn };
+  let asked: readonly AgentConsent[] = [];
+  const consents = new CommentConsents(creds.room, 1, conn.listen, (all) => (asked = all));
+  return {
+    link: formatJoinUrl(BASE, "remote", creds),
+    doc,
+    conn,
+    ask: (request: Parameters<AgentHostContext["ask"]>[0]) => consents.ask(request, 1),
+    questions: () => asked,
+    answer: (allow: boolean) => asked.forEach((q) => consents.answer(q.id, allow)),
+  };
 }
 
 function agent(factory: SocketFactory, link: string, timeoutMs = 2000) {
@@ -423,47 +439,84 @@ describe("comments and pointing (decision 212)", () => {
     orphaned: false,
     text: "Which region?",
   };
-  const shared = async (comments: AgentComment[] = [COMMENT]) => ({
+  const signing = async (rest: Partial<AgentHostContext> = {}) => ({
     creds: await createPresenterCredentials(),
-    sharesComments: () => true,
-    comments: () => comments,
+    comments: () => [COMMENT],
+    ...rest,
+  });
+  const failed = (work: Promise<unknown>) =>
+    work.then(
+      () => {
+        throw new Error("it was not refused");
+      },
+      (error: unknown) => error as RoomError,
+    );
+
+  test("the first request asks the presenter and gives the user a code; after a yes the comments come", async () => {
+    // The code is all that tells this agent from another one in the room, so both sides must
+    // show the same, and the agent must hand it on as it is.
+    const factory = relay();
+    const host = presenter(factory, "# Deck\n", () => true, await signing());
+    const room = agent(factory, host.link);
+    const waiting = await failed(room.listComments("codex"));
+    expect(waiting.code).toBe("waiting");
+    expect(host.questions()).toMatchObject([{ name: "codex", state: "waiting" }]);
+    expect(waiting.message).toContain(`Code: ${host.questions()[0]!.code}`);
+    expect(waiting.message).toContain("“codex”");
+    // A model that calls again at once asks nothing new and gets the same code.
+    expect((await failed(room.listComments("codex"))).message).toBe(waiting.message);
+    expect(host.questions()).toHaveLength(1);
+
+    host.answer(true);
+    expect(await room.listComments("codex")).toEqual([COMMENT]);
+    host.answer(false);
+    const refused = await failed(room.listComments("codex"));
+    expect(refused.code).toBe("refused");
+    expect(refused.message).toContain("Do not ask again");
   });
 
-  test("the agent reads the comments the presenter shares, a set larger than a relay frame included", async () => {
+  test("a set larger than a relay frame comes whole", async () => {
     // 500 comments of 4000 characters is what a document may hold (row 95's caps).
     const many = Array.from({ length: 500 }, (_, i) => ({
       ...COMMENT,
       text: `${i} ${crypto.randomUUID()} `.repeat(90).slice(0, 4000),
     }));
     const factory = relay();
-    const { link } = presenter(factory, "# Deck\n", () => false, await shared(many));
-    const room = agent(factory, link, 10_000);
+    const options = await signing({ comments: () => many });
+    const host = presenter(factory, "# Deck\n", () => false, options);
+    const room = agent(factory, host.link, 10_000);
+    await failed(room.listComments("codex"));
+    host.answer(true);
     expect(await room.listComments("codex")).toEqual(many);
     expect(recorded.frames.every((frame) => frame.length <= 16 * 1024)).toBe(true);
   });
 
-  test("unshared comments are an error that names the switch", async () => {
+  test("two tools at once share one question, and both get their answers", async () => {
     const factory = relay();
-    const creds = await createPresenterCredentials();
-    const { link } = presenter(factory, "# Deck\n", () => true, { creds });
-    const error = await agent(factory, link)
-      .listComments("codex")
-      .catch((e: unknown) => e);
-    expect((error as RoomError).code).toBe("comments-off");
-    expect((error as RoomError).message).toContain("Share comments with agents");
+    const host = presenter(factory, "# Deck\n", () => false, await signing());
+    const room = agent(factory, host.link);
+    const both = [
+      room.listComments("codex"),
+      room.proposeComment({ heading: "one" }, "x", "codex"),
+    ];
+    await Promise.all(both.map(failed));
+    expect(host.questions()).toHaveLength(1);
+    host.answer(true);
+    await Promise.all([
+      room.listComments("codex"),
+      room.proposeComment({ heading: "one" }, "x", "codex"),
+    ]);
   });
 
-  test("another holder of the link cannot hand the agent forged comments, whole or in parts", async () => {
-    // Comment text is read by a model: a forged one is a way to steer it. The control key is
-    // shared, so only the presenter's signature tells the two apart.
+  test("another holder of the link cannot answer for the presenter", async () => {
+    // A forged answer would pair the agent with keys of the forger's choosing, and what it then
+    // reads as the reader's comments with whatever the forger writes to steer it.
     const factory = relay();
-    const options = await shared();
-    const gate = { open: () => {} };
-    const { link } = presenter(factory, "# Deck\n", () => false, {
-      ...options,
-      settled: () => new Promise((resolve) => (gate.open = resolve)),
-    });
-    const { creds } = parseJoinLink(link)!;
+    let answerNow = () => {};
+    const held = new Promise<void>((resolve) => (answerNow = resolve));
+    const options = await signing({ ask: (request) => held.then(() => host.ask(request)) });
+    const host = presenter(factory, "# Deck\n", () => false, options);
+    const { creds } = parseJoinLink(host.link)!;
     const seen: RemoteMessage[] = [];
     let status = "connecting";
     const forger = connectRoom({
@@ -472,69 +525,74 @@ describe("comments and pointing (decision 212)", () => {
       base: BASE,
       socketFactory: factory,
       onStatus: (next) => (status = next),
-      onMessage: () => {},
-    });
-    open.push(forger);
-    // The forger sees every request under the shared key: a second presenter seat stands in for it.
-    const spy = connectRoom({
-      creds: options.creds,
-      role: "presenter",
-      base: BASE,
-      socketFactory: factory,
-      onStatus: () => {},
       onMessage: (message) => seen.push(message),
     });
-    open.push(spy);
+    open.push(forger);
     await vi.waitFor(() => expect(status).toBe("open"));
-    const room = agent(factory, link);
-    const answer = room.listComments("codex");
-    const request = await vi.waitFor(() => {
-      const found = seen.find((m) => m.type === "comments-get");
-      if (found?.type !== "comments-get") throw new Error("no request yet");
+
+    const keys = await createConsentKeys();
+    const room = agent(factory, host.link);
+    const waiting = failed(room.listComments("codex"));
+    const asked = await vi.waitFor(() => {
+      const found = seen.find((m) => m.type === "consent-ask");
+      if (found?.type !== "consent-ask") throw new Error("no question yet");
       return found;
     });
-    const forged = (count: number): RemoteMessage => ({
-      type: "comments",
-      request: request.request,
-      to: request.from,
-      comments: Array.from({ length: count }, () => ({
-        ...COMMENT,
-        // Random, so the parts cannot be deflated into one frame.
-        text: Array.from({ length: 40 }, () => crypto.randomUUID()).join(" "),
-      })),
+    await forger.send({
+      type: "consent",
+      request: asked.request,
+      to: asked.from,
+      agent: asked.key,
+      presenter: keys.publicKey,
+      consent: "ForgedForged",
+      epoch: 1,
+      state: "allowed",
     });
-    expect(await forger.send(forged(1))).toBe("sent");
-    const before = recorded.frames.length;
-    expect(await forger.send(forged(50))).toBe("sent");
-    expect(recorded.frames.length - before, "sent as parts").toBeGreaterThan(1);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    gate.open();
-    expect(await answer).toEqual([COMMENT]);
+    // The forged answer is there first.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    answerNow();
+    expect((await waiting).code).toBe("waiting");
+    expect((await waiting).message).toContain(`Code: ${host.questions()[0]!.code}`);
   });
 
-  test("a link without the state key cannot check a signature, so it lists no comments and says why", async () => {
+  test("a yes that ends while the request is on its way is said, and the wait does not run out", async () => {
+    // The agent has seen "allowed"; the presenter takes it back, or opens another document,
+    // before the comments go out.
     const factory = relay();
-    const { link } = presenter(factory, "# Deck\n", () => false, {
-      sharesComments: () => true,
-      comments: () => [COMMENT],
-    });
-    const error = await agent(factory, link)
-      .listComments("codex")
-      .catch((e: unknown) => e);
-    expect((error as Error).message).toContain("Copy the phone remote link again");
+    let late = () => {};
+    const options = await signing({ settled: async () => late() });
+    const host = presenter(factory, "# Deck\n", () => false, options);
+    const room = agent(factory, host.link);
+    await failed(room.listComments("codex"));
+    host.answer(true);
+    late = () => host.answer(false);
+    expect((await failed(room.listComments("codex"))).code).toBe("comments-off");
+  });
+
+  test("a link without the state key cannot check a signature, so it asks nothing and says why", async () => {
+    const factory = relay();
+    const host = presenter(factory, "# Deck\n", () => false, { comments: () => [COMMENT] });
+    const room = agent(factory, host.link);
+    expect((await failed(room.listComments("codex"))).message).toContain(
+      "Copy the phone remote link again",
+    );
+    expect((await failed(room.proposeComment({ heading: "one" }, "x", "codex"))).message).toContain(
+      "Copy the phone remote link again",
+    );
+    expect(host.questions()).toEqual([]);
   });
 
   test("a proposal and a point carry the place, the text and the agent's name", async () => {
     const factory = relay();
     const propose = vi.fn<AgentHostContext["propose"]>(() => null);
     const point = vi.fn<AgentHostContext["point"]>(() => null);
-    const { link } = presenter(factory, "# Deck\n", () => false, {
-      ...(await shared()),
-      propose,
-      point,
-    });
-    const room = agent(factory, link);
-    await room.proposeComment({ heading: "one" }, "Name the region.", "codex");
+    const host = presenter(factory, "# Deck\n", () => false, await signing({ propose, point }));
+    const room = agent(factory, host.link);
+    await failed(room.proposeComment({ heading: "one" }, "Name the region.", "codex"));
+    expect(propose).not.toHaveBeenCalled();
+    host.answer(true);
+    // The presenter said yes to "codex": the comment is that agent's, whatever it says now.
+    await room.proposeComment({ heading: "one" }, "Name the region.", "another name");
     expect(propose).toHaveBeenCalledWith({ heading: "one" }, "Name the region.", "codex");
     await room.pointAt({ heading: "one", code: 1, line: 3 }, "codex");
     expect(point).toHaveBeenCalledWith({ heading: "one", code: 1, line: 3 }, "codex");

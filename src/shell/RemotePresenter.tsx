@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MirrorFeed } from "../annotate/mirrorFeed";
 import type { AgentComments } from "../comments/forAgents";
 import type { DeckController } from "../deck/controller";
@@ -36,11 +36,18 @@ interface RemotePresenterProps {
   onOpenChange: (open: boolean) => void;
   /** Applies an agent's write the way an edit in the editor would (decision 59). */
   edit: (markdown: string) => void;
-  /** The document's comments, for the agents the presenter shares them with (decision 212). */
+  /** The document's comments, for the agents the presenter allows (decision 212). */
   agentComments: AgentComments;
-  /** Told whether agents can read the comments now, for the status bar. */
-  onShareComments: (shared: boolean) => void;
+  /** Told how many agents ask for the comments and how many can read them, for the status bar. */
+  onAgents: (now: AgentCounts) => void;
+  /** True while slides or the map are presented: no text a sender chose shows then (decision 212). */
+  presenting: boolean;
   setNotice: (notice: Notice | null) => void;
+}
+
+export interface AgentCounts {
+  asking: number;
+  reading: number;
 }
 
 /**
@@ -52,9 +59,9 @@ interface RemotePresenterProps {
  *
  * An agent's write (decision 59) becomes an ordinary edit, and a notice says
  * which agent made it; a write refused because agent edits are off says how
- * to allow them. The same goes for the comments an agent asks for while they
- * are not shared (decision 212). What an agent points at is boxed on the
- * slide and said once in a polite status.
+ * to allow them. An agent that asks for the comments (decision 212) is named
+ * in a notice that leads to the question in the dialog. What an agent points
+ * at is boxed on the slide and said once in a polite status.
  */
 export function RemotePresenter({
   controller,
@@ -71,7 +78,8 @@ export function RemotePresenter({
   onOpenChange,
   edit,
   agentComments,
-  onShareComments,
+  onAgents,
+  presenting,
   setNotice,
 }: RemotePresenterProps) {
   // Undefined until the first link is built, so followers wait instead of
@@ -113,15 +121,6 @@ export function RemotePresenter({
     [setNotice, onOpenChange],
   );
 
-  const onAgentCommentsRefused = useCallback(
-    (name: string) =>
-      setNotice({
-        message: m.agent_comments_refused({ name }),
-        tone: "info",
-        action: { label: m.remote_control(), run: () => onOpenChange(true) },
-      }),
-    [setNotice, onOpenChange],
-  );
   const { point, said } = useAgentPoint({ controller, index: agentComments.index, mirror });
 
   const remote = useRemoteHost({
@@ -133,7 +132,6 @@ export function RemotePresenter({
     onAgentEdit,
     onAgentEditRefused,
     agentComments,
-    onAgentCommentsRefused,
     onAgentPoint: point,
     mirror,
     countdown,
@@ -144,14 +142,42 @@ export function RemotePresenter({
     onMapGoTo,
   });
   useStageLaser(controller, remote.laser);
-  const { shareComments } = remote;
+
+  const { consents } = remote;
+  const asking = consents.filter((c) => c.state === "waiting").length;
+  const reading = consents.filter((c) => c.state === "allowed").length;
   useEffect(() => {
-    onShareComments(shareComments);
-    return () => onShareComments(false);
-  }, [shareComments, onShareComments]);
+    onAgents({ asking, reading });
+    return () => onAgents({ asking: 0, reading: 0 });
+  }, [asking, reading, onAgents]);
+  // Said once per question; during a talk it waits for the end, and the dialog shows it to nobody else.
+  const announced = useRef(new Set<string>());
+  useEffect(() => {
+    const fresh = consents.filter((c) => c.state === "waiting" && !announced.current.has(c.id));
+    const last = fresh.at(-1);
+    if (presenting || !last) return;
+    for (const c of fresh) announced.current.add(c.id);
+    if (isOpen) return;
+    setNotice({
+      message: m.agent_asks({ name: last.name }),
+      tone: "info",
+      action: {
+        label: m.agent_asks_answer(),
+        run: () => {
+          setNotice(null);
+          onOpenChange(true);
+        },
+      },
+    });
+  }, [consents, presenting, isOpen, setNotice, onOpenChange]);
   return (
     <>
-      <JoinDialog isOpen={isOpen} onOpenChange={onOpenChange} host={remote} />
+      <JoinDialog
+        isOpen={isOpen}
+        onOpenChange={onOpenChange}
+        host={remote}
+        presenting={presenting}
+      />
       {/* Mounted while the room is, so what an agent points at is announced (WCAG 4.1.3). */}
       <p role="status" className="docwalk-board-status" data-testid="agent-points">
         {said}
