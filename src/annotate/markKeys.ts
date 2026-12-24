@@ -12,8 +12,9 @@ import { markKey } from "./savedMarks";
  * "Footnotes" label, the note under the body, a failed diagram's note) and
  * Mermaid's per-render `<style>` blocks are left out, so a language switch or
  * a re-render alone never drops a mark. Text beside its diagram (decision
- * 203) counts as other content, since the same words sit elsewhere; a slide
- * in one column hashes its text alone, as it always has.
+ * 203) counts as other content, since the same words sit elsewhere, and so does
+ * a diagram that fills its page (214); every other slide hashes its text alone,
+ * as it always has.
  */
 export function markKeys(stage: HTMLElement): Map<string, string> {
   const keys = new Map<string, string>();
@@ -37,8 +38,9 @@ export function slideFingerprints(stage: HTMLElement): Map<string, string> {
 
 /** The fingerprint of one page's text and layout, from the page or a copy of it (an export's clone). */
 export function slideFingerprint(page: HTMLElement): string {
-  const columns = page.querySelector<HTMLElement>(".docwalk-slide-body")?.dataset["columns"];
-  return hash(contentText(page) + (columns ? `\ncolumns: ${columns}` : ""));
+  const { columns, grown } = page.querySelector<HTMLElement>(".docwalk-slide-body")?.dataset ?? {};
+  const layout = columns ? `\ncolumns: ${columns}` : grown === undefined ? "" : "\ngrown";
+  return hash(contentText(page) + layout);
 }
 
 function contentText(page: HTMLElement): string {

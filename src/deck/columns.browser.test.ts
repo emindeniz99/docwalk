@@ -15,7 +15,8 @@ import { paginateSlide } from "./paginate";
 import { buildSlides } from "./slides";
 
 /**
- * Text beside a diagram (decision 203). Mermaid never runs here: a mermaid
+ * Text beside a diagram (decision 203), and a diagram that ends its page and
+ * fills it (decision 214). Mermaid never runs here: a mermaid
  * block that reads "400x700" stands for a drawn diagram of that size, which
  * is all pagination knows of one.
  */
@@ -48,11 +49,14 @@ function slideFor(markdown: string): HTMLElement {
 }
 
 const paginate = (slide: HTMLElement) => paginateSlide(slide, { size: SIZE });
-const oneColumn = (slide: HTMLElement) => paginateSlide(slide, { size: SIZE, columns: false });
+/** Every page as the 60% limit leaves it, to compare with. */
+const oneColumn = (slide: HTMLElement) =>
+  paginateSlide(slide, { size: SIZE, columns: false, growth: false });
 const bodyOf = (page: HTMLElement) => page.querySelector(".docwalk-slide-body") as HTMLElement;
 const layoutOf = (page: HTMLElement) => bodyOf(page).dataset["columns"];
 const blocksOf = (page: HTMLElement) => [...bodyOf(page).children].map((b) => b.tagName);
 const figureOf = (page: HTMLElement) => page.querySelector("figure.docwalk-diagram") as HTMLElement;
+const grownOf = (page: HTMLElement) => bodyOf(page).dataset["grown"] !== undefined;
 const scaleOf = (page: HTMLElement) => Number(figureOf(page).dataset["scale"]);
 const notesOf = (pages: HTMLElement[]) => {
   flagPages(pages, SIZE);
@@ -216,7 +220,7 @@ describe("text beside a diagram (decision 203)", () => {
   ])("one column stays for %s", async ([, markdown]) => {
     const slide = slideFor(`## Section\n\n${markdown}\n`);
     await renderMath(slide);
-    const pages = paginate(slide);
+    const pages = paginateSlide(slide, { size: SIZE, growth: false });
     expect(pages.map(layoutOf)).toEqual(pages.map(() => undefined));
     // To the byte what pagination made of it before columns.
     expect(pages.map((p) => p.outerHTML)).toEqual(oneColumn(slide).map((p) => p.outerHTML));
@@ -240,9 +244,86 @@ test("a chart Mermaid draws to the window's width keeps one column, so two scree
   }
 });
 
+describe("a diagram that ends its page fills it (decision 214)", () => {
+  test("alone under its title, a tall diagram takes the free height and loses the note", () => {
+    const slide = slideFor(`## Status\n\n${diagram(400, 650)}\n`);
+    expect(notesOf(oneColumn(slide).map((p) => p.cloneNode(true) as HTMLElement))).toEqual([
+      "too-small",
+    ]);
+    const pages = paginate(slide);
+    expect(pages.map(grownOf)).toEqual([true]);
+    expect(notesOf(pages)).toEqual([undefined]);
+    const body = layOut(pages[0]!);
+    const svg = body.querySelector("svg")!.getBoundingClientRect();
+    const free = body.getBoundingClientRect().bottom - svg.bottom;
+    // Down to its own margin: neither cut off nor stopped early.
+    expect(free).toBeGreaterThanOrEqual(0);
+    expect(free).toBeLessThan(12);
+  });
+
+  test("labels get no larger than the slide's text, so three boxes do not become a poster", () => {
+    const [page] = paginate(slideFor(`## Three boxes\n\n${diagram(420, 70)}\n`)) as [HTMLElement];
+    expect(grownOf(page)).toBe(true);
+    const text = Number.parseFloat(getComputedStyle(layOut(page)).fontSize);
+    expect(16 * scaleOf(page)).toBeCloseTo(text, 1);
+  });
+
+  test("a slide with a diagram that grew keeps the author's page as it was", () => {
+    // The deck may paginate a clone and compare; the source slide must not carry the new size.
+    const slide = slideFor(`## Status\n\n${TALL}\n`);
+    const before = slide.outerHTML;
+    paginate(slide);
+    expect(slide.outerHTML).toBe(before);
+  });
+
+  test("the larger of a grown diagram and one beside its text wins, and a tie keeps the document's order", () => {
+    // Under one sentence, half the width gives this one more than the height below the sentence does.
+    const tall = paginate(slideFor(`## A\n\n${SENTENCE}\n\n${TALL}\n`))[0]!;
+    expect([layoutOf(tall), grownOf(tall)]).toEqual(["end", false]);
+    // Half the width holds this one at 0.72 of its size, the height below the sentence at 0.79.
+    const wide = paginate(slideFor(`## A\n\n${SENTENCE}\n\n${diagram(800, 600)}\n`))[0]!;
+    expect([layoutOf(wide), grownOf(wide)]).toEqual([undefined, true]);
+  });
+
+  test("a diagram on a later page of its section grows too, and keeps its edges for the tour", async () => {
+    const chart =
+      "```mermaid\nflowchart TB\n  A[Open the list] --> B[Share it] --> C[Send the link] --> D[Friend joins] --> E[Both edit] --> F[Done]\n```";
+    const md = `## Flow\n\n${`${SENTENCE} `.repeat(24)}\n\n${chart}\n`;
+    const [slide] = buildSlides(sectionize(parseMarkdown(md), 2)) as [HTMLElement];
+    await renderDiagrams(slide);
+    fitDiagrams(slide, slideBodySize(SIZE));
+    const pages = paginate(slide);
+    expect(pages.map(grownOf)).toEqual([false, true]);
+    expect(diagramEdges(figureOf(pages[1]!))).toHaveLength(5);
+  });
+
+  test.for<[string, string]>([
+    ["a wide diagram, which the width already limits", diagram(1400, 400)],
+    ["text below the diagram, which would move", `${TALL}\n\n${SENTENCE}`],
+    ["a cited footnote, which stands below it", `${"Cited.[^n]"}\n\n${TALL}\n\n[^n]: A note.`],
+    ["two diagrams", `${diagram(400, 200)}\n\n${diagram(400, 200)}`],
+    ["a code block above", `\`\`\`\nretry()\n\`\`\`\n\n${diagram(560, 500)}`],
+    ["an image above", `![Region map](https://parcels.example/map.png)\n\n${diagram(560, 500)}`],
+    ["text that leaves less than a fifth", `${`${SENTENCE} `.repeat(3)}\n\n${diagram(900, 500)}`],
+  ])("nothing changes for %s", ([, markdown]) => {
+    const slide = slideFor(`## Section\n\n${markdown}\n`);
+    const pages = paginateSlide(slide, { size: SIZE, columns: false });
+    expect(pages.map((p) => p.outerHTML)).toEqual(oneColumn(slide).map((p) => p.outerHTML));
+  });
+
+  test("a chart Mermaid draws to the window's width stays as it is, so two screens agree", async () => {
+    const gantt = "gantt\n  dateFormat YYYY-MM-DD\n  section Build\n  Journal :a1, 2026-01-05, 30d";
+    const md = `## Plan\n\n\`\`\`mermaid\n${gantt}\n\`\`\`\n`;
+    const [slide] = buildSlides(sectionize(parseMarkdown(md), 2)) as [HTMLElement];
+    expect(await renderDiagrams(slide)).toEqual([{ ok: true }]);
+    fitDiagrams(slide, slideBodySize(SIZE));
+    expect(paginate(slide)).toEqual([slide]);
+  });
+});
+
 /**
- * The properties decision 203 promises, against the same slide in one
- * column: nothing lost, repeated or moved, no page more, no diagram smaller,
+ * The properties decisions 203 and 214 promise, against the same slide in one
+ * column at the 60% limit: nothing lost, repeated or moved, no page more, no diagram smaller,
  * no page that newly overflows, no text over the diagram, and each page with
  * the footnotes it cites (107).
  */
@@ -296,8 +377,9 @@ describe("column properties", () => {
     return `${["## Slide", ...parts].join("\n\n")}\n\n[^n]: A note.\n`;
   }
 
-  test("columns never lose, move, shrink or hide anything one column shows", () => {
+  test("neither columns nor growth lose, shrink or hide anything one column shows", () => {
     let beside = 0;
+    let grown = 0;
     fc.assert(
       fc.property(
         fc.array(block, { minLength: 1, maxLength: 5 }),
@@ -332,10 +414,27 @@ describe("column properties", () => {
             }
             document.body.replaceChildren();
           }
+          for (const page of pages.filter(grownOf)) {
+            grown++;
+            expect(layoutOf(page)).toBeUndefined();
+            // The 60% limit cut this page, so it is there too, with its text in the same places.
+            const same = one.find((p) => bodyOf(p).textContent === bodyOf(page).textContent)!;
+            const places = (body: HTMLElement) =>
+              [...body.querySelectorAll(":scope > :not(figure)")].map((b) => {
+                const { left, top, width, height } = b.getBoundingClientRect();
+                return [left, top, width, height];
+              });
+            const before = places(layOut(same));
+            expect(places(layOut(page))).toEqual(before);
+            expect(scaleOf(page)).toBeGreaterThanOrEqual(scaleOf(same) * 1.19);
+            expect(scaleOf(page)).toBeLessThanOrEqual(1.625);
+            document.body.replaceChildren();
+          }
         },
       ),
       { numRuns: 300 },
     );
     expect(beside).toBeGreaterThan(0);
+    expect(grown).toBeGreaterThan(0);
   }, 60_000);
 });

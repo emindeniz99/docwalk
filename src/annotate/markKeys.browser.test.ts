@@ -68,4 +68,13 @@ describe("the fingerprint of a slide's text", () => {
     expect(slideFingerprint(beside)).toMatch(/^[0-9a-f]{1,8}$/);
     expect(slideFingerprint(beside.cloneNode(true) as HTMLElement)).toBe(slideFingerprint(beside));
   });
+
+  test("a diagram that fills its page gives another fingerprint, so marks on the small one stay away", () => {
+    // Decision 214: a circle around a box would sit on another box.
+    const text = `<h2>Data model</h2><p>One parcel has many events.</p><figure class="docwalk-diagram"></figure>`;
+    const grown = page(text);
+    grown.querySelector<HTMLElement>(".docwalk-slide-body")!.dataset["grown"] = "";
+    expect(slideFingerprint(grown)).not.toBe("6c39fb69");
+    expect(slideFingerprint(grown.cloneNode(true) as HTMLElement)).toBe(slideFingerprint(grown));
+  });
 });

@@ -1,6 +1,6 @@
 import { m } from "../paraglide/messages.js";
 import { CLOBBER_PREFIX, fragmentTarget } from "../render/fragments";
-import { type Columns, showColumns, tryColumns } from "./columns";
+import { type Columns, showColumns, showGrown, tryColumns, tryGrowth } from "./columns";
 import { OVERFLOW_TOLERANCE_PX, tooSmallDiagrams } from "./measure";
 import { copyDiagramEdges } from "./mermaid";
 import { documentText } from "./documentText";
@@ -24,7 +24,9 @@ import { documentText } from "./documentText";
  * its own blocks cite, and is measured with them (decision 107).
  *
  * A page of text and one diagram shows them side by side when that saves a
- * page or makes the diagram a fifth larger (decision 203, columns.ts).
+ * page or makes the diagram a fifth larger (decision 203, columns.ts). A
+ * diagram that ends its page fills the free height below it when that makes it
+ * a fifth larger (decision 214). Both come after the pages are cut.
  *
  * Works on rendered slides inside an off-screen box with the slide's size,
  * so the result is the same for slides reveal.js is hiding.
@@ -34,28 +36,39 @@ interface PaginateOptions {
   size: { width: number; height: number };
   /** For tests: `false` keeps every page in one column, to compare with. */
   columns?: boolean;
+  /** For tests: `false` keeps every diagram at the size `fitDiagrams` gave it. */
+  growth?: boolean;
 }
 
-/** How much larger columns must make a diagram when they save no page. */
+/** How much larger a diagram must get for a page to change without saving one. */
 const LARGER = 1.2;
+
+/** What a page shows beside its blocks in one column at the 60% limit. */
+type Layout = { columns: Columns } | { grown: number } | null;
 
 const SPLITTABLE_LIST = new Set(["UL", "OL"]);
 
-/** Returns the pages for `slide`; `[slide]` itself when it fits and columns would not help it. */
+/** Returns the pages for `slide`; `[slide]` itself when it fits and neither columns nor growth would help it. */
 export function paginateSlide(
   slide: HTMLElement,
-  { size, columns: allowed = true }: PaginateOptions,
+  { size, columns = true, growth = true }: PaginateOptions,
 ): HTMLElement[] {
   return withBox(size, (box) => {
     const probe = slide.cloneNode(true) as HTMLElement;
     box.replaceChildren(probe);
     const body = bodyOf(probe);
+    // The larger diagram wins; one column keeps the document's order, so it takes a tie.
+    const layoutFor = (blocks: Element[], lay: (blocks: Element[]) => void): Layout => {
+      const beside = columns ? tryColumns(body, blocks, LARGER, lay, fits) : null;
+      const grown = growth ? tryGrowth(body, blocks, LARGER, lay, fits) : null;
+      if (beside && !(grown && grown >= beside.scale)) return { columns: beside };
+      return grown ? { grown } : null;
+    };
     if (fits(body)) {
-      const columns =
-        allowed && tryColumns(body, [...body.children], LARGER, () => undefined, fits);
-      if (!columns) return [slide];
+      const layout = layoutFor([...body.children], () => undefined);
+      if (!layout) return [slide];
       const page = clone(slide);
-      showColumns(bodyOf(page), columns);
+      show(bodyOf(page), layout);
       copyDiagramEdges(slide, [page]);
       return [page];
     }
@@ -87,12 +100,12 @@ export function paginateSlide(
       const groupCrumbs = crumbsFor(g);
       setBreadcrumb(probe, groupCrumbs);
       const filled = fillPages(probe, group, groupTitle, lay);
-      const laid = allowed
-        ? besideDiagrams(body, group, filled, lay)
-        : filled.map((p) => ({ blocks: p, columns: null }));
-      for (const { blocks, columns } of laid) {
+      // The whole group side by side, when that takes the place of several pages.
+      const whole = columns && filled.length > 1 ? tryColumns(body, group, 1, lay, fits) : null;
+      for (const blocks of whole ? [group] : filled) {
+        const layout = whole ? { columns: whole } : layoutFor(blocks, lay);
         const page = makePage(shell, blocks, pages.length, groupCrumbs, notes);
-        if (columns) showColumns(bodyOf(page), columns);
+        show(bodyOf(page), layout);
         pages.push(page);
       }
     }
@@ -179,23 +192,10 @@ function fillPages(
   return pages;
 }
 
-/**
- * The pages of a sub-heading group with their columns (decision 203): the
- * whole group side by side when that takes the place of several pages, else
- * each page on its own when that makes its diagram larger.
- */
-function besideDiagrams(
-  body: HTMLElement,
-  group: Element[],
-  pages: Element[][],
-  lay: (blocks: Element[]) => void,
-): { blocks: Element[]; columns: Columns | null }[] {
-  const whole = pages.length > 1 ? tryColumns(body, group, 1, lay, fits) : null;
-  if (whole) return [{ blocks: group, columns: whole }];
-  return pages.map((blocks) => ({
-    blocks,
-    columns: tryColumns(body, blocks, LARGER, lay, fits),
-  }));
+function show(body: HTMLElement, layout: Layout): void {
+  if (!layout) return;
+  if ("columns" in layout) showColumns(body, layout.columns);
+  else showGrown(body, layout.grown);
 }
 
 /**
