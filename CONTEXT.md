@@ -93,6 +93,10 @@ the frame inside it, only while the map shows (140, 145, 153). Code:
 **Full mode**: a deployment with the Worker, so `/api` exists: OAuth and
 remote control (37, 38). Opposite: **static mode**.
 
+**Grown diagram**: a Mermaid diagram that ends its page and fills the free
+height below it instead of stopping at 60% of the slide (214). Code:
+`tryGrowth`, `showGrown`, `data-grown`.
+
 **Layout**: where the reader put the map's frames by hand, while
 **arranging** them (the "Arrange frames" toggle or the palette, then a drag
 or the arrow keys). Only moved frames have a place; a moved frame leaves its

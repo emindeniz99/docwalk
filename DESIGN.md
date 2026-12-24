@@ -410,6 +410,10 @@ when that saves a page or makes the diagram a fifth larger (decision 203):
 the headings keep the full width, the diagram takes at most half of it, and
 `3xl` separates the two. Everything else on a slide keeps the full width.
 
+A diagram takes at most 60% of the slide body's height, which leaves room for
+the text around it. One that ends its page grows into the free height below
+it, until its labels are as large as the slide's text (decision 214).
+
 Spacing follows a 4px base (`xs` to `3xl`). Controls are `control` (38px)
 high with a mouse, so header buttons, icon buttons and the annotation tools
 in the edit preview share one row height. A preview too narrow for the

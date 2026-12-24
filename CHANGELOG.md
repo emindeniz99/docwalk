@@ -23,6 +23,8 @@ The first release.
   one taller than a slide gets a visible note.
 - Text beside a tall diagram, when that saves a page or makes the diagram a
   fifth larger. docwalk chooses it from the document; there is nothing to set.
+- A diagram that ends its page grows into the free height, until its labels are
+  as large as the slide's text.
 - Diagram labels in the slides' own font, so a diagram, and the pages around
   it, look the same on every device.
 - Mermaid diagrams in strict mode, fitted from their viewBox, with diagram
