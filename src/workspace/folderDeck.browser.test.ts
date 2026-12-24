@@ -11,7 +11,7 @@ import { FilesPanel } from "./FilesPanel";
 import { readDeckFiles } from "./folderDeck";
 import { listTree, readText, remove, rename, writeText } from "./fs";
 import { restoreFile } from "./restore";
-import { opfsRoot, rememberedFile } from "./store";
+import { opfsRoot, rememberedFile, rememberFile } from "./store";
 import { openTabChannel } from "./tabs";
 import { offersDeck } from "./types";
 import { useWorkspace, type Workspace } from "./useWorkspace";
@@ -110,6 +110,7 @@ function holdReading(name: string) {
 /** The menu of a folder's row in the file tree, opened. */
 async function rowMenu(name: string) {
   await userEvent.click(document.querySelector(`[aria-label="Actions for ${name}"]`)!);
+  await vi.waitFor(() => expect(document.querySelector('[role="menuitem"]')).not.toBeNull());
   return [...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent);
 }
 
@@ -179,6 +180,11 @@ describe("opening a folder as one deck", () => {
     await elsewhere((handle) => writeText(handle, `${dir}/._a.md`, "# Readable\n"));
     await vi.waitFor(() => expect(names(app.source())).toHaveLength(4));
     expect(app.source().leftOut).toEqual([]);
+    // One that comes and goes changes the list alone.
+    await elsewhere((handle) => writeText(handle, `${dir}/._b.md`, new Uint8Array([0xff])));
+    await vi.waitFor(() => expect(app.source().leftOut).toHaveLength(1));
+    await elsewhere((handle) => remove(handle, `${dir}/._b.md`));
+    await vi.waitFor(() => expect(app.source().leftOut).toEqual([]));
   });
 
   test("a name docwalk cannot use is left out, and the pane says what is wrong with it", async () => {
@@ -217,11 +223,19 @@ describe("opening a folder as one deck", () => {
       "a-readme.md": "# A\n",
       "c.md/d.md": "# D\n",
       "ReadMe.markdown": "# R\n",
+      "a-1.md": "# 1\n",
+      "readme-old.md": "# Old\n",
     });
     const app = await mount();
     act(() => app.workspace().openDeck(dir));
     await vi.waitFor(() => expect(app.source().kind).toBe("folder-deck"));
-    expect(names(app.source())).toEqual(["ReadMe.markdown", "a-readme.md", "b.md"]);
+    expect(names(app.source())).toEqual([
+      "ReadMe.markdown",
+      "a-1.md",
+      "a-readme.md",
+      "b.md",
+      "readme-old.md",
+    ]);
     expect(app.source().leftOut).toEqual([]);
   });
 
@@ -272,6 +286,23 @@ describe("opening a folder as one deck", () => {
     await vi.waitFor(() => expect(app.source().kind).toBe("folder-deck"));
     await vi.waitFor(() => expect(app.doc().markdown).toContain("typed while it was read"));
     expect((await readText(await opfsRoot(), `${dir}/2-sooner.md`)).text).toContain("typed while");
+  });
+
+  test("what is typed over another tab's change while the deck is read keeps the file open", async () => {
+    await fill();
+    const app = await mount();
+    const path = `${dir}/2-sooner.md`;
+    act(() => app.workspace().openFile(path));
+    await vi.waitFor(() => expect(app.doc().markdown).toBe(TEXTS["2-sooner.md"]));
+    const release = holdReading("10-later.md");
+    act(() => app.workspace().openDeck(dir));
+    await new Promise((r) => setTimeout(r, 100));
+    await writeText(await opfsRoot(), path, "# Sooner\n\ntheirs, and longer\n");
+    act(() => app.inputs().edit("# Sooner\n\nmine\n"));
+    release();
+    await vi.waitFor(() => expect(app.workspace().dialog?.kind).toBe("conflict"));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(app.doc().markdown).toContain("mine");
   });
 
   test("a file opened while the deck is still read stays open: the newest choice wins", async () => {
@@ -331,6 +362,8 @@ describe("a deck that is open follows its folder", () => {
     await vi.waitFor(() => expect(read.mock.calls.length).toBeGreaterThanOrEqual(3));
     await new Promise((r) => setTimeout(r, 100));
     expect(app.doc()).toBe(before);
+    // Nor did the check that follows the opening show the deck a second time.
+    expect(app.inputs().docId).toBe(1);
   });
 
   test("a folder that is gone keeps the deck on screen and says that it is old, once each time", async () => {
@@ -456,6 +489,11 @@ describe("a deck that is open follows its folder", () => {
     const remembered = rememberedFile()!;
     expect(remembered).toEqual({ root: "opfs", path: dir, deck: true });
     expect(await restoreFile(remembered)).toEqual(app.doc());
+    // A file has a path; only a deck can be the top of the workspace.
+    rememberFile({ root: "opfs", path: "", deck: true });
+    expect(rememberedFile()).toEqual({ root: "opfs", path: "", deck: true });
+    rememberFile({ root: "opfs", path: "" });
+    expect(rememberedFile()).toBeNull();
     // The workspace itself is untouched by all this.
     expect((await listTree(await opfsRoot())).nodes.some((n) => n.path === dir)).toBe(true);
   });

@@ -990,6 +990,9 @@ describe("a deck of a local folder's files (decision 215)", () => {
       const wired = await deckOfA();
       act(() => wired.current!.workspace.useBrowserWorkspace());
       await vi.waitFor(() => expect(wired.current!.workspace.root).toBe("opfs"));
+      // The listing that comes with it checks the deck once; from then on only the watch does.
+      await vi.waitFor(() => expect(wired.current!.workspace.listing).not.toBeNull());
+      await new Promise((r) => setTimeout(r, 300));
       await writeText(await disk("fa"), "a.md", "# A\n\nchanged on disk\n");
       await observer.notify();
       await vi.waitFor(() =>

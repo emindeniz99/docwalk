@@ -41,8 +41,8 @@ export async function readDeckFiles(
     try {
       ({ text } = await readText(root, file));
     } catch (error) {
-      if (!(error instanceof WorkspaceError)) throw error;
-      leftOut.push(error.message);
+      // `readText` words every failure, with the file's path.
+      leftOut.push((error as WorkspaceError).message);
       continue;
     }
     bytes += new Blob([text]).size;

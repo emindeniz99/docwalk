@@ -711,8 +711,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     if (known && sameContents(known, contents)) return;
     const next = deckDocument(contents, handle, open);
     deckFiles.current = { key, contents };
-    // A deck restored at start-up, or just renamed, is not known yet and mostly the same.
-    if (known || !sameDocument(next, docRef.current)) openDocument(next);
+    if (!sameDocument(next, docRef.current)) openDocument(next);
   }, [handleOf, openDocument, setNotice]);
   /** One check at a time, and one more for the changes that arrive while it reads. */
   const checkDeck = useCallback((): Promise<void> => {
@@ -886,17 +885,17 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       if ((await flush()) === "held") return false;
       const newest = startOpening();
       const show = await read();
+      const typed = docRef.current?.markdown !== agreed;
+      if (typed && (await flush()) === "held") return false;
       if (!newest()) return false;
-      if (docRef.current?.markdown === agreed) {
-        show();
-        return true;
-      }
-      if ((await flush()) === "held") return false;
       let shown = false;
-      guardNow.current(() => {
-        shown = newest();
-        if (shown) show();
-      });
+      const proceed = () => {
+        show();
+        shown = true;
+      };
+      // Asked only about what was typed since: the reader may just have chosen to discard the rest.
+      if (typed) guardNow.current(proceed);
+      else proceed();
       return shown;
     },
     [flush, startOpening],
@@ -948,8 +947,6 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
             const contents = await readDeckFiles(active, path);
             const next = deckDocument(contents, active, where);
             return () => {
-              deckFiles.current = { key: keyOfDeck(where), contents };
-              deckLost.current = null;
               setHeldKey(null);
               setFailed(false);
               openDocument(next);
@@ -1063,7 +1060,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       // An open deck of the folder, or of one in it, at once: a check of the old path would find
       // it gone.
       const shown = deckSource(docRef.current);
-      if (shown?.root === root && handleOf(shown) === active && isWithin(shown.path, node.path)) {
+      if (shown?.root === root && isWithin(shown.path, node.path)) {
         retarget({
           ...shown,
           path: moved(shown.path),
@@ -1094,7 +1091,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       setFocusTarget({ path: next });
       return null;
     },
-    [active, flush, root, sourceFor, handleOf, inView, setBaseline, retarget, refresh, treeChanged],
+    [active, flush, root, sourceFor, inView, setBaseline, retarget, refresh, treeChanged],
   );
 
   const removeEntry = useCallback(

@@ -198,6 +198,9 @@ describe("tokens never reach a link", () => {
       leftOut: [],
       levels: [1, 2],
     };
+    const deeper = { ...source, levels: [1, 3] as const };
+    const other = link(await buildShareLink({ source: deeper, markdown: "# X", base: BASE }));
+    expect(new URL(other.url).searchParams.get("level")).toBe("1,3");
     const result = link(await buildShareLink({ source, markdown: "# X", base: BASE }));
     const url = new URL(result.url);
     expect([...url.searchParams]).toEqual([["level", "1,2"]]);
