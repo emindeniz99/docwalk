@@ -1059,7 +1059,6 @@ smallest first; each needs a failing test before code:
   to the tone, beside a screen reader or at all; Safari on a Mac or iPhone,
   its silent switch included; Firefox with a sound card; a tone for the
   map's frames.
-  <<<<<<< HEAD
 - Agents and comments, built 2026-12-23 on `feat/mcp-comments` (decision
   212, not merged; the row waits for the owner): `list_comments`,
   `propose_comment` and `point_at` in `docwalk-mcp`, proposals in the comments
@@ -1072,7 +1071,6 @@ smallest first; each needs a failing test before code:
   cannot propose a comment on words (208), nor point at words; the
   question shows in the main tab only, not in the presenter window, which the
   audience does not see.
-  \=======
 - Front matter, built 2026-12-24 on `feat/front-matter` (decision 217,
   merged; the row waits for the owner): a YAML block at the top of a file is
   a table in the document view and on the map's first frame, and no slide.
@@ -1082,8 +1080,6 @@ smallest first; each needs a failing test before code:
   with `?` keys stays Markdown, a URL in a value is no link (GitHub makes
   it one), and Monaco does not mute the block. The folder deck
   (`feat/folder-deck`) has to cut the block off each file it joins.
-
-> > > > > > > origin/main
 
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
