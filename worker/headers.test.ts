@@ -53,6 +53,13 @@ describe("security headers", () => {
     // host list here would block what the app just asked the viewer to allow.
     expect(CONTENT_SECURITY_POLICY).toContain("connect-src 'self' https: wss:");
   });
+
+  it("allows this page alone the microphone, which a recorded walkthrough needs, and still no camera", () => {
+    // Decision 219. `microphone=()` would refuse the presenter's voice without a prompt.
+    const policy = SECURITY_HEADERS["Permissions-Policy"]?.split(", ");
+    expect(policy).toContain("microphone=(self)");
+    expect(policy).toContain("camera=()");
+  });
 });
 
 describe("static assets _headers", () => {

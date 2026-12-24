@@ -14,8 +14,9 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Content-Security-Policy": CONTENT_SECURITY_POLICY,
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
-  // Fullscreen stays allowed: presenting uses it.
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  // Fullscreen stays allowed: presenting uses it. So does this page's microphone, for a recorded
+  // walkthrough (decision 219); capturing the page's own tab is allowed by default.
+  "Permissions-Policy": "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
 };
 
 /**
