@@ -71,7 +71,7 @@ function fontSettings(settings: object, font: string): object {
 async function diagramFont(source: string, onLate?: () => void): Promise<string> {
   // Without docwalk's stylesheet, as in a test of this module alone, there is no stack.
   const stack = fontStack("slide-body") || "sans-serif";
-  // Mermaid's entity codes (`#287;`, `#eacute;`) are HTML's, with # for &; a space brings in the Latin file.
+  // Mermaid's entity codes (`#eacute;` and numeric ones) are HTML's, with # for &; a space brings in the Latin file.
   const html = source.replace(/#(\d+);/g, "&#$1;").replace(/#([a-z]\w*);/gi, "&$1;");
   const text = `${source} ${new DOMParser().parseFromString(html, "text/html").body.textContent}`;
   await loadFonts([stack], text, onLate);
