@@ -97,6 +97,7 @@ describe("a folder deck (decision 215)", () => {
         path: "adr",
         name: "adr",
         files: [{ path: "adr/a.md", line: 1 }],
+        leftOut: [],
         levels: [1],
       },
     });

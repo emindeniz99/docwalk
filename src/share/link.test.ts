@@ -195,6 +195,7 @@ describe("tokens never reach a link", () => {
       path: "docs/adr",
       name: "adr",
       files: [{ path: "docs/adr/0001-x.md", line: 1 }],
+      leftOut: [],
       levels: [1, 2],
     };
     const result = link(await buildShareLink({ source, markdown: "# X", base: BASE }));

@@ -8,10 +8,12 @@ import { MAX_DOCUMENT_BYTES, type FolderDeckSource } from "../inputs/types";
 import { useDocument } from "../shell/useDocument";
 import { workspaceCommands } from "./commands";
 import { FilesPanel } from "./FilesPanel";
+import { readDeckFiles } from "./folderDeck";
 import { listTree, readText, remove, rename, writeText } from "./fs";
 import { restoreFile } from "./restore";
 import { opfsRoot, rememberedFile } from "./store";
 import { openTabChannel } from "./tabs";
+import { offersDeck } from "./types";
 import { useWorkspace, type Workspace } from "./useWorkspace";
 
 /**
@@ -91,6 +93,20 @@ afterEach(async () => {
 
 const names = (source: FolderDeckSource) => source.files.map((f) => f.path.slice(dir.length + 1));
 
+/** Reading the file `name` waits until the returned function is called. */
+function holdReading(name: string) {
+  const getFile = FileSystemFileHandle.prototype.getFile;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  vi.spyOn(FileSystemFileHandle.prototype, "getFile").mockImplementation(async function (
+    this: FileSystemFileHandle,
+  ) {
+    if (this.name === name) await held;
+    return getFile.call(this);
+  });
+  return release;
+}
+
 /** The menu of a folder's row in the file tree, opened. */
 async function rowMenu(name: string) {
   await userEvent.click(document.querySelector(`[aria-label="Actions for ${name}"]`)!);
@@ -110,7 +126,7 @@ describe("opening a folder as one deck", () => {
     await vi.waitFor(() => expect(app.source().kind).toBe("folder-deck"));
     expect(names(app.source())).toEqual(["README.md", "2-sooner.md", "10-later.md"]);
     expect(app.source().name).toBe(dir);
-    expect(app.doc().markdown).toContain("[later](#later)");
+    expect(app.doc().markdown).toContain("[later](#10-later~later)");
     expect(app.doc().markdown).not.toContain("Deep");
     // Reading it changed nothing on the disk, and typing into it changes nothing at all.
     act(() => app.inputs().edit("# Mine\n"));
@@ -150,28 +166,87 @@ describe("opening a folder as one deck", () => {
     expect(app.doc().markdown).toContain("typed just now");
   });
 
-  test("a file that cannot be read opens nothing and is named: a deck without it would look whole", async () => {
+  test("a file that cannot be read is left out and named, since a deck without it would look whole", async () => {
     await fill();
-    await writeText(await opfsRoot(), `${dir}/3-bad.md`, new Uint8Array([0xff, 0xfe, 0x00]));
+    // macOS keeps such a twin beside every file on a disk of another system.
+    await writeText(await opfsRoot(), `${dir}/._a.md`, new Uint8Array([0xff, 0xfe, 0x00]));
+    const app = await mount();
+    act(() => app.workspace().openDeck(dir));
+    await vi.waitFor(() => expect(app.source().kind).toBe("folder-deck"));
+    expect(names(app.source())).toEqual(["README.md", "2-sooner.md", "10-later.md"]);
+    expect(app.source().leftOut).toEqual([expect.stringContaining(`${dir}/._a.md: `)]);
+    // Once it can be read, it is in the deck and off the list.
+    await elsewhere((handle) => writeText(handle, `${dir}/._a.md`, "# Readable\n"));
+    await vi.waitFor(() => expect(names(app.source())).toHaveLength(4));
+    expect(app.source().leftOut).toEqual([]);
+  });
+
+  test("a name docwalk cannot use is left out, and the pane says what is wrong with it", async () => {
+    // A disk may hold names this workspace refuses; OPFS refuses some itself, so the listing says so.
+    await fill();
+    const entries = FileSystemDirectoryHandle.prototype.entries;
+    vi.spyOn(FileSystemDirectoryHandle.prototype, "entries").mockImplementation(function (
+      this: FileSystemDirectoryHandle,
+    ) {
+      const own = entries.call(this);
+      const inDeck = this.name === dir;
+      return (async function* () {
+        yield* own;
+        if (inDeck) yield ["a:b.md", { kind: "file" } as FileSystemFileHandle];
+      })() as ReturnType<typeof entries>;
+    });
+    const read = await readDeckFiles(await opfsRoot(), dir);
+    expect(read.files).toHaveLength(3);
+    expect(read.leftOut).toEqual(['“a:b.md”: A name cannot contain / \\ : * ? " < > or |.']);
+  });
+
+  test("a folder none of whose files can be read opens nothing, and the notice names one", async () => {
+    await fill({ "a.md": "", "b.md": "" });
+    for (const name of ["a.md", "b.md"])
+      await writeText(await opfsRoot(), `${dir}/${name}`, new Uint8Array([0xff, 0xfe, 0x00]));
     const app = await mount();
     const before = app.doc();
     act(() => app.workspace().openDeck(dir));
-    await vi.waitFor(() => expect(app.inputs().notice?.message).toContain("3-bad.md"));
+    await vi.waitFor(() => expect(app.inputs().notice?.message).toContain(`${dir}/a.md: `));
     expect(app.doc()).toBe(before);
+  });
+
+  test("a folder called like a Markdown file is no file of the deck, and only a README comes first", async () => {
+    await fill({
+      "b.md": "# B\n",
+      "a-readme.md": "# A\n",
+      "c.md/d.md": "# D\n",
+      "ReadMe.markdown": "# R\n",
+    });
+    const app = await mount();
+    act(() => app.workspace().openDeck(dir));
+    await vi.waitFor(() => expect(app.source().kind).toBe("folder-deck"));
+    expect(names(app.source())).toEqual(["ReadMe.markdown", "a-readme.md", "b.md"]);
+    expect(app.source().leftOut).toEqual([]);
+  });
+
+  test("a folder inside another offers its own files, not its parent's", async () => {
+    await fill({
+      "sub/one.md": "# 1\n",
+      "sub/two.md": "# 2\n",
+      "sub/deeper/x.md": "# X\n",
+      "a.md": "# A\n",
+    });
+    const app = await mount();
+    const listing = app.workspace().listing;
+    expect(offersDeck(listing, dir)).toBe(false);
+    expect(offersDeck(listing, `${dir}/sub`)).toBe(true);
+    expect(offersDeck(listing, `${dir}/sub/deeper`)).toBe(false);
+    expect(offersDeck(listing, `${dir}/none`)).toBe(false);
+    act(() => app.workspace().openDeck(`${dir}/sub`));
+    await vi.waitFor(() => expect(app.source().kind).toBe("folder-deck"));
+    expect(names(app.source())).toEqual(["sub/one.md", "sub/two.md"]);
   });
 
   test("a file opened while the deck is still read stays open: the newest choice wins", async () => {
     await fill();
     const app = await mount();
-    const getFile = FileSystemFileHandle.prototype.getFile;
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    vi.spyOn(FileSystemFileHandle.prototype, "getFile").mockImplementation(async function (
-      this: FileSystemFileHandle,
-    ) {
-      if (this.name === "10-later.md") await held;
-      return getFile.call(this);
-    });
+    const release = holdReading("10-later.md");
     act(() => app.workspace().openDeck(dir));
     act(() => app.workspace().openFile(`${dir}/2-sooner.md`));
     await vi.waitFor(() => expect(app.doc().markdown).toBe(TEXTS["2-sooner.md"]));
@@ -227,17 +302,68 @@ describe("a deck that is open follows its folder", () => {
     expect(app.doc()).toBe(before);
   });
 
-  test("a folder that is gone keeps the deck on screen and says that it is old, once", async () => {
+  test("a folder that is gone keeps the deck on screen and says that it is old, once each time", async () => {
     const app = await openDeck();
     const text = app.doc().markdown;
     await elsewhere((handle) => rename(handle, dir, `${dir}-moved`));
-    await vi.waitFor(() => expect(app.inputs().notice?.message).toContain(dir));
+    await vi.waitFor(() =>
+      expect(app.inputs().notice?.message).toBe(
+        `The folder ${dir} cannot be read any more. The slides show its files as they were.`,
+      ),
+    );
     expect(app.doc().markdown).toBe(text);
     act(() => app.inputs().setNotice(null));
     await elsewhere(async () => {});
     await new Promise((r) => setTimeout(r, 300));
     expect(app.inputs().notice).toBeNull();
+    // It comes back and goes again: that is news.
+    await elsewhere((handle) => rename(handle, `${dir}-moved`, dir));
+    await new Promise((r) => setTimeout(r, 300));
+    await elsewhere((handle) => rename(handle, dir, `${dir}-moved`));
+    await vi.waitFor(() => expect(app.inputs().notice?.message).toContain(dir));
     await (await opfsRoot()).removeEntry(`${dir}-moved`, { recursive: true });
+  });
+
+  test("files that grow past the limit keep the deck, and the notice gives that as the reason", async () => {
+    const app = await openDeck();
+    const text = app.doc().markdown;
+    const half = `# H\n\n${"x".repeat(MAX_DOCUMENT_BYTES / 2)}\n`;
+    await elsewhere(async (handle) => {
+      await writeText(handle, `${dir}/2-sooner.md`, half);
+      await writeText(handle, `${dir}/3-new.md`, half);
+    });
+    await vi.waitFor(() =>
+      expect(app.inputs().notice?.message).toBe(
+        "The files hold more than 2 MB together, which is too much for one deck. The slides show its files as they were.",
+      ),
+    );
+    expect(app.doc().markdown).toBe(text);
+  });
+
+  test("a deck shown while another one is checked is not replaced by it", async () => {
+    await fill({ "sub/one.md": "# 1\n", "sub/two.md": "# 2\n" });
+    const app = await openDeck();
+    await writeText(await opfsRoot(), `${dir}/README.md`, "# Changed\n");
+    const release = holdReading("README.md");
+    act(() => void globalThis.dispatchEvent(new Event("focus")));
+    await new Promise((r) => setTimeout(r, 50));
+    act(() => app.workspace().openDeck(`${dir}/sub`));
+    await vi.waitFor(() =>
+      expect(names(app.source())).toEqual(["sub/deep.md", "sub/one.md", "sub/two.md"]),
+    );
+    release();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(names(app.source())).toEqual(["sub/deep.md", "sub/one.md", "sub/two.md"]);
+  });
+
+  test("another tab's save shows without a focus event", async () => {
+    // Only the text of a file changed, so the listing says nothing.
+    const app = await openDeck();
+    await writeText(await opfsRoot(), `${dir}/README.md`, "# Changed elsewhere\n");
+    const channel = openTabChannel(() => {})!;
+    channel.announce("file");
+    channel.close();
+    await vi.waitFor(() => expect(app.doc().markdown).toContain("Changed elsewhere"));
   });
 
   test("a press on a file of the deck opens that file for editing", async () => {

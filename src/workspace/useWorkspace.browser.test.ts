@@ -939,6 +939,27 @@ describe("a deck of a local folder's files (decision 215)", () => {
     expect(await readDisk("fa", "a.md")).toContain("unsaved");
   });
 
+  test("follows its folder and opens its files while the panel shows the browser workspace", async () => {
+    pickNext("fa");
+    const observer = fakeObserver();
+    try {
+      const wired = await deckOfA();
+      act(() => wired.current!.workspace.useBrowserWorkspace());
+      await vi.waitFor(() => expect(wired.current!.workspace.root).toBe("opfs"));
+      await writeText(await disk("fa"), "a.md", "# A\n\nchanged on disk\n");
+      await observer.notify();
+      await vi.waitFor(() =>
+        expect(wired.current!.inputs.doc?.markdown).toContain("changed on disk"),
+      );
+      act(() => wired.current!.workspace.openDeckFile("a.md"));
+      await vi.waitFor(() =>
+        expect(wired.current!.inputs.doc?.source).toMatchObject({ root: "folder", path: "a.md" }),
+      );
+    } finally {
+      observer.restore();
+    }
+  });
+
   test("closes when another folder opens: that folder never shows under the old deck", async () => {
     pickNext("fa");
     const wired = await deckOfA();

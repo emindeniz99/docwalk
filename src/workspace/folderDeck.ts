@@ -18,32 +18,46 @@ export interface DeckFile {
   text: string;
 }
 
+/** What a folder holds for its deck. */
+export interface DeckContents {
+  files: DeckFile[];
+  /** Why each file that could not be read is left out: a deck without it would look complete. */
+  leftOut: string[];
+}
+
 /**
- * The files of the deck at `path`, in deck order. Throws when one cannot be
- * read, when there are none, or when together they are larger than one
- * document may be: a deck with a file missing would look complete.
+ * The files of the deck at `path`, in deck order. Throws when none can be
+ * read, or when together they are larger than one document may be.
  */
 export async function readDeckFiles(
   root: FileSystemDirectoryHandle,
   path: string,
-): Promise<DeckFile[]> {
+): Promise<DeckContents> {
   const files: DeckFile[] = [];
+  const leftOut: string[] = [];
   let bytes = 0;
   for (const file of await markdownPathsIn(root, path)) {
-    const { text } = await readText(root, file);
+    let text: string;
+    try {
+      ({ text } = await readText(root, file));
+    } catch (error) {
+      if (!(error instanceof WorkspaceError)) throw error;
+      leftOut.push(error.message);
+      continue;
+    }
     bytes += new Blob([text]).size;
     if (bytes > MAX_DOCUMENT_BYTES) {
       throw new WorkspaceError(m.ws_deck_too_large({ mb: MAX_DOCUMENT_BYTES / 1024 / 1024 }));
     }
     files.push({ path: file, text });
   }
-  if (files.length === 0) throw new WorkspaceError(m.ws_deck_empty());
-  return files;
+  if (files.length === 0) throw new WorkspaceError(leftOut[0] ?? m.ws_deck_empty());
+  return { files, leftOut };
 }
 
 /** The files as one document, named after their folder; `handle` is the root they were read from. */
 export function deckDocument(
-  files: readonly DeckFile[],
+  { files, leftOut }: DeckContents,
   handle: FileSystemDirectoryHandle,
   where: DeckPlace,
 ): LoadedDocument {
@@ -58,10 +72,13 @@ export function deckDocument(
       // The browser workspace's own directory has a name no reader gave it.
       name: where.path !== "" ? baseName(where.path) : where.root === "folder" ? handle.name : "",
       files: files.map(({ path }, i) => ({ path, line: lines[i]! })),
+      leftOut,
       levels,
     },
   };
 }
 
-export const sameDeckFiles = (a: readonly DeckFile[], b: readonly DeckFile[]): boolean =>
-  a.length === b.length && a.every((f, i) => f.path === b[i]!.path && f.text === b[i]!.text);
+export const sameContents = (a: DeckContents, b: DeckContents): boolean =>
+  a.files.length === b.files.length &&
+  a.files.every((f, i) => f.path === b.files[i]!.path && f.text === b.files[i]!.text) &&
+  a.leftOut.join() === b.leftOut.join();

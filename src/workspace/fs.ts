@@ -198,7 +198,9 @@ export async function readText(root: FileSystemDirectoryHandle, path: string): P
   let file: File;
   try {
     file = await (await fileAt(root, path)).getFile();
-  } catch {
+  } catch (error) {
+    // A name docwalk refuses says so itself.
+    if (error instanceof WorkspaceError) throw error;
     throw new WorkspaceError(m.ws_err_unreadable({ path }));
   }
   const result = await loadFromFile(file);

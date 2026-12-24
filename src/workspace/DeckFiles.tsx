@@ -47,6 +47,16 @@ export function DeckFiles({
           </li>
         ))}
       </ol>
+      {deck.leftOut.length > 0 && (
+        <div className="docwalk-deck-left-out">
+          <p>{m.ws_deck_left_out({ count: deck.leftOut.length })}</p>
+          <ul>
+            {deck.leftOut.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

@@ -292,6 +292,16 @@
   font-weight: 600;
 }
 
+/* The files that could not be read, named so the deck does not pass for the whole folder. */
+.docwalk-deck-left-out {
+  margin-top: var(--dw-space-md);
+  color: var(--muted);
+}
+
+.docwalk-deck-left-out li {
+  overflow-wrap: anywhere;
+}
+
 .docwalk-files-separator {
   height: 1px;
   margin: var(--dw-space-xs) 0;

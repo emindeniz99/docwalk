@@ -34,6 +34,8 @@ export interface FolderDeckSource {
   name: string;
   /** The files in deck order: each one's path from the root, and the line of the joined text it starts at. */
   files: readonly { path: string; line: number }[];
+  /** Why each Markdown file of the folder that could not be read is not in the deck; names the file. */
+  leftOut: readonly string[];
   /** What the slide level `auto` means for this deck. */
   levels: readonly HeadingDepth[];
 }

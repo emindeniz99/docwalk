@@ -19,7 +19,7 @@ import {
   WorkspaceError,
   type FileText,
 } from "./fs";
-import type { DeckFile, DeckPlace } from "./folderDeck";
+import type { DeckContents, DeckPlace } from "./folderDeck";
 import {
   ancestorsOf,
   baseName,
@@ -126,6 +126,9 @@ const workspaceSource = (doc: LoadedDocument | null): WorkspaceSource | null =>
 
 const deckSource = (doc: LoadedDocument | null): FolderDeckSource | null =>
   doc?.source.kind === "folder-deck" ? doc.source : null;
+/** Whether two readings of a deck show the same, down to its file list. */
+const sameDocument = (a: LoadedDocument, b: LoadedDocument | null) =>
+  a.markdown === b?.markdown && JSON.stringify(a.source) === JSON.stringify(b.source);
 /** The picked folder a document comes from, as a file or a deck; `null` for any other document. */
 const localFolder = (doc: LoadedDocument | null): string | null => {
   const source = workspaceSource(doc) ?? deckSource(doc);
@@ -679,8 +682,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
 
   // ---- A folder deck: read again when its folder changes (decision 215) -----
   /** The files the open deck was joined from, so a check that finds the same ones joins nothing. */
-  const deckFiles = useRef<{ key: string; files: DeckFile[] } | null>(null);
-  /** The deck whose folder could not be read at the last check; the reader is told once. */
+  const deckFiles = useRef<{ key: string; contents: DeckContents } | null>(null);
+  /** Why the open deck could not be read again at the last check; the reader is told once. */
   const deckLost = useRef<string | null>(null);
   const deckCheck = useRef<Promise<void>>(Promise.resolve());
   const deckQueued = useRef(false);
@@ -689,28 +692,27 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     const handle = open && handleOf(open);
     if (!open || !handle) return;
     const key = keyOfDeck(open);
-    const { deckDocument, readDeckFiles, sameDeckFiles } = await import("./folderDeck");
-    const files = await readDeckFiles(handle, open.path).catch(() => null);
+    const { deckDocument, readDeckFiles, sameContents } = await import("./folderDeck");
+    const contents = await readDeckFiles(handle, open.path).catch((error: unknown) =>
+      message(error, m.ws_deck_gone({ name: open.name || m.ws_workspace() })),
+    );
     // The reader opened something else while the folder was read.
     const current = deckSource(docRef.current);
     if (!current || keyOfDeck(current) !== key) return;
-    if (!files) {
+    if (typeof contents === "string") {
       // A deck in front of an audience stays on screen; only its age is worth a word.
-      if (deckLost.current !== key) {
-        setNotice({
-          message: m.ws_deck_stale({ name: open.name || m.ws_workspace() }),
-          tone: "error",
-        });
-      }
-      deckLost.current = key;
+      if (deckLost.current !== contents)
+        setNotice({ message: `${contents} ${m.ws_deck_stale()}`, tone: "error" });
+      deckLost.current = contents;
       return;
     }
     deckLost.current = null;
-    const known = deckFiles.current?.key === key ? deckFiles.current.files : null;
-    if (known && sameDeckFiles(known, files)) return;
-    const next = deckDocument(files, handle, open);
-    deckFiles.current = { key, files };
-    if (known || next.markdown !== docRef.current?.markdown) openDocument(next);
+    const known = deckFiles.current?.key === key ? deckFiles.current.contents : null;
+    if (known && sameContents(known, contents)) return;
+    const next = deckDocument(contents, handle, open);
+    deckFiles.current = { key, contents };
+    // A deck restored at start-up, or just renamed, is not known yet and mostly the same.
+    if (known || !sameDocument(next, docRef.current)) openDocument(next);
   }, [handleOf, openDocument, setNotice]);
   /** One check at a time, and one more for the changes that arrive while it reads. */
   const checkDeck = useCallback((): Promise<void> => {
@@ -913,10 +915,10 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
         try {
           const newest = startOpening();
           const { deckDocument, readDeckFiles } = await import("./folderDeck");
-          const files = await readDeckFiles(active, path);
+          const contents = await readDeckFiles(active, path);
           if (!newest()) return;
-          const next = deckDocument(files, active, where);
-          deckFiles.current = { key: keyOfDeck(where), files };
+          const next = deckDocument(contents, active, where);
+          deckFiles.current = { key: keyOfDeck(where), contents };
           deckLost.current = null;
           setHeldKey(null);
           setFailed(false);
@@ -1247,9 +1249,9 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       try {
         if (last.deck) {
           const { deckDocument, readDeckFiles } = await import("./folderDeck");
-          const files = await readDeckFiles(folder.handle, last.path);
+          const contents = await readDeckFiles(folder.handle, last.path);
           const where: DeckPlace = { root: "folder", folder: folder.id, path: last.path };
-          openDocument(deckDocument(files, folder.handle, where));
+          openDocument(deckDocument(contents, folder.handle, where));
           return;
         }
         const { text, lastModified: lm } = await readText(folder.handle, last.path);

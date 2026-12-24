@@ -32,7 +32,7 @@ const TITLES = [
 ];
 
 /** Puts `files` into the browser workspace's folder `adr`, past the app. */
-async function write(page: Page, files: Record<string, string>, folder = "adr") {
+async function write(page: Page, files: Record<string, string | number[]>, folder = "adr") {
   await page.evaluate(
     async ([into, entries]) => {
       const top = await navigator.storage.getDirectory();
@@ -40,7 +40,7 @@ async function write(page: Page, files: Record<string, string>, folder = "adr") 
       const adr = await root.getDirectoryHandle(into, { create: true });
       for (const [name, text] of entries) {
         const stream = await (await adr.getFileHandle(name, { create: true })).createWritable();
-        await stream.write(text);
+        await stream.write(typeof text === "string" ? text : new Uint8Array(text));
         await stream.close();
       }
     },
@@ -99,6 +99,18 @@ test("a folder opens as one deck, links go to slides, and a press opens the file
   await files(page).getByRole("button", { name: "0010-drop-redis.md" }).click();
   await expect(page.locator(".docwalk-ws-banner")).toContainText("adr/0010-drop-redis.md");
   await expect(page.locator(".cm-content")).toContainText("One store is enough.");
+});
+
+test("a file that cannot be read is named beside the files of the deck", async ({ page }) => {
+  await ready(page);
+  await write(page, { "a.md": "# A\n", "b.md": "# B\n", "._a.md": [0, 5, 22, 7, 255] });
+  await page.reload();
+  await openFolder(page, "adr", 2);
+  await expect(files(page).getByRole("button")).toHaveText(["a.md", "b.md"]);
+  await expect(files(page)).toContainText("1 file is not in the deck:");
+  await expect(files(page).getByRole("listitem").last()).toContainText("adr/._a.md: ");
+  const axe = await new AxeBuilder({ page }).include(".docwalk-source").analyze();
+  expect(axe.violations.map((v) => v.id)).toEqual([]);
 });
 
 test("a reload while presenting comes back to the deck, on the slide it left", async ({ page }) => {
