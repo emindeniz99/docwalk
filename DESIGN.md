@@ -383,7 +383,8 @@ gains a border, so colour-blind readers see the state too.
   headings. It has the presence a slide title needs from across a room
   without the coldness of a neo-grotesque.
 - **Inter** (variable, OFL) sets everything else: slide body, UI, captions.
-  Tabular figures in counters (`22 / 47`).
+  Tabular figures in counters (`22 / 47`). It sets the labels of Mermaid
+  diagrams too, so a diagram has one size on every device (decision 213).
 - **JetBrains Mono** (variable, OFL) sets the editor and code blocks.
 
 Fonts are self-hosted from the build (`@fontsource-variable/*`). Loading

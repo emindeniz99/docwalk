@@ -23,6 +23,8 @@ The first release.
   one taller than a slide gets a visible note.
 - Text beside a tall diagram, when that saves a page or makes the diagram a
   fifth larger. docwalk chooses it from the document; there is nothing to set.
+- Diagram labels in the slides' own font, so a diagram, and the pages around
+  it, look the same on every device.
 - Mermaid diagrams in strict mode, fitted from their viewBox, with diagram
   focus: zoom, pan, pen and laser.
 - An editor view with live preview, outline, command palette and slide
