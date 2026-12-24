@@ -60,6 +60,8 @@ interface DeckProps {
   fill?: boolean;
   /** Add the agenda slide (decision 183); a switch rebuilds the deck. */
   agenda?: boolean;
+  /** Forward from the last slide shows the first (decision 241); a switch rebuilds nothing. */
+  loop?: boolean;
 }
 
 /** reveal.js margin, as a fraction of the stage: the card frame leaves a visible stage around the slide (DESIGN.md, Colors). */
@@ -84,6 +86,10 @@ function frameOptions(revealEl: HTMLElement, fill: boolean): { margin: number; m
   return { margin: 0, maxScale: Math.floor(fit * 100) / 100 };
 }
 
+/** reveal's own `isLastSlide` looks for a next sibling, and the annotation layer is one. */
+const onLastSlide = (deck: InstanceType<typeof Reveal>) =>
+  deck.getIndices().h === deck.getTotalSlides() - 1;
+
 /**
  * reveal.js writes its arrow buttons' names and the pause overlay's button in
  * English. The deck rebuilds on a locale switch, so naming them once after
@@ -105,11 +111,20 @@ function localizeRevealChrome(revealEl: HTMLElement): void {
  * with DOM APIs and handed to reveal.js, which mutates it freely; React
  * reconciling that subtree would fight reveal (decision 27).
  */
-export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = false }: DeckProps) {
+export function Deck({
+  plan,
+  locale,
+  onReport,
+  onReady,
+  fill = false,
+  agenda = false,
+  loop = false,
+}: DeckProps) {
   const host = useRef<HTMLDivElement>(null);
   const reveal = useRef<{ deck: InstanceType<typeof Reveal>; el: HTMLElement } | null>(null);
   // Read when a deck initializes, so a rebuild while presenting keeps the frame.
   const fillRef = useRef(fill);
+  const loopRef = useRef(loop);
   const loadRemoteImages = useLoadRemoteImages();
   // The first plan builds at once; later plans (keystrokes) wait for a pause,
   // and the last finished deck stays up meanwhile.
@@ -279,6 +294,11 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
       reveal.current = { deck, el: revealEl };
       // The copy in a code, table or image view belongs to one slide.
       deck.on("slidechanged", focusWiring.closeContent);
+      // reveal's `loop` also goes from the first slide back to the last, so it is on only while
+      // the last slide shows (decision 241). reveal updates its arrows after this event.
+      deck.on("slidechanged", () => {
+        if (deck) deck.getConfig().loop = loopRef.current && onLastSlide(deck);
+      });
       localizeRevealChrome(revealEl);
 
       const overflowing: DeckReport["overflowing"] = [];
@@ -330,6 +350,12 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
     deck.configure(frameOptions(el, fill));
     deck.layout();
   }, [fill]);
+
+  useEffect(() => {
+    loopRef.current = loop;
+    const deck = reveal.current?.deck;
+    deck?.configure({ loop: loop && onLastSlide(deck) });
+  }, [loop]);
 
   return (
     <div className="docwalk-deck">

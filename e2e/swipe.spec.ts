@@ -142,3 +142,19 @@ test("a swipe over the slide leaves a follower on the presenter's slide", async 
   await follower.waitForTimeout(300);
   await expect(counter(follower)).toHaveText("1 / 3");
 });
+
+test("with the loop on, a swipe on the last slide shows the first, and one back from there does nothing (decision 241)", async ({
+  page,
+}) => {
+  await ready(page, `/?loop=on${docLink(DOC).slice(1)}`);
+  await page.getByRole("button", { name: "Present", exact: true }).click();
+  await page.keyboard.press("End");
+  await expect(counter(page)).toHaveText("6 / 6");
+  const cdp = await page.context().newCDPSession(page);
+  await swipeOver(cdp, slide(page).locator(".docwalk-slide-body"));
+  await expect(counter(page)).toHaveText("1 / 6");
+  const box = (await slide(page).locator(".docwalk-slide-body").boundingBox())!;
+  await drag(cdp, { x: 60, y: box.y + box.height / 2 }, 270, 0);
+  await swipeOver(cdp, slide(page).locator(".docwalk-slide-body"));
+  await expect(counter(page)).toHaveText("2 / 6");
+});

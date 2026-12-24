@@ -17,12 +17,15 @@ export function usePresenterWindow({
   controller,
   markdown,
   level,
+  loop,
   mirrorFeed,
   setNotice,
 }: {
   controller: DeckController | null;
   markdown: string;
   level: LevelOption;
+  /** The deck loops (decision 241); the window hears of a switch with its next heartbeat. */
+  loop: boolean;
   mirrorFeed: MirrorFeed;
   setNotice: (notice: Notice | null) => void;
 }) {
@@ -39,9 +42,11 @@ export function usePresenterWindow({
   // The presenter bridge reads the latest document through refs, so it is not restarted on every keystroke.
   const markdownRef = useRef(markdown);
   const levelRef = useRef(level);
+  const loopRef = useRef(loop);
   useLayoutEffect(() => {
     markdownRef.current = markdown;
     levelRef.current = level;
+    loopRef.current = loop;
   });
 
   useEffect(() => {
@@ -53,6 +58,7 @@ export function usePresenterWindow({
         current: controller.current()?.address ?? "",
         addresses: controller.slides().map((sl) => sl.address),
         startedAt: startedAt.current,
+        loop: loopRef.current,
       }),
       goTo: (address) => controller.goTo(address),
       step: (d) => (d === 1 ? controller.next() : controller.prev()),
