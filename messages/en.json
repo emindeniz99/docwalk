@@ -490,6 +490,7 @@
   "render_footnote_back": "Back to reference {reference}",
   "render_footnotes": "Footnotes",
   "render_front_matter": "Document information",
+  "render_image_loading": "Loading image…",
   "render_load_image": "Load image from {host}",
   "render_load_image_alt": "Load image \"{alt}\" from {host}",
   "render_task_done": "Task done",

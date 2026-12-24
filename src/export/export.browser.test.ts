@@ -129,6 +129,15 @@ describe("exportHtml", () => {
     }
   });
 
+  test("an image the deck still waits for says nothing about loading in a file, where nothing loads (decision 223)", async () => {
+    const frame = `<span class="docwalk-loading-frame" data-docwalk-label="Loading image…" data-docwalk-alt="Queue"><img alt="Queue" src="/queue.png"></span>`;
+    const { doc } = await parseExport(deck(slide("a", "Image", `<p>${frame}</p>`)));
+    expect(doc.querySelector(".docwalk-loading-frame")).toBeNull();
+    expect(doc.querySelector("p > img")?.outerHTML).toBe(
+      '<img alt="Queue" class="docwalk-blocked-image">',
+    );
+  });
+
   test("diagrams stay inline SVG with their markers, but lose the button role nothing can press", async () => {
     const { doc } = await parseExport(deck(slide("a", "Diagram", DIAGRAM)));
     const figure = doc.querySelector(".docwalk-diagram");
