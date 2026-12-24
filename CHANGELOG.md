@@ -159,9 +159,11 @@ The first release.
   palette presents the Markdown files of one folder together, a README first
   and then in the list's order, without subfolders. Each file opens with its
   title, links between the files go to their slides, and what one file
-  defines or leaves open does not reach the next. The deck follows its files
-  and is read-only: comments are off, marks last until you leave it, and a
-  press on a file in the source pane opens it.
+  defines or leaves open does not reach the next. The deck follows its files,
+  and a file that comes or goes leaves the slide on screen, marks and shared
+  links where they are. A file that cannot be read is left out and named. The
+  deck is read-only: comments are off, marks last until you leave it and stay
+  out of exports, and a press on a file in the source pane opens it.
 - `docwalk-mcp`, a local MCP server through which a coding agent reads the
   presenter's document, moves the deck and, when allowed, edits it.
 - English and Turkish UI.
