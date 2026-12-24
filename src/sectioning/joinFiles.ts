@@ -65,17 +65,20 @@ export function joinFiles(files: readonly SourceFile[]): JoinedFiles {
   const anchors = parts.map(
     ({ root }) => new Map([...headingIds(root)].map(([heading, id]) => [id, heading])),
   );
-  const byName = new Map(files.map((f, i) => [f.name, i]));
+  // macOS keeps an accent apart from its letter (NFD), links mostly do not: both forms find a file.
+  const byName = new Map(files.map((f, i) => [f.name.normalize("NFC"), i]));
 
   /** Where a link of file `from` goes inside the deck, or `null` when the link stays as it is. */
   const inDeck = (from: number, url: string): string | null => {
     const [path = "", anchor] = splitOnce(url, "#");
-    const to = path === "" ? from : byName.get(decoded(path.replace(/^\.\//, "")));
+    const to = path === "" ? from : byName.get(decoded(path.replace(/^\.\//, "")).normalize("NFC"));
     if (to === undefined) return null;
-    const heading = anchor ? anchors[to]!.get(decoded(anchor)) : undefined;
+    // `#why/2` is a slide's address, as the deck writes it: the second page of `why` (rule 7).
+    const [, name, page = ""] = /^([^]*?)(\/[1-9]\d*)?$/.exec(decoded(anchor ?? ""))!;
+    const heading = anchors[to]!.get(name!);
     // GitHub opens a file at its top when the anchor is missing; within one file it stays put.
     const target = heading ?? (path === "" ? null : parts[to]!.top);
-    return target && `#${ids.get(target)}`;
+    return target && `#${ids.get(target)}${heading ? page : ""}`;
   };
 
   let markdown = "";
@@ -171,7 +174,7 @@ function edits(
   visit(root, (node) => {
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
-    // A node docwalk read again without its place (src/sectioning/math.ts) is left as written.
+    // An address GFM finds in the text (`a@b.example`) has no place in it, and names no file.
     if (start === undefined || end === undefined) return;
     if (node.type === "link") {
       const url = inDeck(node.url);

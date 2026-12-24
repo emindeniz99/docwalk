@@ -238,6 +238,84 @@ describe("links inside the deck", () => {
   });
 });
 
+describe("links the deck must follow or leave alone", () => {
+  const target = file("why.md", "# Why\n\n## Context\n\nx\n\n## 🚀\n\ny\n");
+
+  test("a dead anchor stays dead: it reaches no heading of another file", () => {
+    const d = deck(file("a.md", "# A\n\n[1](#context) [2](#why) [3](#context/2)\n"), target);
+    const ids = new Set(headingIds(d.root).values());
+    expect(links(d.root).map(([, url]) => url)).toEqual(["#context", "#why", "#context/2"]);
+    for (const [, url] of links(d.root)) expect(ids).not.toContain(url.slice(1).split("/")[0]);
+  });
+
+  test("a slide address goes to the same page of the same section", () => {
+    const d = deck(
+      file("a.md", "# A\n\n[own](#a/2) [other](why.md#context/3) [odd](why.md#context/x)\n"),
+      target,
+    );
+    expect(links(d.root)).toEqual([
+      ["own", "#a~a/2"],
+      ["other", "#why~context/3"],
+      // No page of that name: the file at its top, as for any anchor it lacks.
+      ["odd", "#why~why"],
+    ]);
+  });
+
+  test("a percent-encoded anchor finds its heading", () => {
+    const d = deck(file("a.md", "# Größe\n\n[1](#gr%C3%B6%C3%9Fe) [2](#größe) [3](#%)\n"));
+    expect(links(d.root).map(([, url]) => url)).toEqual(["#a~größe", "#a~größe", "#%"]);
+  });
+
+  test("a link between two dollar signs is a link here as in the file", () => {
+    const d = deck(
+      file(
+        "a.md",
+        "# A\n\n- from $5 [why](why.md#context) and\n  [up](#a 'x') to $10\n\n[in $5 *and* $6 all](why.md) [$5 or $6](why.md)\n",
+      ),
+      target,
+    );
+    expect(links(d.root)).toEqual([
+      ["why", "#why~context"],
+      ["up", "#a~a"],
+      ["in $5 and $6 all", "#why~why"],
+      ["$5 or $6", "#why~why"],
+    ]);
+  });
+
+  test("a file name macOS keeps decomposed is the one a link writes composed, and the other way", () => {
+    const [composed, decomposed] = ["caf\u00e9.md", "cafe\u0301.md"];
+    const link = (name: string) =>
+      file("a.md", `# A\n\n[c](${encodeURIComponent(name)}) [d](${name})\n`);
+    for (const [name, written] of [
+      [decomposed, composed],
+      [composed, decomposed],
+    ] as const) {
+      const d = deck(link(written), file(name, "# C\n"));
+      expect(links(d.root).map(([, url]) => url)).toEqual(["#caf\u00e9~c", "#caf\u00e9~c"]);
+    }
+  });
+
+  test("a link to a file without an H1 goes to the title made from its name", () => {
+    const d = deck(
+      file("a.md", "# A\n\n[b](b.md) [c](b.md#gone)\n"),
+      file("b.md", "## Part\n\nx\n"),
+    );
+    expect(links(d.root).map(([, url]) => url)).toEqual(["#b~b", "#b~b"]);
+  });
+
+  test("definitions and comments before the H1 leave it the title, and links to the file find it", () => {
+    const d = deck(
+      file("a.md", "# A\n\n[b](b.md)\n"),
+      file(
+        "b.md",
+        "[x]: https://x.example/\n[^n]: note\n\n<!-- c -->\n\n# The title\n\n## S\n\n[x]\n",
+      ),
+    );
+    expect(titles(d)).toEqual(["A", "The title", "S"]);
+    expect(links(d.root)[0]).toEqual(["b", "#b~the-title"]);
+  });
+});
+
 const adr = (name: string) => file(name, `# T\n\n## Context\n\n${name}\n\n## 🚀\n\n---\n\npart\n`);
 /** Each address of the deck and the text it shows. */
 const addresses = (...files: SourceFile[]) =>
