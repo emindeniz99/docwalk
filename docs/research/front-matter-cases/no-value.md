@@ -1,0 +1,7 @@
+---
+status:
+---
+
+# Rest
+
+Body text.
