@@ -1045,6 +1045,18 @@ smallest first; each needs a failing test before code:
   to the tone, beside a screen reader or at all; Safari on a Mac or iPhone,
   its silent switch included; Firefox with a sound card; a tone for the
   map's frames.
+- Folder deck, built 2026-12-24 on `feat/folder-deck` (decision 215, not
+  merged; the row waits for the owner): the Markdown files of one folder as
+  one read-only deck, from the folder's menu, the Files menu and the palette.
+  `src/sectioning/joinFiles.test.ts` holds the joined text to the files' own
+  trees over 1,000 random folders, `src/workspace/folderDeck.browser.test.ts`
+  covers the disk, and `e2e/folder-deck.spec.ts` the presenter window, a
+  follower, a share link and an export. On 2026-12-24 a folder of 200 files
+  opened in 4.7 s at 0.7 MB (800 slides) and 10.7 s at 2 MB (2,000) in
+  Chromium, with one task of 1.2 s and 3.6 s. Open: a real local folder on
+  disk (tests stand in OPFS for it), a phone, a screen reader; front matter
+  shows as a heading, as in a single file; a follower and a share link title
+  the deck after its first file; choosing files, comments through the deck.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
