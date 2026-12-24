@@ -198,3 +198,6 @@ The first release.
 - Coming back to docwalk's browser tab leaves the caret in the editor and the
   keys with the deck. Focus used to be taken away on each return, and what you
   typed next was lost.
+- Opening a file keeps an earlier file that you had edited in docwalk. The
+  next file used to take its place in the saved draft, and the edits, which
+  the file on disk never had, were gone. "Open draft" brings them back.

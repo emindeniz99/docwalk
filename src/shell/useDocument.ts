@@ -88,6 +88,12 @@ function sameWorkspaceFile(
   return next.root === "folder" && next.folder === open.folder;
 }
 
+/** Where an edited document's text is now; the same object on every edit after the first. */
+function editedSource(source: LoadedDocument["source"]): LoadedDocument["source"] {
+  if (source.kind === "file") return source.edited ? source : { ...source, edited: true };
+  return source.kind === "paste" ? source : { kind: "paste" };
+}
+
 /** The saved draft, which this page then holds (src/share/draft.ts). */
 function openDraft(): LoadedDocument | null {
   const draft = loadDraft();
@@ -163,11 +169,14 @@ export function useDocument({ follow }: { follow: boolean }) {
         setNotice(null);
         if (result.doc.source.kind === "file") {
           // An opened file has a copy on disk and becomes the draft, unless
-          // the draft is a paste: that exists nowhere else, so it stays, and
-          // replacing it is the user's choice.
+          // the draft is a paste or a file edited here: that text exists
+          // nowhere else, so it stays, and replacing it is the user's choice.
           flushDraft();
           const saved = loadDraft();
-          if (saved?.source.kind === "paste" && saved.markdown !== result.doc.markdown) {
+          const onlyCopy =
+            saved?.source.kind === "paste" ||
+            (saved?.source.kind === "file" && saved.source.edited);
+          if (saved && onlyCopy && saved.markdown !== result.doc.markdown) {
             releaseDraft();
             setNotice({
               message: FILE_DRAFT_KEPT(),
@@ -391,10 +400,7 @@ export function useDocument({ follow }: { follow: boolean }) {
       }
       setDoc((prev) => ({
         markdown,
-        source:
-          prev && (prev.source.kind === "paste" || prev.source.kind === "file")
-            ? prev.source
-            : { kind: "paste" },
+        source: prev ? editedSource(prev.source) : { kind: "paste" },
       }));
     },
     [replaceDraft],

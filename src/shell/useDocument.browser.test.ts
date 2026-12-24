@@ -217,6 +217,51 @@ describe("the draft is never lost to another document (review findings 12, 14, 1
     expect(inputs.current!.notice).toBeNull();
   });
 
+  test("opening a file keeps an earlier file that was edited here: the disk holds the old text", async () => {
+    const inputs = mount();
+    act(() => inputs.current!.apply({ ok: true, doc: FILE }));
+    act(() => inputs.current!.edit("# Some file\n\nAn hour of work.\n"));
+    await pause(DRAFT_DEBOUNCE_MS + 200);
+    const other = { markdown: "# Other\n", source: { kind: "file", name: "other.md" } } as const;
+    act(() => inputs.current!.apply({ ok: true, doc: other }));
+    await pause(DRAFT_DEBOUNCE_MS + 200);
+    // The next file used to be saved over the edits, with no word and no undo.
+    expect(stored()).toMatchObject({ markdown: "# Some file\n\nAn hour of work.\n" });
+    expect(inputs.current!.doc).toEqual(other);
+    expect(inputs.current!.notice?.message).toBe(FILE_DRAFT_KEPT());
+    // The way back, after a reload too.
+    act(() => inputs.current!.reopenDraft());
+    expect(inputs.current!.doc?.markdown).toBe("# Some file\n\nAn hour of work.\n");
+  });
+
+  test("an edited file is still the only copy after a reload, and its last keystrokes count", async () => {
+    const inputs = mount();
+    act(() => inputs.current!.apply({ ok: true, doc: FILE }));
+    act(() => inputs.current!.edit("# Some file\n\nWork.\n"));
+    await pause(DRAFT_DEBOUNCE_MS + 200);
+    act(() => root!.unmount());
+    releaseDraft();
+
+    const again = mount();
+    expect(again.current!.doc).toMatchObject({ source: { kind: "file", name: "some.md" } });
+    act(() => again.current!.edit("# Some file\n\nWork, last words.\n"));
+    // Inside the debounce, as for a paste.
+    const other = { markdown: "# Other\n", source: { kind: "file", name: "other.md" } } as const;
+    act(() => again.current!.apply({ ok: true, doc: other }));
+    await pause(DRAFT_DEBOUNCE_MS + 200);
+    expect(stored()).toMatchObject({ markdown: "# Some file\n\nWork, last words.\n" });
+  });
+
+  test("typing in an opened file reads the saved draft once, not on every key", async () => {
+    // Whether a draft can be reopened is worked out per source object, and a draft can be large.
+    const inputs = mount();
+    act(() => inputs.current!.apply({ ok: true, doc: FILE }));
+    act(() => inputs.current!.edit("# Some file\n\n1"));
+    const source = inputs.current!.doc!.source;
+    act(() => inputs.current!.edit("# Some file\n\n12"));
+    expect(inputs.current!.doc!.source).toBe(source);
+  });
+
   test("the last keystrokes before opening a workspace file reach the draft", async () => {
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
     const inputs = mount();

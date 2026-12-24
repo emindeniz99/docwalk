@@ -28,7 +28,11 @@ const DraftSchema = v.object({
   markdown: v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_DOCUMENT_BYTES)),
   source: v.variant("kind", [
     v.object({ kind: v.literal("paste") }),
-    v.object({ kind: v.literal("file"), name: v.pipe(v.string(), v.maxLength(255)) }),
+    v.object({
+      kind: v.literal("file"),
+      name: v.pipe(v.string(), v.maxLength(255)),
+      edited: v.exactOptional(v.literal(true)),
+    }),
   ]),
 });
 
@@ -119,7 +123,10 @@ export function saveDraft(markdown: string, source: DraftSource): boolean {
   // Build the record field by field, so nothing else on `source` is stored.
   const record = {
     markdown,
-    source: source.kind === "file" ? { kind: "file", name: source.name } : { kind: "paste" },
+    source:
+      source.kind === "file"
+        ? { kind: "file", name: source.name, ...(source.edited && { edited: true }) }
+        : { kind: "paste" },
   };
   try {
     const store = storage();
@@ -138,9 +145,11 @@ export function saveDraft(markdown: string, source: DraftSource): boolean {
 export function useDraftAutosave(markdown: string, source: DocumentSource): void {
   const kind = source.kind;
   const name = source.kind === "file" ? source.name : null;
+  const edited = source.kind === "file" && source.edited === true;
   useEffect(() => {
     if (kind !== "paste" && kind !== "file") return;
-    const draftSource: DraftSource = kind === "file" ? { kind, name: name ?? "" } : { kind };
+    const draftSource: DraftSource =
+      kind === "file" ? { kind, name: name ?? "", ...(edited && { edited }) } : { kind };
     let pending = true;
     const flush = () => {
       if (!pending) return;
@@ -164,5 +173,5 @@ export function useDraftAutosave(markdown: string, source: DocumentSource): void
       globalThis.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [markdown, kind, name]);
+  }, [markdown, kind, name, edited]);
 }
