@@ -104,6 +104,8 @@ interface Played {
   height: number;
   seconds: number;
   frames: Thumb[];
+  /** When each of them is in the file, in seconds. */
+  shownAt: number[];
   /** Vermilion pixels in the lower half of each frame, above the progress bar: the pen's marks. */
   ink: number[];
   /** The loudest sample, and how long the sound is. */
@@ -127,12 +129,20 @@ async function play(page: Page, file: Buffer, type: string, times: number[], scr
       const bytes = Uint8Array.from(atob(video), (c) => c.charCodeAt(0));
       const element = document.createElement("video");
       element.muted = true;
-      element.src = URL.createObjectURL(new Blob([bytes], { type: mime }));
-      await new Promise((resolve, reject) => {
-        element.onloadeddata = resolve;
+      // `seeked` can come before the new picture is on show, and `drawImage` then gives the one
+      // before it (5 of 600 seeks here, and once in CI). So each step waits for its picture too.
+      const nextPicture = () =>
+        new Promise<number>((resolve) =>
+          element.requestVideoFrameCallback((_now, { mediaTime }) => resolve(mediaTime)),
+        );
+      const failed = new Promise<never>((_resolve, reject) => {
         element.onerror = () => reject(new Error(element.error?.message));
       });
+      const loaded = nextPicture();
+      element.src = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      await Promise.race([loaded, failed]);
       const frames: number[][] = [];
+      const shownAt: number[] = [];
       const ink: number[] = [];
       const inkOf = (source: HTMLVideoElement) => {
         const [w, h] = [source.videoWidth, source.videoHeight];
@@ -144,8 +154,11 @@ async function play(page: Page, file: Buffer, type: string, times: number[], scr
         return n;
       };
       for (const second of at) {
+        const picture = nextPicture();
+        const seeked = new Promise((resolve) => (element.onseeked = resolve));
         element.currentTime = second;
-        await new Promise((resolve) => (element.onseeked = resolve));
+        await seeked;
+        shownAt.push(await picture);
         frames.push(thumb(element));
         ink.push(inkOf(element));
       }
@@ -166,6 +179,7 @@ async function play(page: Page, file: Buffer, type: string, times: number[], scr
           height: element.videoHeight,
           seconds: element.duration,
           frames,
+          shownAt,
           ink,
           peak,
           heard: sound.duration,
@@ -301,7 +315,10 @@ test("the file plays, with the voice, the slides in turn and a focus view, and n
       Thumb,
       Thumb,
     ];
-    expect([opening, first, second, focus, third].map(closest)).toEqual([0, 0, 1, 3, 4]);
+    expect(
+      [opening, first, second, focus, third].map(closest),
+      `pictures from ${played.shownAt.join(", ")} s`,
+    ).toEqual([0, 0, 1, 3, 4]);
     // The presenter's screen was black; the file still shows the slide, and the mark on it.
     expect(distance(pictures[2]!, covered)).toBeGreaterThan(100);
     expect(distance(covered, second)).toBeLessThan(7);
