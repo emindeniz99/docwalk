@@ -94,7 +94,8 @@ export function useTextComments({
   }, [enabled, surfaces, index, comments, active]);
 
   const openAt = useEffectEvent((event: MouseEvent) => {
-    if (!picking || (event.target as Element).closest("a, button")) return;
+    // A control does its own work: the heading's marker leads to the comments on its words.
+    if (!picking || (event.target as Element).closest("a, button, summary")) return;
     if (getSelection()?.isCollapsed === false) return;
     const comment = commentAt(marked.current, event.clientX, event.clientY);
     if (!comment) return;

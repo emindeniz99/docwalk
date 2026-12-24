@@ -223,10 +223,12 @@ describe("a click on tinted words", () => {
     expect(onOpen.mock.calls.map(([c]) => c.id)).toEqual(["short", "long"]);
   });
 
-  test("leaves a link a link", async () => {
-    await show([on("one table")]);
+  test("leaves a link a link, and a summary the control of its details", async () => {
+    await show([on("one table"), on("More about")]);
     clickOn("one table");
+    clickOn("More about");
     expect(onOpen).not.toHaveBeenCalled();
+    expect(stage.querySelector("details")!.open).toBe(true);
   });
 
   test("that ends a selection selects", async () => {
