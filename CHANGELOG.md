@@ -140,8 +140,11 @@ The first release.
   zoom buttons have names, the Library no longer links to excalidraw.com, a
   Saved sketches panel deletes stored sketches, and full storage or a missing
   `crypto.subtle` is reported as such.
-- Comments on headings and diagram nodes, carried in share links and
-  exported as `<name>.comments.json` sidecars. Count markers sit beside
+- Comments on headings, diagram nodes and selected words, carried in share
+  links and exported as `<name>.comments.json` sidecars. Select words on a
+  slide or in the document view and press Comment (or Ctrl/⌘+Alt+M); the
+  words stay marked, a click on them opens the comment, and words that are
+  edited away leave it orphaned rather than on other words. Count markers sit beside
   commented headings on the slide itself; a deleted comment stays deleted
   when an older link, sidecar or tab is imported; node comments follow
   their diagram when diagrams are reordered; a new comment can carry a

@@ -1,7 +1,7 @@
 import { act, createElement as h, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { diagramKey, type AnchorIndex } from "./anchors";
@@ -84,6 +84,9 @@ function Harness({ sheet, unreadable = false }: { sheet: boolean; unreadable?: b
     nodes: new Map(),
     defaultAnchor: { kind: "heading", slug: "goals" },
     focusAnchor: null,
+    focusComment: null,
+    onShowWords: () => {},
+    onWordsDone: () => {},
     onGoTo: () => {},
     sidecarName: "doc.comments.json",
   });
@@ -210,6 +213,9 @@ function showList(comments: DocComment[], over: Partial<CommentsApi> = {}) {
         nodes: new Map(),
         defaultAnchor: null,
         focusAnchor: null,
+        focusComment: null,
+        onShowWords: () => {},
+        onWordsDone: () => {},
         onGoTo: () => {},
         sidecarName: "doc.comments.json",
       }),
@@ -364,6 +370,9 @@ describe("a newer text a link or a file brought (decision 196)", () => {
         nodes: new Map(),
         defaultAnchor: null,
         focusAnchor: null,
+        focusComment: null,
+        onShowWords: () => {},
+        onWordsDone: () => {},
         onGoTo: () => {},
         sidecarName: "doc.comments.json",
       });
@@ -445,6 +454,9 @@ describe("comments on the nodes of one diagram (decision 132)", () => {
           ]),
           defaultAnchor: null,
           focusAnchor: null,
+          focusComment: null,
+          onShowWords: () => {},
+          onWordsDone: () => {},
           onGoTo: () => {},
           sidecarName: "doc.comments.json",
         }),
@@ -462,4 +474,207 @@ describe("comments on the nodes of one diagram (decision 132)", () => {
     expect(errors.mock.calls.flat().join(" ")).not.toContain("same key");
     errors.mockRestore();
   });
+});
+
+describe("a comment on selected words (decision 208)", () => {
+  const quote = { text: "one table", before: "We keep every entry in ", after: ". Writes go to " };
+  const picked: Anchor = { kind: "heading", slug: "goals", quote };
+  const added = vi.fn<CommentsApi["add"]>();
+  const wordsDone = vi.fn<() => void>();
+  const showWords = vi.fn<(comment: DocComment) => void>();
+
+  /** The panel as the page opens it, with `words` picked and the text under Goals as given. */
+  function open(
+    words: Anchor | null,
+    comments: DocComment[] = [],
+    text = "We keep every entry in one table. Writes go to one place.",
+  ) {
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    const draw = (over: { focusComment?: { id: string } }) =>
+      act(() =>
+        root!.render(
+          h(CommentsPanel, {
+            isOpen: true,
+            onClose: () => {},
+            sheet: false,
+            api: { ...fakeApi(comments), add: added.mockReturnValue(true) },
+            index: {
+              ...index,
+              headings: [
+                ...index.headings,
+                { slug: "risks", title: "Risks", depth: 2, sectionId: "risks" },
+              ],
+              textUnder: () => text,
+            },
+            nodes: new Map(),
+            defaultAnchor: { kind: "heading", slug: "risks" },
+            focusAnchor: words,
+            focusComment: null,
+            onGoTo: () => {},
+            onShowWords: showWords,
+            onWordsDone: wordsDone,
+            sidecarName: "doc.comments.json",
+            ...over,
+          }),
+        ),
+      );
+    draw({});
+    return draw;
+  }
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+  const box = () => document.querySelector<HTMLTextAreaElement>(".docwalk-comments-textarea")!;
+  const write = async (text: string) => {
+    await userEvent.type(box(), text);
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  };
+
+  test("opens ready to write about the words, which the text box names to a screen reader", async () => {
+    open(picked);
+    expect(document.activeElement).toBe(box());
+    const about = document.getElementById(box().getAttribute("aria-describedby")!);
+    // Nothing about lost words while they are there.
+    expect(about?.textContent).toBe("About these words“one table”");
+    await write("Two.");
+    expect(added).toHaveBeenCalledWith(picked, "Two.");
+    expect(wordsDone).toHaveBeenCalledTimes(1);
+  });
+
+  test("another heading picked for the comment leaves the words behind", async () => {
+    // The words stand under Goals: kept on Risks, the comment would be orphaned at once.
+    open(picked);
+    await userEvent.click(document.querySelector(".docwalk-select-button")!);
+    await userEvent.click(
+      [...document.querySelectorAll('[role="option"]')].find((o) => o.textContent === "Risks")!,
+    );
+    expect(document.querySelector(".docwalk-comments-words")).toBeNull();
+    await write("Which ones?");
+    expect(added).toHaveBeenCalledWith({ kind: "heading", slug: "risks" }, "Which ones?");
+  });
+
+  test("the words can be dropped, and focus stays on the text box", async () => {
+    open(picked);
+    await userEvent.click(document.querySelector('[aria-label="Comment on the heading instead"]')!);
+    expect(wordsDone).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(box());
+  });
+
+  test("words an edit took away stay with the comment, and the form says they are gone", async () => {
+    // Without them the half-written text would be posted about the whole section.
+    open(picked, [], "We split entries by month.");
+    const about = document.getElementById(box().getAttribute("aria-describedby")!);
+    expect(about?.textContent).toContain("“one table”");
+    expect(about?.textContent).toContain("no longer in the text");
+    await write("Hm.");
+    expect(added).toHaveBeenCalledWith(picked, "Hm.");
+  });
+
+  test("so do words whose heading was renamed: no other heading takes the comment", async () => {
+    const lost: Anchor = { kind: "heading", slug: "aims", quote };
+    open(lost);
+    expect(document.querySelector(".docwalk-select-button")?.textContent).toBe("#aims");
+    expect(document.querySelector(".docwalk-comments-words")?.textContent).toContain(
+      "no longer in the text",
+    );
+    await write("Hm.");
+    expect(added).toHaveBeenCalledWith(lost, "Hm.");
+  });
+
+  test("pressing the words of an open comment shows it when the panel listed the resolved ones", async () => {
+    // Only open comments have words on the page: under Resolved the press seemed to do nothing.
+    const on = (id: string, resolved: boolean): DocComment => ({
+      id,
+      anchor: picked,
+      text: `About ${id}`,
+      created: 1,
+      updated: 1,
+      resolved,
+    });
+    const comments = [on("done", true), on("todo", false)];
+    const view = open(null, comments);
+    const list = () => document.querySelector(".docwalk-comments-list")!.textContent;
+    await userEvent.click(page.getByRole("radio", { name: /Resolved/ }));
+    expect(list()).toContain("About done");
+    view({ focusComment: { id: "todo" } });
+    expect(list()).toContain("About todo");
+    expect((document.activeElement as HTMLElement).dataset["comment"]).toBe("todo");
+  });
+
+  test("a lost quote cannot reorder the text around it", () => {
+    // It comes from a link or a file. An override in it ran on over "under #goals".
+    const lost: DocComment = {
+      id: "lost",
+      anchor: {
+        kind: "heading",
+        slug: "goals",
+        quote: { text: "gone\u2069\u202eexe.txt", before: "", after: "" },
+      },
+      text: "x",
+      created: 1,
+      updated: 1,
+      resolved: false,
+    };
+    open(null, [lost]);
+    const label = document.querySelector(".docwalk-comments-was")!;
+    const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+    let after = walker.nextNode() as Text;
+    while (!after.data.includes("under")) after = walker.nextNode() as Text;
+    const at = after.data.indexOf("under");
+    const x = [0, 1, 2, 3, 4].map((i) => {
+      const letter = document.createRange();
+      letter.setStart(after, at + i);
+      letter.setEnd(after, at + i + 1);
+      return letter.getBoundingClientRect().left;
+    });
+    expect(x).toEqual(x.toSorted((a, b) => a - b));
+  });
+
+  test("a comment shows its words as text, and pressing them goes there; an orphaned one says what it lost", async () => {
+    const markup = "<img src=x onerror=alert(1)> in the text";
+    const at = (id: string, text: string): DocComment => ({
+      id,
+      anchor: { kind: "heading", slug: "goals", quote: { text, before: "", after: "" } },
+      text: `About ${id}`,
+      created: 1,
+      updated: 1,
+      resolved: false,
+    });
+    const kept = at("kept", markup);
+    open(null, [kept, at("lost", "gone words")], markup);
+    expect(document.querySelector(".docwalk-comments-list img")).toBeNull();
+    const words = document.querySelector<HTMLElement>(".docwalk-comments-quote")!;
+    expect(words.textContent).toBe(`“${markup}”`);
+    await userEvent.click(words);
+    expect(showWords).toHaveBeenCalledWith(kept);
+    const lost = document.querySelector(".docwalk-comments-orphaned")!;
+    expect(lost.querySelector(".docwalk-comments-was")?.textContent).toBe(
+      "“gone words” under #goals",
+    );
+    expect(lost.querySelector(".docwalk-comments-quote")).toBeNull();
+  });
+});
+
+test("a long list does not squeeze the Open and Resolved buttons", async () => {
+  // The panel scrolls as one column; the filter gave up its height to the list below it.
+  await page.viewport(1400, 700);
+  showList(
+    Array.from({ length: 12 }, (_, i) => ({
+      id: `c${i}`,
+      anchor: { kind: "heading", slug: "goals" },
+      text: `Comment ${i}`,
+      created: i,
+      updated: i,
+      resolved: false,
+    })),
+  );
+  const panel = document.querySelector<HTMLElement>(".docwalk-comments-side")!;
+  panel.style.position = "fixed";
+  const filter = document.querySelector<HTMLElement>(".docwalk-comments-filter")!;
+  const button = filter.querySelector<HTMLElement>("button, label, [role=radio]")!;
+  expect(filter.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+    button.getBoundingClientRect().height,
+  );
 });

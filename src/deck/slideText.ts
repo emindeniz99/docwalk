@@ -11,7 +11,7 @@
  */
 
 /** Elements that end a line of text, so the last word of one never joins the first of the next. */
-const BLOCK = new Set([
+export const BLOCK = new Set([
   "ADDRESS",
   "ARTICLE",
   "ASIDE",
