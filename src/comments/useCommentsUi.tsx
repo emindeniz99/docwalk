@@ -223,6 +223,7 @@ export function useCommentsUi({
     setNotice({
       message: m.agent_proposed({ count: fresh.length, name: last.name }),
       tone: "info",
+      offStage: true,
       action: { label: m.comments_show(), run: () => show(true) },
     });
   }, [enabled, proposed, setNotice, show]);

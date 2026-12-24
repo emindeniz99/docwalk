@@ -2580,7 +2580,7 @@ describe("join dialog: agents", () => {
     expect(dialog().querySelector('input[role="switch"]')).toHaveProperty("checked", true);
     expect(dialog().textContent).toContain(describeAgentEdit({ name: "claude-code", at }));
     expect(describeAgentEdit({ name: "claude-code", at })).toMatch(
-      /^Last changed by claude-code at .*03/,
+      /^Last changed by “claude-code” at .*03/,
     );
   });
 });

@@ -505,6 +505,8 @@ export function App() {
     setMapLaser,
     show,
   });
+  /** The audience sees this page: a slide or the map is presented. */
+  const presenting = view === "present" || mapPresented;
 
   const { diagnostics, onCursorLine } = useEditorSync({
     controller,
@@ -855,7 +857,7 @@ export function App() {
         )}
         {/* Always mounted, so a new notice is announced (WCAG 4.1.3). */}
         <div role="status" className="docwalk-notice-region">
-          {notice && (
+          {notice && !(notice.offStage && presenting) && (
             <div className="docwalk-notice" data-tone={notice.tone}>
               <span>{notice.message}</span>
               {notice.action && (
@@ -1204,7 +1206,7 @@ export function App() {
             edit={onEdit}
             agentComments={comments.agents}
             onAgents={setAgents}
-            presenting={view === "present" || mapPresented}
+            presenting={presenting}
             setNotice={setNotice}
           />
         )}

@@ -146,7 +146,7 @@ describe("pointing", () => {
     const stage = controller.stage().getBoundingClientRect();
     const x = (node.getBoundingClientRect().left - stage.left) / stage.width;
     expect(stroke!.points[0]! / COORD_MAX).toBeCloseTo(x - 8 / 1280, 2);
-    await expect.poll(() => now.said).toBe("codex points at API gateway in a diagram.");
+    await expect.poll(() => now.said).toBe("“codex” points at API gateway in a diagram.");
   });
 
   test("finds a heading, a code block and one of its lines as the Markdown numbers them", async () => {

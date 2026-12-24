@@ -38,6 +38,8 @@ export interface Notice {
   message: string;
   tone: "info" | "error";
   action?: { label: string; run: () => void };
+  /** Holds text someone else chose, such as an agent's name: not shown while presenting (decision 212). */
+  offStage?: true;
 }
 
 type RepoRequest = Extract<InputRequest, { kind: "repo" }>;

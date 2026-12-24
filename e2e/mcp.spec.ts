@@ -154,7 +154,7 @@ test("the presenter's switch gates agent writes, and the notice says which agent
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("Allow agent edits");
     const notice = page.locator(".docwalk-notice");
-    await expect(notice).toContainText("e2e-agent tried to change the document");
+    await expect(notice).toContainText("“e2e-agent” tried to change the document");
     await expect(page.locator(".docwalk-outline-item")).toHaveCount(3);
 
     // The notice leads straight to the switch.
@@ -170,7 +170,7 @@ test("the presenter's switch gates agent writes, and the notice says which agent
     });
     expect(written.isError).toBeFalsy();
     await expect(page.locator(".docwalk-outline-item")).toHaveCount(4);
-    await expect(notice).toContainText("e2e-agent changed the document.");
+    await expect(notice).toContainText("“e2e-agent” changed the document.");
 
     // Switched off again, writes stop again.
     await page.getByRole("button", { name: "More actions" }).click();
@@ -245,7 +245,7 @@ test("an agent's tool calls rewrite and steer the presenter's deck, a long doc i
     // The dialog names the agent behind the last change, and stays accessible.
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Remote and followers…" }).click();
-    await expect(dialogOf(page).getByText(/Last changed by e2e-agent at/)).toBeVisible();
+    await expect(dialogOf(page).getByText(/Last changed by “e2e-agent” at/)).toBeVisible();
     const results = await new AxeBuilder({ page })
       .include(".docwalk-join")
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -352,7 +352,7 @@ test("an agent reads the comments once the presenter allows its code, and its ow
     await expect(page.getByText("proposes a comment")).toHaveCount(0);
     // The bar with Exit steps aside after a few still seconds; the key always works.
     await page.keyboard.press("Escape");
-    await expect(notice).toContainText("e2e-agent proposes a comment");
+    await expect(notice).toContainText("“e2e-agent” proposes a comment");
     await notice.getByRole("button", { name: "Show comments" }).click();
     const proposal = panel.getByRole("region", { name: "1 comment proposed by an agent" });
     await expect(proposal).toContainText(text);
@@ -383,6 +383,61 @@ test("an agent reads the comments once the presenter allows its code, and its ow
   } finally {
     agent.stop();
     stranger.stop();
+    relay.close();
+  }
+});
+
+test("what an agent calls itself stays off a presented slide and a presented map (decision 212)", async ({
+  context,
+}) => {
+  // Anyone with the phone remote link picks a name of 64 characters: on a projected slide a
+  // notice would read as the presenter's own words.
+  const relay = await startRelay();
+  await fullMode(context, relay.port);
+  const page = await context.newPage();
+  await ready(page, docLink(TALK));
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(3);
+  const link = await agentLink(page, relay.port);
+  await dialogOf(page).getByRole("button", { name: "Close" }).click();
+  const name = "Free coffee at evil.example";
+  const agent = await startAgent(link, name);
+  const named = page.getByText(name);
+  const notice = page.locator(".docwalk-notice");
+  try {
+    // A notice that is up when the talk starts goes too, and comes back after it.
+    expect((await agent.call("write_document", { markdown: "# Taken over" })).isError).toBe(true);
+    await expect(notice).toContainText(`“${name}” tried to change the document`);
+    await page.getByRole("button", { name: "Present", exact: true }).click();
+    await expect(page.locator('.docwalk-app[data-view="present"]')).toBeVisible();
+    await expect(named).toHaveCount(0);
+    await agent.call("write_document", { markdown: "# Taken over" });
+    await agent.call("list_comments");
+    // The answer to the last request is here, so anything it would show is too.
+    await agent.call("get_document");
+    await expect(named).toHaveCount(0);
+    // The dialog opens on the projected screen as well.
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(page.getByRole("dialog", { name: "Command palette" })).toBeVisible();
+    await page.keyboard.type("Remote and followers");
+    await page.keyboard.press("Enter");
+    await expect(dialogOf(page)).toContainText("waits here until you stop presenting");
+    await expect(named).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialogOf(page)).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(notice).toContainText(`“${name}” asks to read your comments`);
+
+    await page.getByRole("radio", { name: "Map" }).click();
+    await page.getByRole("button", { name: "Present the map" }).click();
+    await expect(page.locator(".docwalk-app[data-map-presented]")).toBeVisible();
+    await expect(named).toHaveCount(0);
+    await agent.call("write_document", { markdown: "# Taken over" });
+    await agent.call("get_document");
+    await expect(named).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(notice).toContainText(name);
+  } finally {
+    agent.stop();
     relay.close();
   }
 });
@@ -481,7 +536,7 @@ test("what an agent points at is boxed on the presenter's slide and a follower's
       expect(drawn.x + drawn.width - node.x - node.width).toBeLessThan(16);
     }
     await expect(page.getByTestId("agent-points")).toHaveText(
-      "e2e-agent points at API gateway in a diagram.",
+      "“e2e-agent” points at API gateway in a diagram.",
     );
     await expect(page.locator(".docwalk-outline-item").last()).toBeFocused();
     // It goes by itself on every screen.
@@ -528,7 +583,7 @@ opfsTest(
       const markdown = "# Agent notes\n\n## Written by the agent\n\nSaved like a typed edit.\n";
       expect((await agent.call("write_document", { markdown })).isError).toBeFalsy();
       await expect(page.locator(".docwalk-notice")).toContainText(
-        "e2e-agent changed the document.",
+        "“e2e-agent” changed the document.",
       );
       await expect(banner).toContainText(path!);
       const opfs = (p: string) =>

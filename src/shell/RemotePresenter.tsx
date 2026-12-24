@@ -106,7 +106,7 @@ export function RemotePresenter({
   const onAgentEdit = useCallback(
     (markdown: string, name: string) => {
       // First, so the draft warning an edit can raise replaces it: that one asks for a decision.
-      setNotice({ message: m.agent_changed({ name }), tone: "info" });
+      setNotice({ message: m.agent_changed({ name }), tone: "info", offStage: true });
       edit(markdown);
     },
     [edit, setNotice],
@@ -116,6 +116,7 @@ export function RemotePresenter({
       setNotice({
         message: m.agent_refused({ name }),
         tone: "info",
+        offStage: true,
         action: { label: m.remote_control(), run: () => onOpenChange(true) },
       }),
     [setNotice, onOpenChange],
@@ -161,6 +162,7 @@ export function RemotePresenter({
     setNotice({
       message: m.agent_asks({ name: last.name }),
       tone: "info",
+      offStage: true,
       action: {
         label: m.agent_asks_answer(),
         run: () => {
