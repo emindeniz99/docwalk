@@ -542,6 +542,31 @@ Later rounds:
     document view, on the map and on follow screens, and ends the talk
     (present, click `[x](https://example.com/)`). A new tab would keep it; the
     owner's call (decision 232).
+  - The HTML file leaves out each picture, docwalk's own and remote ones the
+    reader loaded, and PowerPoint and the PNG images leave out the loaded
+    remote ones. The alt text stands there, and the menu says "Downloaded"
+    with no word about it, against 221's idea. A slide that overflowed because
+    of the picture keeps its "Does not fit" note. Export a deck with
+    `![x](/chart.png)` as HTML to see it. Putting pictures into the file needs
+    a size limit and, for remote ones, a host that allows it.
+  - A picture wider than a slide (a 2,880 px screenshot) is not scaled: the
+    slide says "1728 px too wide" and scrolls, and a PDF or a PNG shows its
+    left part. GitHub scales it. Rule 3 forbids a global shrink; a picture
+    scaled to the slide's width, as a diagram is, needs a decision.
+  - `![x](data:image/png;base64,…)` shows its alt text and a broken picture:
+    GitHub's schema drops the address. GitHub shows none either, but rows 222
+    and 223 speak of `data:` pictures as if they loaded.
+  - "Show map" and "Show document" from the command palette leave the focus on
+    the page, so arrow keys do nothing until a click or many Tabs: Ctrl+K,
+    "Show map", Enter, Arrow Down. The pane should take the focus, once the
+    map's code is there and the palette has given its own focus back.
+  - Several files dropped at once open the first and say nothing about the
+    rest. A dropped zip or folder gets "Choose a .md, .markdown or .txt file",
+    though the Files menu imports a zip.
+  - Ctrl+P on the slides, the editor and the map prints the window
+    (decision 235).
+  - Right-to-left text (decision 234): table cells, the outline, the
+    breadcrumb, the agenda and both editors keep the left-to-right order.
 
 ## Next up
 
