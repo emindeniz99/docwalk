@@ -140,6 +140,15 @@ describe("what one file defines stays in it", () => {
     );
   });
 
+  test("a text made to exhaust the labels breaks no other file's links, and stays small", () => {
+    const d = deck(
+      file("a.md", `doc${"x".repeat(5000)}1 doc1- doc2-7 doc${"9".repeat(5000)}-1`),
+      file("b.md", `# B\n\n${"[b] ".repeat(200)}\n\n[b]: https://b.example/\n`),
+    );
+    expect(links(d.root)).toHaveLength(200);
+    expect(d.markdown.length).toBeLessThan(20_000);
+  });
+
   test("two footnotes numbered 1 each show their own text", () => {
     const d = deck(
       file("a.md", "# A\n\nx[^1]\n\n[^1]: from a\n"),

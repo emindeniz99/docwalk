@@ -133,15 +133,19 @@ function slideLevels(parts: readonly Part[]): HeadingDepth[] {
   return most && most[0] > 1 ? [1, most[0]] : [1];
 }
 
-/** Names for definitions that no file's text holds, so no bracketed text anywhere can match one. */
+/**
+ * Names for definitions that no file's text holds, so no bracketed text anywhere can match one.
+ * They stay short whatever the texts hold: Markdown reads no label over 999 characters, and every
+ * reference repeats its own.
+ */
 function freshLabels(files: readonly SourceFile[]): (file: number, n: number) => string {
-  // One `x` more than any text has between `doc` and a digit, found in one pass over each.
-  let taken = -1;
+  const taken = new Set<string>();
   for (const { text } of files) {
-    for (const [, run = ""] of text.matchAll(/doc(x*)\d/gi)) taken = Math.max(taken, run.length);
+    for (const [, n = ""] of text.matchAll(/doc(\d+)-/gi)) taken.add(n);
   }
-  const prefix = `doc${"x".repeat(taken + 1)}`;
-  return (file, n) => `${prefix}${file + 1}-${n}`;
+  let free = 1;
+  while (taken.has(String(free))) free++;
+  return (file, n) => `doc${free}-${file + 1}-${n}`;
 }
 
 /** The edits that keep a file's definitions to itself and its links inside the deck. */
