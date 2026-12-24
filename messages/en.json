@@ -717,5 +717,7 @@
   "record_failed": "The recording could not start: {reason}",
   "record_saved": "Recording saved: {name}",
   "record_saved_no_mic": "The microphone stopped, and the recording with it. Saved up to there: {name}",
+  "record_saved_cut": "The browser stopped the recording. Saved up to there: {name}",
+  "record_download_again": "Download again",
   "record_nothing": "The browser recorded nothing, so there is no file."
 }

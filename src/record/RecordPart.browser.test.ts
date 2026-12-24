@@ -282,6 +282,31 @@ describe("during and after the talk", () => {
     expect(stopRecording).toBeNull();
   });
 
+  test("the file can be downloaded again, since docwalk cannot see that a download failed", async () => {
+    await recording();
+    await press("Stop recording");
+    await settled(() => expect(saved).toHaveLength(1));
+    notices.at(-1)?.action?.run();
+    expect(saved).toEqual([saved[0], saved[0]]);
+  });
+
+  test("a recorder that gives up says so, with the talk so far", async () => {
+    // Otherwise "Recording saved" is all the presenter sees, in the middle of the talk.
+    const recorders: MediaRecorder[] = [];
+    const start = MediaRecorder.prototype.start;
+    vi.spyOn(MediaRecorder.prototype, "start").mockImplementation(function (
+      this: MediaRecorder,
+      slice,
+    ) {
+      recorders.push(this);
+      start.call(this, slice);
+    });
+    await recording();
+    await act(async () => recorders[0]!.stop());
+    await settled(() => expect(saved).toHaveLength(1));
+    expect(notices.at(-1)?.message).toContain("The browser stopped the recording");
+  });
+
   test("a focus view that was open before the first picture is in it", async () => {
     await ready();
     const view = document.createElement("div");

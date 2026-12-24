@@ -106,9 +106,17 @@ export function RecordPart({
       }
       const name = recordingFileName(live.current.title, file.extension);
       downloadBlob(file.blob, name);
+      const text =
+        by === "microphone"
+          ? m.record_saved_no_mic
+          : by === "recorder"
+            ? m.record_saved_cut
+            : m.record_saved;
       setNotice({
-        message: by === "microphone" ? m.record_saved_no_mic({ name }) : m.record_saved({ name }),
+        message: text({ name }),
         tone: "info",
+        // docwalk cannot see whether the download went through, and the talk exists nowhere else.
+        action: { label: m.record_download_again(), run: () => downloadBlob(file.blob, name) },
       });
     },
     [take, onRecording, setNotice],

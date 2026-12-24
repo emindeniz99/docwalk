@@ -717,5 +717,7 @@
   "record_failed": "Kayıt başlatılamadı: {reason}",
   "record_saved": "Kayıt dosyası: {name}",
   "record_saved_no_mic": "Mikrofon kesildi, kayıt da orada bitti. O ana kadarki dosya: {name}",
+  "record_saved_cut": "Kaydı tarayıcı bitirdi. O ana kadarki dosya: {name}",
+  "record_download_again": "Dosyayı yeniden indir",
   "record_nothing": "Tarayıcı hiçbir şey kaydetmedi, dosya oluşmadı."
 }
