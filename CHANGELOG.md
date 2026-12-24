@@ -173,3 +173,10 @@ The first release.
   and visible, and F6 reaches the update prompt.
 - Static self-hosting on any host, and full mode on Cloudflare with your
   own GitHub App.
+
+### Fixed
+
+- A link that opens the document view or the map no longer shows an error in
+  place of a Git graph or an architecture diagram, and no diagram takes the
+  title or the nodes of another. A diagram that never finishes gives way to
+  the others after 20 seconds and says so.

@@ -225,6 +225,7 @@
   "image_label": "Image. Press Enter to open it full screen.",
   "image_label_alt": "{alt}. Press Enter to open it full screen.",
   "diagram_remote_image": "it loads an image from another site, which diagrams may not do",
+  "diagram_too_slow": "it took too long to draw",
   "doc_add_token": "Add a GitHub token",
   "doc_damaged_link": "This share link is damaged or incomplete.",
   "doc_draft_kept": "Your edits are not saved in this browser: saving them would replace the draft you saved earlier.",

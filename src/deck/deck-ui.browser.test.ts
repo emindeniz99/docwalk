@@ -2,7 +2,6 @@ import { createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { userEvent } from "vitest/browser";
-import mermaid from "mermaid";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { OPEN_SKETCH_EVENT } from "../canvas/request";
@@ -10,6 +9,7 @@ import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import type { DeckController } from "./controller";
 import { Deck, REBUILD_DELAY_MS } from "./Deck";
 import { renderDiagrams } from "./mermaid";
+import { countDraws } from "./testDiagrams";
 
 const DIAGRAM = "```mermaid\nflowchart LR\n  a --> b\n```";
 const WITH_DIAGRAM = `## Diagram\n\n${DIAGRAM}\n\n## Next\n\nMore text.\n`;
@@ -206,7 +206,7 @@ describe("rebuilding while the author types (decision 43: 300 ms to repaginate)"
   test("a burst of keystrokes rebuilds once, after typing stops, without re-rendering the unchanged diagram", async () => {
     const deck = mountDeck(WITH_DIAGRAM);
     await deck.ready();
-    const render = vi.spyOn(mermaid, "render");
+    const render = countDraws();
     for (let i = 1; i <= 6; i++) {
       deck.show(`${WITH_DIAGRAM}\nTyped ${"x".repeat(i)}.\n`);
       await sleep(60);
@@ -225,7 +225,7 @@ describe("rebuilding while the author types (decision 43: 300 ms to repaginate)"
   test("an edited diagram is rendered again", async () => {
     const deck = mountDeck(WITH_DIAGRAM);
     await deck.ready();
-    const render = vi.spyOn(mermaid, "render");
+    const render = countDraws();
     deck.show(WITH_DIAGRAM.replace("a --> b", "a --> c"));
     await deck.ready(2);
     expect(render).toHaveBeenCalledTimes(1);
@@ -241,7 +241,7 @@ describe("rebuilding while the author types (decision 43: 300 ms to repaginate)"
       )
       .join("");
     document.body.append(host);
-    const render = vi.spyOn(mermaid, "render");
+    const render = countDraws();
     let calls = 0;
     const results = await renderDiagrams(host, () => ++calls > 1);
     expect(results).toHaveLength(1);

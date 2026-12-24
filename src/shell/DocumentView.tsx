@@ -125,7 +125,7 @@ export function DocumentView({
     };
     drawn.current = false;
     void Promise.all([
-      renderDiagrams(el),
+      renderDiagrams(el, () => !live),
       renderMath(el, { stop: () => !live }),
       renderEmoji(el, { stop: () => !live }),
     ]).then(() => {
