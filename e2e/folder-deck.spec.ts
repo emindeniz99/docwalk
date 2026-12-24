@@ -116,6 +116,37 @@ test("a file that cannot be read is named beside the files of the deck", async (
   expect(axe.violations.map((v) => v.id)).toEqual([]);
 });
 
+test("MADR files with a status on top each open with one title slide", async ({ page }) => {
+  // Read as Markdown, each block was a slide of its own and its title one more.
+  const madr = (title: string) =>
+    `---\nstatus: accepted\ndate: 2026-01-02\n---\n\n${adr(title, `why ${title}`)}`;
+  await ready(page);
+  await write(page, {
+    "0001-one.md": madr("One"),
+    "0002-two.md": madr("Two"),
+    "0003-three.md": "---\ntitle: Three\nstatus: draft\n---\n\n## Context\n\nwhy three\n",
+  });
+  await page.reload();
+  await openFolder(page, "adr", 8);
+  expect(await titles(page)).toEqual([
+    "One",
+    "Context",
+    "Decision",
+    "Two",
+    "Context",
+    "Decision",
+    "Three",
+    "Context",
+  ]);
+  await page.getByRole("option", { name: /^Three/ }).click();
+  await expect(files(page).locator('[aria-current="true"]')).toHaveText("0003-three.md");
+  // The metadata of one file would stand for the whole deck: it shows on opening the file.
+  await page.getByRole("radio", { name: "Document" }).click();
+  await expect(page.locator(".docwalk-document h1")).toHaveText(["One", "Two", "Three"]);
+  await expect(page.locator(".docwalk-front-matter")).toHaveCount(0);
+  await expect(page.locator(".docwalk-document-pane")).not.toContainText("accepted");
+});
+
 test("a reload while presenting comes back to the deck, on the slide it left", async ({ page }) => {
   await openDeck(page);
   await page.getByRole("option", { name: /^2\. Use Postgres/ }).click();

@@ -1,8 +1,15 @@
 import type { Definition, FootnoteDefinition, Heading, Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
 import { fileAnchor, fileMark, markedFile } from "./fileAnchors";
+import { frontMatter } from "./frontMatter";
 import { onlyComments } from "./notes";
-import { autoSlideLevel, headingIds, parseMarkdown, type HeadingDepth } from "./sectionize";
+import {
+  autoSlideLevel,
+  headingIds,
+  headingText,
+  parseMarkdown,
+  type HeadingDepth,
+} from "./sectionize";
 
 /**
  * The files of one folder as one Markdown text (decision 215). The deck, the
@@ -42,7 +49,9 @@ interface Edit {
 interface Part {
   file: SourceFile;
   root: Root;
-  /** A title made from the file's name, for a file that does not open with an H1. */
+  /** Where the file's Markdown starts: after its front matter, which no other place in a text can hold (217). */
+  from: number;
+  /** A title from the front matter or the file's name, for a file that does not open with an H1. */
   title: Heading | null;
   /** The heading a link to the file goes to. */
   top: Heading;
@@ -90,14 +99,15 @@ export function joinFiles(files: readonly SourceFile[]): JoinedFiles {
     markdown += text;
     line += text.match(/\r\n|\r|\n/g)?.length ?? 0;
   };
-  for (const [i, { file, root, title }] of parts.entries()) {
+  for (const [i, { file, root, from, title }] of parts.entries()) {
     if (i > 0) append(SEPARATOR);
     append(`${fileMark(fileAnchor(file.name))}\n\n`);
     lines.push(line);
-    if (title) append(`# ${escaped(stem(file.name))}\n\n`);
+    if (title) append(`# ${escaped(headingText(title))}\n\n`);
     append(
       applyEdits(
         file.text,
+        from,
         edits(
           file.text,
           root,
@@ -113,17 +123,20 @@ export function joinFiles(files: readonly SourceFile[]): JoinedFiles {
 
 function parsePart(file: SourceFile): Part {
   const root = parseMarkdown(file.text);
+  const front = frontMatter(file.text);
+  const from = front?.end ?? 0;
   const first = root.children.find(
     (n) => n.type !== "definition" && n.type !== "footnoteDefinition" && !onlyComments([n]),
   );
   if (first?.type === "heading" && first.depth === 1)
-    return { file, root, title: null, top: first };
+    return { file, root, from, title: null, top: first };
+  const named = front?.entries.find(({ key }) => key === "title")?.value.trim();
   const title: Heading = {
     type: "heading",
     depth: 1,
-    children: [{ type: "text", value: stem(file.name) }],
+    children: [{ type: "text", value: named || stem(file.name) }],
   };
-  return { file, root, title, top: title };
+  return { file, root, from, title, top: title };
 }
 
 /**
@@ -237,9 +250,9 @@ function bracket(
   return found;
 }
 
-function applyEdits(text: string, list: Edit[]): string {
+/** `text` from the offset `from` on, with the edits made. */
+function applyEdits(text: string, from: number, list: Edit[]): string {
   let out = "";
-  let from = 0;
   for (const edit of list.toSorted((a, b) => a.start - b.start)) {
     out += text.slice(from, edit.start) + edit.text;
     from = edit.end;

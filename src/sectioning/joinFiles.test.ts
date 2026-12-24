@@ -130,6 +130,55 @@ describe("slides of a joined folder", () => {
   });
 });
 
+describe("front matter (decision 217)", () => {
+  const madr = (title: string) =>
+    `---\nstatus: accepted\ndate: 2026-01-02\n---\n\n# ${title}\n\n## Context\n\nc\n`;
+
+  test("no file's block turns into slides, and each file opens on its own title", () => {
+    const d = deck(file("1.md", madr("One")), file("2.md", madr("Two")));
+    expect(titles(d)).toEqual(["One", "Context", "Two", "Context"]);
+    expect(d.levels).toEqual([1, 2]);
+    expect(d.plan.sections.map((s) => s.id)).toEqual(["1~one", "1~context", "2~two", "2~context"]);
+    expect(d.markdown).not.toContain("accepted");
+    expect(d.plan.frontMatter).toEqual([]);
+  });
+
+  test("the start line of each file still marks its slides, though its block is gone", () => {
+    const d = deck(file("1.md", madr("One")), file("2.md", madr("Two")), file("3.md", "# Three\n"));
+    const at = (line: number) => d.lines.findLastIndex((start) => start <= line);
+    expect(d.plan.sections.map((s) => at(s.line))).toEqual([0, 0, 1, 1, 2]);
+  });
+
+  test("the block's title opens a file that has no H1 at its top, and only such a file", () => {
+    const front = (title: string, text: string) => `---\ntitle: ${title}\n---\n${text}`;
+    const d = deck(
+      file("1.md", front('"A *plan*: #1"', "## Context\n\nc\n")),
+      file("2.md", front("Not this", "# The heading\n")),
+      file("3.md", front('""', "text\n")),
+      file("4.md", front("|\n  Two\n  lines", "text\n")),
+      file("5.md", "---\nstatus: draft\n---\ntext\n"),
+    );
+    expect(titles(d)).toEqual(["A *plan*: #1", "Context", "The heading", "3", "Two lines", "5"]);
+    // A link to the file goes to that title.
+    const linked = deck(file("a.md", "# A\n\n[b](b.md)\n"), file("b.md", front("My title", "x")));
+    expect(links(linked.root)).toEqual([["b", "#b~my-title"]]);
+  });
+
+  test("only the first block is metadata: a second one is text, as in the file alone", () => {
+    const text = "---\na: 1\n---\n---\nb: 2\n---\n\n[x][x]\n\n[x]: /x\n";
+    const d = deck(file("1.md", text));
+    const alone = parseMarkdown(text).children.map((n) => n.type);
+    expect(d.root.children.map((n) => n.type)).toEqual(["html", "heading", ...alone]);
+    expect(links(d.root)).toEqual([["x", "/x"]]);
+  });
+
+  test("a block an unfinished file never closes stays text", () => {
+    const d = deck(file("1.md", "---\na: 1\n\n# One\n"), file("2.md", "# Two\n"));
+    expect(titles(d).at(-1)).toBe("Two");
+    expect(d.markdown).toContain("a: 1");
+  });
+});
+
 describe("what one file defines stays in it", () => {
   test("two files that use one link label each keep their own address", () => {
     const d = deck(
@@ -568,7 +617,9 @@ function readsAsAlone(texts: string[]) {
     });
     // The join's own nodes: a title from the file's name before it, a break after it.
     const last = i + 1 === files.length ? [] : ["thematicBreak"];
-    const added = part.length - last.length > expected.length ? [["heading", `f${i}`]] : [];
+    // The title is the front matter's, which the join cuts off, or the file's name.
+    const title = alone.data?.frontMatter?.find(({ key }) => key === "title")?.value ?? `f${i}`;
+    const added = part.length - last.length > expected.length ? [["heading", title]] : [];
     const kept = part.slice(added.length, part.length - last.length);
     expect(part.slice(kept.length + added.length).map((n) => n.type)).toEqual(last);
     expect(part.slice(0, added.length).map((n) => [n.type, toString(n)])).toEqual(added);

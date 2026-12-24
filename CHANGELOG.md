@@ -161,7 +161,7 @@ The first release.
 - "Open files as one deck" in a folder's menu, the Files menu and the
   palette presents the Markdown files of one folder together, a README first
   and then in the list's order, without subfolders. Each file opens with its
-  title, links between the files go to their slides, and what one file
+  title and without its front matter, links between the files go to their slides, and what one file
   defines or leaves open does not reach the next. The deck follows its files,
   and a file that comes or goes leaves the slide on screen, marks and shared
   links where they are. A file that cannot be read is left out and named. The

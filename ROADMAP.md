@@ -1066,8 +1066,7 @@ smallest first; each needs a failing test before code:
   follower, a share link and an export. On 2026-12-24 a folder of 200 files
   opened in 4.7 s at 0.7 MB (800 slides) and 10.7 s at 2 MB (2,000) in
   Chromium, with one task of 1.2 s and 3.6 s. Open: a real local folder on
-  disk (tests stand in OPFS for it), a phone, a screen reader; front matter
-  shows as a heading, as in a single file; a follower and a share link title
+  disk (tests stand in OPFS for it), a phone, a screen reader; a follower and a share link title
   the deck after its first file; two files whose names differ only in how
   Unicode writes an accent share one name in addresses; choosing files,
   comments through the deck.
@@ -1078,8 +1077,7 @@ smallest first; each needs a failing test before code:
   `src/shell/frontMatterView.browser.test.ts` (7),
   `e2e/front-matter.spec.ts` (4, three engines). Open: a mapping in braces or
   with `?` keys stays Markdown, a URL in a value is no link (GitHub makes
-  it one), and Monaco does not mute the block. The folder deck
-  (`feat/folder-deck`) has to cut the block off each file it joins.
+  it one), and Monaco does not mute the block.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
