@@ -265,6 +265,16 @@ describe("the document's definitions on one slide", () => {
     expect(html).not.toContain("Not cited.");
   });
 
+  test("the first of two with one label counts, and a footnote may share a link's label", () => {
+    const root = parseMarkdown(
+      "[a] and[^a]\n\n[a]: https://first.example/\n[a]: https://second.example/\n[^a]: The note.\n",
+    );
+    const html = nodesToHtml(root.children.slice(0, 1), { definitions: root.children.slice(1) });
+    expect(html).toContain('href="https://first.example/"');
+    expect(html).not.toContain("second.example");
+    expect(html).toContain("The note.");
+  });
+
   test("a slide that cites none does not go through them all", () => {
     // Every slide of a folder deck is given the definitions of all its files: 600 slides with
     // 8,000 definitions took 13.6 s to render while each slide read each one.

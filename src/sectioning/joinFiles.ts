@@ -253,7 +253,8 @@ function bracket(
 /** `text` from the offset `from` on, with the edits made. */
 function applyEdits(text: string, from: number, list: Edit[]): string {
   let out = "";
-  for (const edit of list.toSorted((a, b) => a.start - b.start)) {
+  // An insertion goes before what replaces the text after it: `[![a]](b.md)` has both at one place.
+  for (const edit of list.toSorted((a, b) => a.start - b.start || a.end - b.end)) {
     out += text.slice(from, edit.start) + edit.text;
     from = edit.end;
   }

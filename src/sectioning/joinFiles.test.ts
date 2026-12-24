@@ -340,6 +340,12 @@ describe("links the deck must follow or leave alone", () => {
     expect(given).toEqual([null, "one two"]);
   });
 
+  test("an image with a short label keeps its place as the text of a link", () => {
+    // Both edits stand where the image ends, and the wrong order wrote the end of the link twice.
+    const d = deck(file("a.md", "# A\n\n[![i]](b.md)\n\n[i]: i.png\n"), file("b.md", "# B\n"));
+    expect(d.markdown).toContain("[![i][doc1-1-1]](#b~b)\n");
+  });
+
   test("a percent-encoded anchor finds its heading", () => {
     const d = deck(
       file("a.md", "# Größe\n\n[1](#gr%C3%B6%C3%9Fe) [2](#größe) [3](#%) [4](%.md)\n"),
@@ -520,6 +526,22 @@ describe("an unfinished file ends where it ends", () => {
     const html = documentHtml(d.root);
     expect(html.slice(html.indexOf('<h1 id="user-content-b~b">'))).toBe(alone);
   });
+});
+
+test("the footnotes of two files have headings of their own in the document view", () => {
+  const d = deck(
+    file("a.md", "# A\n\nx[^1]\n\n[^1]: a\n"),
+    file("b.md", "# B\n\nx[^1]\n\n[^1]: b\n"),
+  );
+  const ids = [...documentHtml(d.root).matchAll(/ id="([^"]+)"/g)].map(([, id]) => id);
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
+test("only a comment that stands alone names a file", () => {
+  const root = parseMarkdown("<div><!-- docwalk:file b -->\n\n# A\n");
+  expect([...headingIds(root).values()]).toEqual(["a"]);
+  const spaced = parseMarkdown("<b></b><!-- docwalk:file b -->\n\n# A\n");
+  expect([...headingIds(spaced).values()]).toEqual(["a"]);
 });
 
 test("closing an open fence adds no blank line to the code", () => {
