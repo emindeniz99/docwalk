@@ -224,6 +224,7 @@
   "image_label": "Görsel. Tam ekranda açmak için Enter tuşuna basın.",
   "image_label_alt": "{alt}. Tam ekranda açmak için Enter tuşuna basın.",
   "diagram_remote_image": "başka bir siteden görsel yüklüyor, diyagramlarda buna izin verilmez",
+  "diagram_too_slow": "çizilmesi çok uzun sürdü",
   "doc_add_token": "GitHub erişim anahtarı ekle",
   "doc_damaged_link": "Bu paylaşım bağlantısı bozuk veya eksik.",
   "doc_draft_kept": "Düzenlemeleriniz bu tarayıcıya kaydedilmedi: kaydetmek, daha önce kaydettiğiniz taslağın yerine geçerdi.",

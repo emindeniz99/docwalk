@@ -990,6 +990,16 @@ smallest first; each needs a failing test before code:
   view at another Fit and cut its pages elsewhere than the presenter (up to
   27 of 42 pages). Open: print, PNG and the diagram tour still wait for a
   hung font with no bound.
+- Mixed diagrams, fixed 2026-12-24 on `fix/mermaid-race` (decision 216,
+  merged): the hidden deck and the document view or the map parsed into
+  Mermaid's shared state at once, so Git graphs and architecture diagrams
+  showed an error and other types could show another diagram's title or nodes.
+  Diagrams now draw one at a time. Open: the owner has not confirmed the 20 s
+  limit; Mermaid 13.0.0 (2026-12-16) drops the `mermaidAPI` that docwalk
+  parses and draws with, so the upgrade needs another way to refuse remote
+  images; an event modeling diagram shows its boxes without their text (found
+  on the way, not fixed): Mermaid writes them as `foreignObject`, which the
+  SVG sanitizer removes without a note, against rule 3.
 - Flaky math tests, fixed 2026-12-23 on the same branch: "the next formula
   draws on a new worker" (`mathRender.browser.test.ts`) and "a formula after
   one that overran still draws" (`math.browser.test.ts`) gave a healthy
