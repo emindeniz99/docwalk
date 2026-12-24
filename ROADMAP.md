@@ -1047,15 +1047,18 @@ smallest first; each needs a failing test before code:
   map's frames.
 - Agents and comments, built 2026-12-23 on `feat/mcp-comments` (decision
   212, not merged; the row waits for the owner): `list_comments`,
-  `propose_comment` and `point_at` in `docwalk-mcp`, a "Share comments with
-  agents" switch, proposals in the comments panel. Checked by hand against a
+  `propose_comment` and `point_at` in `docwalk-mcp`, proposals in the comments
+  panel, and since the security review of 2026-12-24 a consent per agent with a
+  code to compare, in place of one switch for the room. Checked by hand against a
   build of 9540aa5: the old docwalk-mcp with the new app, the new one with the
   old app (it says the app may be older after 15 s), an old follower with the
   new presenter. Tests: `e2e/mcp.spec.ts` and the files row 212 names. Open:
-  a consent per agent, which an answer only that agent can read would need;
-  the agent is not told whether the presenter added its comment; `quote`
-  once 208 is merged: fill it in `placeOf` (`src/comments/forAgents.ts`) and
-  the tools show it.
+  the agent is not told whether the presenter added its comment; an agent
+  cannot propose a comment on words (208), nor point at words; `state` and
+  `result` messages under the control key are still unsigned (73), so another
+  holder of the phone remote link can tell an agent a wrong slide or a wrong
+  refusal; the question shows in the main tab only, not in the presenter
+  window, which the audience does not see.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag

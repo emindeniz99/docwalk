@@ -81,19 +81,37 @@ protects:
   cost, and answers hellos with at most one state per 250 ms. The join links
   appear once the presenter's socket is open, and a presenter whose room
   someone else reached first moves to a new room. Agent writes apply only
-  while the presenter has switched on "Allow agent edits". Comments leave
-  the presenter's browser only while "Share comments with agents" is on for
-  the open document: the text and place of open ones, without names, sealed
-  under the control key and signed, so a follower cannot read them and another
-  holder of the control link cannot forge them to an agent. A comment an agent
+  while the presenter has switched on "Allow agent edits". A comment an agent
   proposes is plain text on the presenter's page until they add it. The box an
   agent points with is a `rect` stroke the presenter's tab makes and signs.
+- **Comments, from everyone in the room but one agent.** Only an agent the
+  presenter allowed can read them, and only for the document that was open
+  then: the text and place of open comments, the words a comment is about,
+  no names and no resolved ones. Each agent asks for itself. It sends an ECDH
+  P-256 public key, the presenter's tab answers with one of its own, signed,
+  and both derive (HKDF-SHA-256, bound to the room, the presenter's
+  connection, the question and both keys) an AES-256-GCM key for each
+  direction and a code of six digits. The presenter allows the agent whose
+  own output shows the same code (decision 212). Another holder of the
+  control link who listens cannot read the comments or the requests about
+  them, and one who asks shows another code, whatever name it uses: its key is
+  fixed before the presenter's is made, so it cannot search for one that gives
+  a matching code. Each question is one chance in a million, at most 3 wait
+  and at most 20 agents can ask about one opened document. A yes ends when the
+  presenter takes it back, opens another document, closes the room or reloads.
 
 Known limits, by design:
 
 - Anyone holding a room's control link can read the document and steer the
-  deck, and can read the open comments while the presenter shares them with
-  agents. Share it like a password.
+  deck, and can ask for the comments under any name. Share it like a
+  password.
+- The code protects a presenter who compares it. An agent the presenter allowed
+  without looking, or on the word of a model that a document told to show
+  another code, reads the comments: compare with the tool's own result.
+- An allowed agent has the comments. It may send them to its AI service, and
+  taking the yes back does not take back what it read.
+- A holder of the control link can fill the three questions that wait and so
+  keep the presenter's agent from asking until the presenter refuses them.
 - An agent reads text that others wrote. The tools tell it to treat the
   document and the comments as data, and a model can fail to do so.
 - Followers share one view key, but they take state only when the

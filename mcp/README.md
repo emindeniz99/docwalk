@@ -20,8 +20,8 @@ anything.
 | `goto_slide`      | Moves the deck to an address (`retries/2`), a section id (`retries`) or a slide number (`3`).                                                                                                         |
 | `next_slide`      | Steps forward as the phone remote's Next does: the next page of the deck, or the next frame while the presenter shows the map view.                                                                   |
 | `previous_slide`  | Steps back the same way.                                                                                                                                                                              |
-| `list_comments`   | Returns the open comments as JSON: the heading or diagram node each is on, and its text. No names and no resolved comments.                                                                           |
-| `propose_comment` | Offers the presenter a comment on a heading or a diagram node. It waits in their comments panel until they add or drop it.                                                                            |
+| `list_comments`   | Returns the open comments as JSON: the heading or diagram node each is on, the words it is about, and its text. No names and no resolved comments. The presenter allows the agent first.              |
+| `propose_comment` | Offers the presenter a comment on a heading or a diagram node. It waits in their comments panel until they add or drop it. The presenter allows the agent first.                                      |
 | `point_at`        | Draws a box for 5 seconds around a heading, a diagram, a node, a code block or a line of code, on the presenter's screen and every follower's. The deck does not move.                                |
 
 Reading and moving work as soon as the agent is in the room. Writing works
@@ -30,14 +30,33 @@ control dialog. The switch is off in every new room and after a reload. Each
 applied write shows a notice naming the agent, and the dialog keeps the last
 one ("Last changed by claude-code at 14:03").
 
-`list_comments` and `propose_comment` work only while the presenter has
-**Share comments with agents** switched on in the same dialog. That switch is
-off in every new room, after a reload and for every other document the
-presenter opens; while it is on, the status bar says "Agents can read your
-comments". A comment you propose carries your agent's name and "(agent)" once
-the presenter adds it. `point_at` needs no switch. When the place is on
-another slide, it says which one, so the agent can call `goto_slide` and point
-again. It draws at most one box a second.
+`list_comments` and `propose_comment` need the presenter's yes for this very
+agent, which they ask for by themselves:
+
+1. The first call reads nothing. Its result tells your user what docwalk asks
+   and shows a code of six digits, such as `482 913`.
+2. docwalk names the agent, shows the code it has for it, and offers **Allow**
+   and **Refuse** in the Remote control dialog. A notice leads there; while
+   slides or the map are presented the question waits.
+3. Press **Allow** if both codes are the same, then call the tool again.
+
+Only the agent you allowed can then read the comments. Another code under your
+agent's name means that someone else who has the phone remote link is asking:
+press **Refuse**. Compare with the tool's result as your client shows it, not
+with what the model says about it.
+
+An allowed agent reads the text of the open comments on the document that is
+open now, the place each is on and the words it is about, and it may send them
+to its AI service. Names and resolved comments stay in the browser. The yes
+ends with **Stop sharing** in the dialog, when the presenter opens another
+document (also one of the same name), closes the room or reloads the page, and
+when docwalk-mcp restarts; the next call asks again with a new code. The status
+bar says how many agents can read the comments.
+
+A comment you propose waits in the comments panel, and carries your agent's
+name and "(agent)" once the presenter adds it. `point_at` asks for nothing.
+When the place is on another slide, it says which one, so the agent can call
+`goto_slide` and point again. It draws at most one box a second.
 
 Name a place as the Markdown reads. A heading is its GitHub anchor
 (`## Retry budget` is `retry-budget`), a node is the id in the Mermaid source,
@@ -65,9 +84,9 @@ diagram focus view go to followers under the view key, so an agent never
 receives them.
 
 The link contains the room key. Anyone who has it can follow the deck, move
-it, and, with agent edits on, replace the document. While comments are
-shared, they can read those too. Keep it out of files
-that are committed or shared: use the local or user scope of your client's
+it, read the document and, with agent edits on, replace it. They cannot read
+the comments without a yes of their own. Keep it out of files that are
+committed or shared: use the local or user scope of your client's
 MCP config, never a project file in git.
 
 ## Run it
@@ -126,11 +145,18 @@ cannot replay an old write or an old slide. The presenter's sender id starts
 with a signed epoch for each connection. With a link that carries the state
 key (`p=`), once the agent has a state from the presenter's current
 connection it drops the signed states of earlier ones, such as the tab
-before a reload (decision 170). The presenter signs the comments it sends,
-and the server drops comments without that signature, so another holder of
-the link cannot put words into them. A link without `p=` lists none
-(decision 212). Agent
-messages are addressed: requests carry the agent's id, answers carry it back,
+before a reload (decision 170).
+
+Everything about the comments travels under keys that this process and the
+presenter's tab alone hold (decision 212, `../src/remote/consent.ts`). The
+process makes an ECDH P-256 key pair when it starts and sends the public key;
+the presenter's tab answers with one of its own, signed with the room's state
+key; HKDF-SHA-256 turns the shared secret into an AES-256-GCM key for each
+direction and the code. The presenter signs every frame it sends there, and
+the server drops the others. A link without `p=` cannot check a signature, so
+the comment tools refuse it.
+
+Agent messages are addressed: requests carry the agent's id, answers carry it back,
 and other participants drop answers that are not theirs. The relay drops
 frames over 16 KB, so a document, a slide list or comments larger than that travel as
 deflated, encrypted parts (`../src/remote/parts.ts`) that only the addressee

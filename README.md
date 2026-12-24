@@ -155,8 +155,9 @@ In full mode, a coding agent can read the presenter's document, move the
 deck, box a diagram node or a line of code on every screen and, once the
 presenter allows it, edit the document through
 [`docwalk-mcp`](./mcp/README.md), a local MCP server that joins the room with
-its encrypted link. With a second permission it reads the open comments and
-proposes its own, which wait until the presenter adds them.
+its encrypted link. Each agent asks before it reads the open comments: you
+compare a code and allow that agent alone. It can then propose comments of its
+own, which wait until you add them.
 
 ## Use it
 

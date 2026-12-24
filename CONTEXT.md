@@ -14,7 +14,7 @@ by default; the switch is this browser's, in `localStorage` (183). Code:
 **Agent**: a coding agent in a room through `docwalk-mcp`. It may read the
 document and move the deck; it changes the document only while the
 presenter has **agent edits** on (59, 67), and reads or proposes comments
-only while **shared comments** is on (212). Code: `RoomAgent`, `answerAgent`.
+only with a **comment consent** (212). Code: `RoomAgent`, `answerAgent`.
 
 **Agent edits**: the "Allow agent edits" switch in the remote dialog. Off in
 every new room and after a reload (67).
@@ -42,6 +42,12 @@ It becomes the cover slide. Code: `findTitleHeading`.
 
 **Breadcrumb**: the trail of parent headings shown on a slide, such as
 `Failure handling › Retries` (15, 17).
+
+**Comment consent**: the presenter's yes for one agent to read the comments of
+the opened document and propose some (212). The agent asks, both sides show a
+**code** of six digits, and the presenter allows, refuses or stops sharing in
+the remote dialog. It ends with the document, the room and a reload. Code:
+`CommentConsents`, `deriveConsent`, `AgentQuestion`.
 
 **Continuation slide**: a slide pagination created from an overflowing
 section. Its title carries "· continued"; a table on it repeats its header
@@ -209,11 +215,6 @@ Code: `applySelection`, `SectionPicker`.
 (canvas mode), opened from the diagram focus view. It lives in the browser,
 keyed by document and diagram source, and never changes the Markdown (54, 64).
 
-**Shared comments**: the "Share comments with agents" switch in the remote
-dialog, for one room and one document; off in a new room and after a reload
-(212). Agents then read the open comments' text and place. Code:
-`commentsForAgent`, `shareComments`.
-
 **Sidecar**: `<name>.comments.json`, the file a document's comments export
 to and import from (55). The share link carries the same JSON.
 
@@ -332,6 +333,7 @@ Add a row here before introducing a new one.
 | editor                      | düzenleyici                 | CodeMirror and Monaco keep their names     |
 | token                       | erişim anahtarı             | "anahtar" once the context is clear        |
 | agent, room                 | ajan, oda                   |                                            |
+| allow, refuse (an agent)    | izin ver, reddet            | "Paylaşmayı durdur" takes a yes back       |
 | export, import              | dışa aktar, içe aktar       |                                            |
 | footer, title in footer     | altbilgi, altbilgide başlık | the Export menu's checkbox (181)           |
 | load                        | yükle                       |                                            |
