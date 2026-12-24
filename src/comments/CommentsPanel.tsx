@@ -45,7 +45,6 @@ import { m } from "../paraglide/messages.js";
 import { IconButton } from "../shell/IconButton";
 import {
   anchorKey,
-  currentAnchor,
   currentKey,
   diagramKey,
   resolveAnchor,
@@ -252,11 +251,10 @@ function PanelBody({
   const [show, setShow] = useState<"open" | "resolved">("open");
   const titleRef = useRef<HTMLHeadingElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  // The words of a comment picked for another text of the document mean nothing in this one.
-  const words =
-    focusAnchor?.kind === "heading" && currentAnchor(focusAnchor, index)
-      ? focusAnchor.quote
-      : undefined;
+  const words = focusAnchor?.kind === "heading" ? focusAnchor.quote : undefined;
+  // An edit can take the words away while the comment on them is being written.
+  const wordsGone =
+    focusAnchor !== null && resolveAnchor(focusAnchor, index, nodes).status === "orphaned";
   const opensOnWords = useRef(words !== undefined);
   useEffect(() => {
     // Opened to write about words: the text box has the focus already.
@@ -395,6 +393,7 @@ function PanelBody({
         options={options}
         initial={focusAnchor ?? defaultAnchor}
         words={words}
+        wordsGone={wordsGone}
         onDropWords={onWordsDone}
         drafts={drafts}
         onAdded={() => {
@@ -570,6 +569,7 @@ function AddComment({
   options,
   initial,
   words,
+  wordsGone,
   onDropWords,
   drafts,
   onAdded,
@@ -581,6 +581,8 @@ function AddComment({
   initial: Anchor | null;
   /** The selected words the new comment is about (decision 208), while its heading is picked. */
   words: Quote | undefined;
+  /** The words, or their heading, are no longer in the document: the comment will be orphaned. */
+  wordsGone: boolean;
   onDropWords: () => void;
   drafts: Drafts;
   onAdded: () => void;
@@ -617,14 +619,15 @@ function AddComment({
     // The words are still selected, and a box that had the focus all along would not take typing.
     box?.setSelectionRange(box.value.length, box.value.length);
   }, [words]);
+  const chosen = picked && options.has(picked) ? picked : null;
+  const quote = chosen === null || chosen === initialKey ? words : undefined;
   const key =
-    (picked && options.has(picked) ? picked : null) ??
+    chosen ??
     (initialKey && options.has(initialKey) ? initialKey : null) ??
-    headings[0]?.key ??
-    diagramNodes[0]?.key ??
-    null;
-  const target = key ? options.get(key) : undefined;
-  const quote = key === initialKey ? words : undefined;
+    // The heading of the words is gone: no other one takes the comment in its place.
+    (quote ? null : (headings[0]?.key ?? diagramNodes[0]?.key ?? null));
+  // `initial` is the heading of the words, and holds them.
+  const target = quote ? initial : key ? options.get(key)?.anchor : null;
 
   if (options.size === 0) {
     return <p className="docwalk-comments-note">{m.comments_no_anchors()}</p>;
@@ -632,9 +635,7 @@ function AddComment({
 
   const submit = () => {
     if (!target || text.trim() === "") return;
-    const anchor: Anchor =
-      quote && target.anchor.kind === "heading" ? { ...target.anchor, quote } : target.anchor;
-    if (api.add(anchor, text)) {
+    if (api.add(target, text)) {
       setText("");
       // The Add button disables once the text clears, and a disabled button
       // drops focus to <body> (outside the sheet's dialog): keep it here,
@@ -660,7 +661,11 @@ function AddComment({
         <Label className="docwalk-overline">{m.comments_about()}</Label>
         <Button className="docwalk-select-button">
           {/* The label only: a node's "Diagram 1 under …" detail belongs to the list. */}
-          <SelectValue>{({ selectedText }) => selectedText}</SelectValue>
+          <SelectValue>
+            {({ selectedText }) =>
+              selectedText || (initial?.kind === "heading" ? `#${initial.slug}` : "")
+            }
+          </SelectValue>
           <ChevronDown size={16} aria-hidden="true" />
         </Button>
         <Popover className="docwalk-popover docwalk-comments-popover">
@@ -707,6 +712,7 @@ function AddComment({
           <div id={wordsId}>
             <p className="docwalk-overline">{m.comments_about_words()}</p>
             <q>“{quote.text}”</q>
+            {wordsGone && <p className="docwalk-comments-note">{m.comments_words_gone()}</p>}
           </div>
           <IconButton
             label={m.comments_drop_words()}

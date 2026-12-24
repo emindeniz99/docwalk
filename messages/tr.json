@@ -685,5 +685,6 @@
   "ws_zip_too_large": "Zip dosyası {mb} MB sınırından büyük.",
   "ws_zip_too_many": "Zip dosyasında {count} girdiden fazlası var.",
   "ws_zip_unpacked_too_large": "Zip dosyası açıldığında {mb} MB sınırını aşıyor.",
+  "comments_words_gone": "Bu sözcükler artık metinde yok. Yorum, Sahipsiz altında listelenecek.",
   "comments_would_delete": "{count, plural, other {Ayrıca buradaki yorumlarınızdan # tanesini siliyor; siz silmedikçe yerinde kalır.}}"
 }

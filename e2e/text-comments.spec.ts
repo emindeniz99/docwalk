@@ -190,6 +190,45 @@ test("a half-written comment keeps its words when the panel closes (decision 135
   await expect(box).toBeFocused();
 });
 
+test("words edited away while a comment is written stay with it; another document drops them", async ({
+  page,
+}) => {
+  await openAt(page, "Storage");
+  await select(page, "Redis");
+  await button(page).click();
+  await writeComment(page, "Why Redis?");
+  await expect.poll(() => tinted(page)).toEqual(["Redis"]);
+  await select(page, "one table");
+  await button(page).click();
+  const form = panel(page).locator("form");
+  await panel(page).getByRole("textbox", { name: "New comment" }).fill("Two tables.");
+  // Reading another comment on the way is not dropping the words.
+  const { x, y } = await tintedPoint(page);
+  await page.mouse.click(x, y);
+  await expect(panel(page).locator(".docwalk-comments-item")).toBeFocused();
+  await expect(form).toContainText("“one table”");
+
+  await replaceSource(page, DOC.replace("in one table", "in a log"));
+  await expect(form).toContainText("“one table”");
+  await expect(form).toContainText("no longer in the text");
+  await panel(page).getByRole("button", { name: "Add comment" }).click();
+  await expect(panel(page).getByRole("heading", { name: "Orphaned (1)" })).toBeVisible();
+  await expect(panel(page).getByText("“one table” under #storage")).toBeVisible();
+
+  await outlineItem(page, "Storage").click();
+  await select(page, "every entry");
+  await button(page).click();
+  await expect(form).toContainText("“every entry”");
+  await page.evaluate(
+    (hash) => {
+      location.hash = hash;
+    },
+    new URL(docLink("# Other\n\n## Storage\n\nWe keep every entry here too.\n"), page.url()).hash,
+  );
+  await expect(outlineItem(page, "Other")).toBeVisible();
+  await expect(form).not.toContainText("“every entry”");
+});
+
 test("words edited away orphan the comment with its words; words that come back take it back", async ({
   page,
 }) => {

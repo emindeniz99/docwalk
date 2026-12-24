@@ -685,5 +685,6 @@
   "ws_zip_too_large": "The zip file is larger than {mb} MB.",
   "ws_zip_too_many": "The zip file has more than {count} entries.",
   "ws_zip_unpacked_too_large": "The zip file unpacks to more than {mb} MB.",
+  "comments_words_gone": "These words are no longer in the text. The comment will be listed under Orphaned.",
   "comments_would_delete": "{count, plural, one {It also deletes # of your comments here; it stays unless you delete it.} other {It also deletes # of your comments here; they stay unless you delete them.}}"
 }

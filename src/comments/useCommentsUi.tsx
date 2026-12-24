@@ -36,6 +36,8 @@ const SHEET = "(max-width: 900px)";
 
 const NO_NODES: DiagramNodes = new Map();
 
+const hasWords = (anchor: Anchor) => anchor.kind === "heading" && anchor.quote !== undefined;
+
 /** The heading an anchor's words are under, without the words. */
 const headingOf = ({ slug }: Extract<Anchor, { kind: "heading" }>): Anchor => ({
   kind: "heading",
@@ -98,8 +100,9 @@ export function useCommentsUi({
 
   const show = useCallback((next: boolean, anchor: Anchor | null = null) => {
     if (next) setMounted(true);
-    // Words picked for a comment wait with its text while the panel is closed (decision 135).
-    setFocusAnchor((had) => anchor ?? (had?.kind === "heading" && had.quote ? had : null));
+    // Words picked for a comment wait with its text (decision 135) until they are used, dropped
+    // or replaced by others: a heading in their place would change what the text is about.
+    setFocusAnchor((had) => (had && hasWords(had) && !(anchor && hasWords(anchor)) ? had : anchor));
     setFocusComment(null);
     setShownWords(null);
     setOpen(next);
@@ -125,6 +128,14 @@ export function useCommentsUi({
       [setNotice, show],
     ),
   });
+
+  // Another document drops the words in hand, as the panel drops its text (decision 135); a key
+  // that arrives is this document's first.
+  const [wordsKey, setWordsKey] = useState(api.key);
+  if (wordsKey !== api.key) {
+    setWordsKey(api.key);
+    if (wordsKey !== null) setFocusAnchor(null);
+  }
 
   // The first page with an emoji loads the list; from then on a comment's words hold them too (208).
   const emoji = loadedEmoji();

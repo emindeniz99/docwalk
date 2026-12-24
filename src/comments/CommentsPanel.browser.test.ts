@@ -519,6 +519,7 @@ describe("a comment on selected words (decision 208)", () => {
     open(picked);
     expect(document.activeElement).toBe(box());
     const about = document.getElementById(box().getAttribute("aria-describedby")!);
+    // Nothing about lost words while they are there.
     expect(about?.textContent).toBe("About these words“one table”");
     await write("Two.");
     expect(added).toHaveBeenCalledWith(picked, "Two.");
@@ -544,12 +545,25 @@ describe("a comment on selected words (decision 208)", () => {
     expect(document.activeElement).toBe(box());
   });
 
-  test("words that are no longer in the document are not offered", async () => {
-    // The document changed, or another one opened, while the panel stood open.
+  test("words an edit took away stay with the comment, and the form says they are gone", async () => {
+    // Without them the half-written text would be posted about the whole section.
     open(picked, [], "We split entries by month.");
-    expect(document.querySelector(".docwalk-comments-words")).toBeNull();
+    const about = document.getElementById(box().getAttribute("aria-describedby")!);
+    expect(about?.textContent).toContain("“one table”");
+    expect(about?.textContent).toContain("no longer in the text");
     await write("Hm.");
-    expect(added).toHaveBeenCalledWith({ kind: "heading", slug: "goals" }, "Hm.");
+    expect(added).toHaveBeenCalledWith(picked, "Hm.");
+  });
+
+  test("so do words whose heading was renamed: no other heading takes the comment", async () => {
+    const lost: Anchor = { kind: "heading", slug: "aims", quote };
+    open(lost);
+    expect(document.querySelector(".docwalk-select-button")?.textContent).toBe("#aims");
+    expect(document.querySelector(".docwalk-comments-words")?.textContent).toContain(
+      "no longer in the text",
+    );
+    await write("Hm.");
+    expect(added).toHaveBeenCalledWith(lost, "Hm.");
   });
 
   test("a comment shows its words as text, and pressing them goes there; an orphaned one says what it lost", async () => {
