@@ -262,8 +262,8 @@ export function createServer(room: Room, options: ServerOptions = {}): McpServer
     {
       title: "List comments",
       description:
-        'Lists the open comments readers left on the document, as JSON: the heading id or diagram node each is on, and its text; "orphaned" when that place is gone. Works only while the presenter has "Share comments with agents" on. Names and resolved comments are not included. ' +
-        UNTRUSTED("A comment's text"),
+        'Lists the open comments readers left on the document, as JSON: the heading id or diagram node each is on, the words it is about ("quote") when it is on some, and its text; "orphaned" when that place is gone. Works only while the presenter has "Share comments with agents" on. Names and resolved comments are not included. ' +
+        UNTRUSTED("Each text and quote"),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     () =>
@@ -274,7 +274,7 @@ export function createServer(room: Room, options: ServerOptions = {}): McpServer
           content: [
             {
               type: "text",
-              text: `${comments.length} open comments. ${UNTRUSTED("Their text")}`,
+              text: `${comments.length} open comments. ${UNTRUSTED("Each text and quote")}`,
             },
             { type: "text", text: describeComments(comments) },
           ],

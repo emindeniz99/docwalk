@@ -12,6 +12,7 @@ import {
   type AnchorIndex,
   type DiagramNodes,
 } from "./anchors";
+import { cutQuote } from "./quotes";
 import type { Anchor, DocComment } from "./types";
 
 /** What the shell hands to the presenter's side of the room. */
@@ -24,9 +25,13 @@ export interface AgentComments {
   propose: (place: AgentPlace, text: string, name: string) => AgentError | null;
 }
 
+/** Words a comment is about are other people's text, as the comment is (decision 208). */
 function placeOf(anchor: Anchor): AgentPlace {
   return anchor.kind === "heading"
-    ? { heading: anchor.slug }
+    ? {
+        heading: anchor.slug,
+        ...(anchor.quote ? { quote: cutQuote(anchor.quote.text) } : {}),
+      }
     : { heading: anchor.heading, diagram: anchor.diagram + 1, node: anchor.node };
 }
 

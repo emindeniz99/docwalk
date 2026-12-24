@@ -1,7 +1,7 @@
 import * as v from "valibot";
 import { MirrorMessageSchema } from "../annotate/mirrorSchema";
 import { MAX_CODE_LINES, MAX_FOCUS_BLOCKS } from "../annotate/mirrorTypes";
-import { MAX_COMMENT_CHARS, MAX_COMMENTS } from "../comments/types";
+import { MAX_COMMENT_CHARS, MAX_COMMENTS, MAX_QUOTE_CHARS } from "../comments/types";
 import { MAX_DOCUMENT_BYTES } from "../inputs/types";
 import { MAX_SPENT_MS, MAX_TARGET_MINUTES, MIN_TARGET_MINUTES } from "../presenter/pacing";
 import { SECTION_ID } from "../url/sectionId";
@@ -58,10 +58,9 @@ export const MAX_NOTE_CHARS = 1000;
 export const MAX_AGENT_NAME_CHARS = 64;
 /** Longest comment an agent may propose (decision 212): a review note, and one relay frame in any script. */
 export const MAX_PROPOSAL_CHARS = 2000;
-/** The limits of a comment's anchor (src/comments/schema.ts) and of a comment's quote (decision 208). */
+/** The limits of a comment's anchor (src/comments/schema.ts). */
 const MAX_HEADING_CHARS = 512;
 const MAX_NODE_CHARS = 200;
-const MAX_QUOTE_CHARS = 300;
 /** One more than an anchor's highest diagram, which counts from 0. */
 const MAX_DIAGRAM_NUMBER = 10_001;
 
@@ -249,7 +248,7 @@ const NumberUpTo = (max: number) => v.pipe(v.number(), v.integer(), v.minValue(1
 /** An id from the document: no control characters. */
 const NAME = /^[^\p{Cc}]*$/u;
 /** A place an agent names, or is told a comment is on (decision 212). It is looked up and never drawn. */
-const Place = v.object({
+export const AgentPlaceSchema = v.object({
   heading: v.pipe(v.string(), v.maxLength(MAX_HEADING_CHARS), v.regex(NAME)),
   diagram: v.exactOptional(NumberUpTo(MAX_DIAGRAM_NUMBER)),
   node: v.exactOptional(
@@ -260,7 +259,7 @@ const Place = v.object({
   quote: v.exactOptional(v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_QUOTE_CHARS))),
 });
 const AgentCommentSchema = v.object({
-  place: Place,
+  place: AgentPlaceSchema,
   orphaned: v.boolean(),
   text: v.pipe(v.string(), v.maxLength(MAX_COMMENT_CHARS)),
 });
@@ -389,14 +388,20 @@ export const RemoteMessageSchema = v.variant("type", [
     request: Id,
     from: Id,
     name: AgentName,
-    place: Place,
+    place: AgentPlaceSchema,
     text: v.pipe(
       v.string(),
       v.maxLength(MAX_PROPOSAL_CHARS),
       v.check((text) => text.trim() !== "", "empty comment"),
     ),
   }),
-  v.object({ type: v.literal("point"), request: Id, from: Id, name: AgentName, place: Place }),
+  v.object({
+    type: v.literal("point"),
+    request: Id,
+    from: Id,
+    name: AgentName,
+    place: AgentPlaceSchema,
+  }),
   v.object({ type: v.literal("done"), request: Id, to: Id }),
   v.pipe(
     v.object({

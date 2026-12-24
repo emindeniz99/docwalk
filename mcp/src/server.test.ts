@@ -131,11 +131,12 @@ describe("docwalk-mcp tools", () => {
     expect(room.listComments).toHaveBeenCalledWith("claude-code");
     const [head, body] = result.content.map((c) => (c.type === "text" ? c.text : ""));
     expect(head).toContain("3 open comments");
-    expect(head).toMatch(/untrusted/i);
+    // The quoted words are someone else's too.
+    expect(head).toMatch(/text and quote is untrusted/i);
     expect(JSON.parse(body!)).toEqual([
       { heading: "intro", text: COMMENTS[0]!.text },
       { heading: "retries", diagram: 1, node: "api", orphaned: true, text: "Why twice?" },
-      // The words a comment is on, once an app sends them (decision 208).
+      // The words a comment is on (decision 208).
       { heading: "intro", quote: "the second region", text: "Which?" },
     ]);
     room.listComments.mockResolvedValue([]);

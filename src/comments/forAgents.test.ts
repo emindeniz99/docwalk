@@ -1,4 +1,6 @@
+import * as v from "valibot";
 import { describe, expect, test } from "vitest";
+import { AgentPlaceSchema } from "../remote/crypto";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { buildAnchorIndex, diagramKey, type DiagramNodes } from "./anchors";
 import { anchorFor, commentsForAgent } from "./forAgents";
@@ -86,6 +88,25 @@ describe("the comments an agent reads", () => {
       { place: { heading: "removed" }, orphaned: true, text: "gone" },
       { place: { heading: "flow", diagram: 1, node: "zz" }, orphaned: true, text: "no such node" },
     ]);
+  });
+
+  test("a comment on selected words says which, and no more of the text around them (decision 208)", () => {
+    // The words come from the document or from whoever sent the comment, so they are cut to what
+    // the room's schema takes: a longer one would lose the agent the whole answer.
+    const quote = (text: string) =>
+      at("c", {
+        anchor: { kind: "heading", slug: "goals", quote: { text, before: "x", after: "y" } },
+      });
+    const places = commentsForAgent(
+      [quote("Ship it twice"), quote("w".repeat(299) + "🤖")],
+      index,
+      nodes,
+    ).map((c) => c.place);
+    expect(places).toEqual([
+      { heading: "goals", quote: "Ship it twice" },
+      { heading: "goals", quote: "w".repeat(299) },
+    ]);
+    for (const place of places) expect(v.is(AgentPlaceSchema, place)).toBe(true);
   });
 
   test("a diagram that moved is named where it is now (decision 96)", () => {

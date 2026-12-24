@@ -130,7 +130,7 @@ export function search(
 }
 
 /** Cuts words that are too long at the last space that fits, or between two characters when there is none. */
-function cut(words: string): string {
+export function cutQuote(words: string): string {
   if (words.length <= MAX_QUOTE_CHARS) return words;
   const space = words.lastIndexOf(" ", MAX_QUOTE_CHARS);
   if (space > 0) return words.slice(0, space);
@@ -146,7 +146,7 @@ function cut(words: string): string {
  */
 export function quoteAt(text: string, start: number, end: number): Quote | null {
   const picked = text.slice(start, end);
-  const words = cut(picked.trim());
+  const words = cutQuote(picked.trim());
   if (words === "") return null;
   const from = start + picked.length - picked.trimStart().length;
   const to = from + words.length;
