@@ -1,9 +1,10 @@
 import { domToBlob } from "modern-screenshot";
+import { slideFonts } from "../deck/measure";
 import { inlineFonts, sameOriginRules } from "./css";
 import { downloadBlob } from "./download";
 import "./export.css";
 import { slideFileName } from "./filename";
-import { buildPage, sameOrigin, settled, slidePlaces } from "./pages";
+import { buildPage, imagesReady, sameOrigin, slidePlaces } from "./pages";
 import type { ExportOptions, ExportSlide } from "./types";
 
 /** A 1x1 transparent GIF: what a refused image renders as. */
@@ -58,6 +59,7 @@ export async function* slidePictures(
   const total = options.slides.length;
   const text = options.slides.map((s) => s.element.textContent ?? "").join("\n");
   const fonts = await inlineFonts(sameOriginRules(document), text, Number.POSITIVE_INFINITY);
+  if (fonts.missing) options.onMissing?.();
 
   const host = document.createElement("div");
   host.className = "docwalk-export-capture";
@@ -72,7 +74,8 @@ export async function* slidePictures(
       onSlide?.(i + 1, total);
       const page = buildPage(document, slide, places[i] ?? null, options, sameOrigin);
       host.replaceChildren(page);
-      await settled(page);
+      await slideFonts(page);
+      if (!(await imagesReady(page))) options.onMissing?.();
       const blob = await domToBlob(page, {
         type: "image/png",
         scale: 2,

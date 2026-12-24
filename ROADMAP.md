@@ -994,8 +994,14 @@ smallest first; each needs a failing test before code:
   failed on CI's Firefox (5 of 27 here under load). A product fault: the deck
   measured before it had asked for its fonts, so a follower opened the code
   view at another Fit and cut its pages elsewhere than the presenter (up to
-  27 of 42 pages). Open: print, PNG and the diagram tour still wait for a
-  hung font with no bound.
+  27 of 42 pages). Open, found 2026-12-24 beside decision 221: two waits
+  outside the slides have no limit, Excalifont in `SketchDialog.tsx` and the
+  code of an exporter on its first use.
+- An image that never answered kept the deck closed, fixed 2026-12-24 on
+  `fix/image-wait` (decision 223; the row waits for the owner). Open: an image
+  loaded with a click on its slide still changes no page breaks, and the next
+  build blocks it again; the document view and the map leave the place of an
+  image that is still loading blank.
 - Mixed diagrams, fixed 2026-12-24 on `fix/mermaid-race` (decision 216,
   merged): the hidden deck and the document view or the map parsed into
   Mermaid's shared state at once, so Git graphs and architecture diagrams
@@ -1011,9 +1017,9 @@ smallest first; each needs a failing test before code:
   - In WebKit an event modeling diagram whose box has data shows the error
     note ("svg element not in render tree") and its source. Mermaid measures
     an empty line as 0 by 0 there and throws; to report upstream.
-  - A diagram's link does nothing in docwalk, and no note says so.
-  - An image of docwalk's own origin (`img` shape data, a sequence actor's
-    `icon`) loses its picture and keeps its label; a remote one gets a note.
+  - A diagram's link (a `click` or `link` line) does nothing in docwalk, and
+    no note says so. Decision 220 recommends a Links button in the diagram's
+    focus view that lists them; it waits for the owner and is not built.
   - A label set smaller to fit its box does not count for "too small to
     read", which goes by the diagram's scale.
 - Flaky math tests, fixed 2026-12-23 on the same branch: "the next formula

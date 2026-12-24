@@ -129,6 +129,15 @@ describe("exportHtml", () => {
     }
   });
 
+  test("an image the deck still waits for says nothing about loading in a file, where nothing loads (decision 223)", async () => {
+    const frame = `<span class="docwalk-loading-frame" data-docwalk-label="Loading image…" data-docwalk-alt="Queue"><img alt="Queue" src="/queue.png"></span>`;
+    const { doc } = await parseExport(deck(slide("a", "Image", `<p>${frame}</p>`)));
+    expect(doc.querySelector(".docwalk-loading-frame")).toBeNull();
+    expect(doc.querySelector("p > img")?.outerHTML).toBe(
+      '<img alt="Queue" class="docwalk-blocked-image">',
+    );
+  });
+
   test("diagrams stay inline SVG with their markers, but lose the button role nothing can press", async () => {
     const { doc } = await parseExport(deck(slide("a", "Diagram", DIAGRAM)));
     const figure = doc.querySelector(".docwalk-diagram");
@@ -307,6 +316,34 @@ describe("exportPng", () => {
     expect(foreignRequests(since)).toEqual([]);
     expect(document.querySelector(".docwalk-export-capture")).toBeNull();
     fetchSpy.mockRestore();
+  });
+
+  test("an image that never arrives leaves its alt text in the picture, and the export says so", async () => {
+    // The fetch filter's own time limit starts only after the wait for the page's images.
+    const decode = HTMLImageElement.prototype.decode;
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(function (
+      this: HTMLImageElement,
+    ) {
+      return this.alt === "Queue" ? new Promise<void>(() => undefined) : decode.call(this);
+    });
+    const onMissing = vi.fn<() => void>();
+    let shown = "";
+    await exportPng(
+      {
+        title: "T",
+        slides: [slide("a", "Image", `<img alt="Queue" src="/favicon.svg">`)],
+        size: SIZE,
+        onMissing,
+      },
+      {
+        save: () => {
+          shown = document.querySelector(".docwalk-export-capture img")!.outerHTML;
+        },
+      },
+    );
+    vi.restoreAllMocks();
+    expect(shown).toBe('<img alt="Queue" class="docwalk-blocked-image">');
+    expect(onMissing).toHaveBeenCalled();
   });
 
   test("while a slide is captured, its links cannot take keyboard focus from the off-screen copy", async () => {
