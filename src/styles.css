@@ -1713,6 +1713,11 @@ kbd {
   min-height: 0;
 }
 
+/* Where a recording puts its Stop button (decision 219); no box of its own, so the bar gains no gap. */
+.docwalk-record-slot {
+  display: contents;
+}
+
 /* Exit shows only while presenting, so it is a stage control: 44px high, lg corners (DESIGN.md, Components). */
 .docwalk-exit {
   min-height: var(--dw-space-target);

@@ -687,5 +687,22 @@
   "ws_zip_too_many": "Zip dosyasında {count} girdiden fazlası var.",
   "ws_zip_unpacked_too_large": "Zip dosyası açıldığında {mb} MB sınırını aşıyor.",
   "comments_words_gone": "Bu sözcükler artık metinde yok. Yorum, Sahipsiz altında listelenecek.",
-  "comments_would_delete": "{count, plural, other {Ayrıca buradaki yorumlarınızdan # tanesini siliyor; siz silmedikçe yerinde kalır.}}"
+  "comments_would_delete": "{count, plural, other {Ayrıca buradaki yorumlarınızdan # tanesini siliyor; siz silmedikçe yerinde kalır.}}",
+  "record_title": "Sunumu videoya kaydet",
+  "record_body": "docwalk slaytları, işaretlerinizi, lazeri ve sesinizi tek bir video dosyasına kaydeder. Konuşmacı notları, yorumlar ve iletiler görüntüye girmez. Dosya bu cihaza kaydedilir, hiçbir yere gönderilmez.",
+  "record_asks": "Tarayıcınız şimdi iki izin isteyecek: bu sekme ve mikrofonunuz. Kayıt bitince docwalk ikisini de bırakır.",
+  "record_continue": "Devam et",
+  "record_asking": "Tarayıcınızın izni bekleniyor…",
+  "record_ready": "Hazır. Kayıt, geçerli slayttan tam ekranda başlar. Bitirmek için çubuktaki Kaydı durdur düğmesine basın ya da sunumdan çıkın; docwalk dosyayı o zaman kaydeder.",
+  "record_start": "Kaydı başlat",
+  "record_stop": "Kaydı durdur",
+  "record_on": "Kayıt sürüyor",
+  "record_tab_refused": "docwalk’un bu sekmeyi kaydetme izni yok. Devam edip izin verin.",
+  "record_other_surface": "Seçtiğiniz bu sekme değildi. Devam edip docwalk’un açık olduğu sekmeyi seçin.",
+  "record_mic_refused": "Bu sayfa için mikrofon engellenmiş. Tarayıcınızın site ayarlarından izin verip devam edin.",
+  "record_mic_missing": "docwalk mikrofon bulamadı. Bir mikrofon bağlayıp devam edin.",
+  "record_failed": "Kayıt başlatılamadı: {reason}",
+  "record_saved": "Kayıt dosyası: {name}",
+  "record_saved_no_mic": "Mikrofon kesildi, kayıt da orada bitti. O ana kadarki dosya: {name}",
+  "record_nothing": "Tarayıcı hiçbir şey kaydetmedi, dosya oluşmadı."
 }

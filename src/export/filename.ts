@@ -34,3 +34,7 @@ export function htmlFileName(title: string): string {
 export function pptxFileName(title: string): string {
   return `${slugify(title) || "docwalk"}.pptx`;
 }
+
+export function recordingFileName(title: string, extension: "mp4" | "webm"): string {
+  return `${slugify(title) || "docwalk"}.${extension}`;
+}

@@ -687,5 +687,22 @@
   "ws_zip_too_many": "The zip file has more than {count} entries.",
   "ws_zip_unpacked_too_large": "The zip file unpacks to more than {mb} MB.",
   "comments_words_gone": "These words are no longer in the text. The comment will be listed under Orphaned.",
-  "comments_would_delete": "{count, plural, one {It also deletes # of your comments here; it stays unless you delete it.} other {It also deletes # of your comments here; they stay unless you delete them.}}"
+  "comments_would_delete": "{count, plural, one {It also deletes # of your comments here; it stays unless you delete it.} other {It also deletes # of your comments here; they stay unless you delete them.}}",
+  "record_title": "Record a walkthrough",
+  "record_body": "docwalk records the slides, your marks and laser, and your voice into one video file. Speaker notes, comments and messages stay out of the picture. The file is saved on this device and sent nowhere.",
+  "record_asks": "Your browser asks for two things next: this tab and your microphone. docwalk releases both when the recording ends.",
+  "record_continue": "Continue",
+  "record_asking": "Waiting for your browser's permission…",
+  "record_ready": "Ready. Recording starts on the current slide, full screen. To end it, press Stop recording in the bar or leave the presentation; docwalk then saves the file.",
+  "record_start": "Start recording",
+  "record_stop": "Stop recording",
+  "record_on": "Recording",
+  "record_tab_refused": "docwalk is not allowed to record this tab. Continue and allow it.",
+  "record_other_surface": "That was not this tab. Continue and pick the tab docwalk is in.",
+  "record_mic_refused": "The microphone is blocked for this page. Allow it in your browser's site settings, then continue.",
+  "record_mic_missing": "docwalk found no microphone. Connect one, then continue.",
+  "record_failed": "The recording could not start: {reason}",
+  "record_saved": "Recording saved: {name}",
+  "record_saved_no_mic": "The microphone stopped, and the recording with it. Saved up to there: {name}",
+  "record_nothing": "The browser recorded nothing, so there is no file."
 }

@@ -1,0 +1,112 @@
+/* ---- Recording a walkthrough (decision 219) ------------------------------ */
+
+/* The browser gives pictures of an element only when it is isolated; without this the recording freezes. */
+.docwalk-deck,
+.docwalk-focus {
+  isolation: isolate;
+}
+
+.docwalk-record-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: grid;
+  align-items: start;
+  justify-items: center;
+  padding-block-start: 10vh;
+  background: var(--dw-color-slide-shadow);
+}
+
+.docwalk-record-modal {
+  box-sizing: border-box;
+  width: min(480px, calc(100% - 2 * var(--dw-space-lg)));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--dw-radius-xl);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 var(--dw-space-xl) var(--dw-space-3xl) var(--dw-color-slide-shadow);
+}
+
+.docwalk-record-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-md);
+  padding: var(--dw-space-xl);
+  outline: none;
+  font-family: var(--dw-type-ui-family);
+  font-size: var(--dw-type-ui-size);
+}
+
+.docwalk-record-dialog p {
+  margin: 0;
+  line-height: var(--dw-type-body-line-height);
+}
+
+.docwalk-record-dialog .docwalk-record-title {
+  margin: 0;
+  font-family: var(--dw-type-heading-family);
+  font-size: var(--dw-type-heading-size);
+  font-weight: var(--dw-type-heading-weight);
+  line-height: var(--dw-type-heading-line-height);
+  letter-spacing: var(--dw-type-heading-letter-spacing);
+}
+
+.docwalk-record-problem {
+  padding: var(--dw-space-sm) var(--dw-space-md);
+  border: 1px solid var(--note-border);
+  border-radius: var(--dw-radius-md);
+  background: var(--note-bg);
+  color: var(--note-fg);
+}
+
+.docwalk-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--dw-space-sm);
+}
+
+.docwalk-record-actions .docwalk-button {
+  min-height: var(--dw-space-target);
+}
+
+/* On the presenter's screen for the whole recording, over a focus view too (z-index 1000). */
+.docwalk-record-mark {
+  position: fixed;
+  inset-block-end: calc(var(--dw-space-md) + env(safe-area-inset-bottom));
+  inset-inline-start: calc(var(--dw-space-md) + env(safe-area-inset-left));
+  z-index: 1001;
+  pointer-events: none;
+}
+
+.docwalk-record-mark[data-on] {
+  padding: var(--dw-space-xs) var(--dw-space-md);
+  border: 1px solid var(--dw-color-stage-border);
+  border-radius: var(--dw-radius-full);
+  background: var(--dw-color-stage-raised);
+  color: var(--dw-color-stage-ink);
+  font-size: var(--dw-type-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.docwalk-record-dot {
+  margin-inline-end: var(--dw-space-sm);
+  color: var(--dw-color-primary);
+}
+
+.docwalk-record-spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The bar is dark in both themes, as for its other stage controls. */
+.docwalk-record-stop {
+  --focus: var(--dw-color-focus-dark);
+  --surface: var(--dw-color-stage-raised);
+  --fg: var(--dw-color-stage-ink);
+  --border-strong: var(--dw-color-stage-border);
+}

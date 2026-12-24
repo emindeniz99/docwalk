@@ -1,0 +1,211 @@
+/**
+ * The capture behind a recorded walkthrough (decision 219): this tab, narrowed
+ * to one element, and the microphone, drawn and encoded into one file in memory.
+ * Nothing here sends anything anywhere (rule 8).
+ */
+
+/** The parts of Element Capture and MediaRecorder that TypeScript's DOM library does not describe yet. */
+interface RestrictionTargets {
+  RestrictionTarget: { fromElement(element: Element): Promise<unknown> };
+}
+interface TabTrack extends MediaStreamTrack {
+  /** Missing on the track of a window or a screen. */
+  restrictTo?: (target: unknown) => Promise<void>;
+}
+interface TabOptions extends DisplayMediaStreamOptions {
+  preferCurrentTab: boolean;
+  selfBrowserSurface: "include";
+  surfaceSwitching: "exclude";
+}
+interface RecorderOptions extends MediaRecorderOptions {
+  videoKeyFrameIntervalDuration: number;
+}
+
+export type RecordProblem = "tab-refused" | "other-surface" | "mic-refused" | "mic-missing";
+
+export class RecordError extends Error {
+  readonly problem: RecordProblem;
+  constructor(problem: RecordProblem) {
+    super(problem);
+    this.problem = problem;
+  }
+}
+
+/** What ended by itself: the tab (the browser's Stop sharing), the microphone, or the recorder. */
+export type EndedBy = "tab" | "microphone" | "recorder";
+
+export interface Walkthrough {
+  blob: Blob;
+  extension: "mp4" | "webm";
+}
+
+export interface Capture {
+  /** The element the picture shows from now on. */
+  show(element: Element): void;
+  /** Starts the recording, once the picture is the stage as it stands now. */
+  record(): Promise<void>;
+  /** Ends the recording, lets go of the tab and the microphone, and gives the file; null without a recording. */
+  finish(): Promise<Walkthrough | null>;
+}
+
+const WIDTH = 1920;
+const HEIGHT = 1080;
+const FPS = 30;
+const VIDEO_BITS = 4_000_000;
+/** Chrome writes an MP4 out at key frames; at its default, 100 frames, still slides kept 68 s back. */
+const KEY_FRAME_MS = 5000;
+/** A still slide gives no frames; one a second keeps the picture as long as the voice. */
+const STILL_MS = 1000;
+const CATCH_UP_MS = 2000;
+
+/** Best first: MP4 opens everywhere; AAC is missing from Chrome on Linux. */
+const TYPES = [
+  "video/mp4;codecs=avc1.640028,mp4a.40.2",
+  "video/mp4;codecs=avc1.640028,opus",
+  "video/webm",
+];
+
+const named = (error: unknown, ...names: string[]) =>
+  error instanceof DOMException && names.includes(error.name);
+
+/**
+ * Asks for this tab, then for the microphone, and lets go of everything when
+ * either is refused. `onEnded` hears a track that ends by itself.
+ */
+export async function openCapture(
+  stage: Element,
+  onEnded: (by: EndedBy) => void,
+): Promise<Capture> {
+  const options: TabOptions = {
+    video: { frameRate: FPS },
+    audio: false,
+    preferCurrentTab: true,
+    selfBrowserSurface: "include",
+    surfaceSwitching: "exclude",
+  };
+  const tab = await navigator.mediaDevices.getDisplayMedia(options).catch((error: unknown) => {
+    throw named(error, "NotAllowedError") ? new RecordError("tab-refused") : error;
+  });
+  const [picture] = tab.getVideoTracks() as [TabTrack];
+  const tracks: MediaStreamTrack[] = [picture];
+  const letGo = () => {
+    for (const track of tracks) track.stop();
+  };
+  const restrict = async (element: Element) => {
+    const { RestrictionTarget } = globalThis as unknown as RestrictionTargets;
+    const target = await RestrictionTarget.fromElement(element);
+    // Only a track of this very tab takes the restriction; the browser refuses it on another tab.
+    if (!picture.restrictTo) throw new RecordError("other-surface");
+    await picture.restrictTo(target);
+  };
+  try {
+    await restrict(stage).catch(() => {
+      throw new RecordError("other-surface");
+    });
+    const voice = await navigator.mediaDevices
+      .getUserMedia({ audio: true })
+      .catch((error: unknown) => {
+        if (named(error, "NotFoundError")) throw new RecordError("mic-missing");
+        throw named(error, "NotAllowedError") ? new RecordError("mic-refused") : error;
+      });
+    tracks.push(...voice.getAudioTracks());
+  } catch (error) {
+    letGo();
+    throw error;
+  }
+  picture.addEventListener("ended", () => onEnded("tab"));
+  tracks[1]?.addEventListener("ended", () => onEnded("microphone"));
+
+  let shown = stage;
+  // One restriction at a time, in order: a focus view that closes at once must not win over the deck.
+  let turn = Promise.resolve();
+  const show = (element: Element) => {
+    shown = element;
+    turn = turn.then(() => restrict(element)).catch(() => {});
+  };
+
+  const screen = document.createElement("video");
+  screen.muted = true;
+  screen.srcObject = tab;
+  void screen.play().catch(() => {});
+
+  /**
+   * Waits for a picture of the stage at its present size: the last ones captured before presenting
+   * show the editor's preview, and the file would open on it. A capture that stays behind for
+   * `CATCH_UP_MS` is recorded as it is.
+   */
+  const caughtUp = async () => {
+    const giveUp = performance.now() + CATCH_UP_MS;
+    const ratio = () => shown.clientWidth / shown.clientHeight;
+    while (
+      performance.now() < giveUp &&
+      !(Math.abs(screen.videoWidth / screen.videoHeight / ratio() - 1) < 0.01)
+    )
+      await new Promise(requestAnimationFrame);
+  };
+
+  let end: (() => Promise<Walkthrough | null>) | null = null;
+  const record = async () => {
+    await caughtUp();
+    // The element changes size (the card frame, full screen left) and an H.264 MP4 breaks at the
+    // first new frame size, so the picture is fitted into a canvas that keeps one.
+    const canvas = document.createElement("canvas");
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    const context = canvas.getContext("2d", { alpha: false }) as CanvasRenderingContext2D;
+    context.imageSmoothingQuality = "high";
+    const draw = () => {
+      const { videoWidth, videoHeight } = screen;
+      context.fillStyle = getComputedStyle(shown).backgroundColor;
+      context.fillRect(0, 0, WIDTH, HEIGHT);
+      const scale = Math.min(WIDTH / videoWidth, HEIGHT / videoHeight);
+      const [w, h] = [videoWidth * scale, videoHeight * scale];
+      if (videoWidth > 0) context.drawImage(screen, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h);
+    };
+    let frame = 0;
+    const onFrame = () => {
+      draw();
+      frame = screen.requestVideoFrameCallback(onFrame);
+    };
+    onFrame();
+    const still = setInterval(draw, STILL_MS);
+
+    const mimeType = TYPES.find((type) => MediaRecorder.isTypeSupported(type)) ?? "";
+    const settings: RecorderOptions = {
+      mimeType,
+      videoBitsPerSecond: VIDEO_BITS,
+      videoKeyFrameIntervalDuration: KEY_FRAME_MS,
+    };
+    const recorder = new MediaRecorder(
+      new MediaStream([...canvas.captureStream(FPS).getVideoTracks(), ...tracks.slice(1)]),
+      settings,
+    );
+    const pieces: Blob[] = [];
+    recorder.addEventListener("dataavailable", ({ data }) => pieces.push(data));
+    const stopped = new Promise<void>((resolve) => {
+      recorder.addEventListener("stop", () => {
+        resolve();
+        onEnded("recorder");
+      });
+    });
+    recorder.start(KEY_FRAME_MS);
+    end = async () => {
+      // A recorder the browser stopped itself has fired its event already.
+      if (recorder.state !== "inactive") recorder.stop();
+      await stopped;
+      clearInterval(still);
+      screen.cancelVideoFrameCallback(frame);
+      const blob = new Blob(pieces, { type: recorder.mimeType });
+      const extension = recorder.mimeType.startsWith("video/mp4") ? "mp4" : "webm";
+      return blob.size > 0 ? { blob, extension } : null;
+    };
+  };
+
+  const finish = async () => {
+    // The tracks go last: a recorder that loses them first can drop what it has not written yet.
+    const file = await end?.();
+    letGo();
+    return file ?? null;
+  };
+  return { show, record, finish };
+}

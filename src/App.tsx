@@ -71,6 +71,7 @@ import { m } from "./paraglide/messages.js";
 import { FilesPanel } from "./workspace/FilesPanel";
 import { useWorkspace } from "./workspace/useWorkspace";
 import type { MapHandle, MapRequest } from "./map/MapView";
+import { canRecord } from "./record/support";
 import { roomFrame } from "./remote/types";
 import { WorkspaceBanner } from "./workspace/WorkspaceBanner";
 import { WorkspaceDialogs } from "./workspace/WorkspaceDialogs";
@@ -110,6 +111,10 @@ const SlideOverview = lazyPart(() =>
 );
 const SectionPicker = lazyPart(() =>
   import("./shell/SectionPicker").then((mod) => ({ default: mod.SectionPicker })),
+);
+// Recording a walkthrough (decision 219) loads when the presenter asks for it.
+const RecordPart = lazyPart(() =>
+  import("./record/RecordPart").then((mod) => ({ default: mod.RecordPart })),
 );
 // Asks before deleting a document's saved marks (decision 105).
 const ClearMarksDialog = lazyPart(() =>
@@ -208,6 +213,11 @@ export function App() {
   const share = useLazyDialog();
   const overview = useLazyDialog();
   const sectionPicker = useLazyDialog();
+  const record = useLazyDialog();
+  // How to stop the recording that runs now, and where the bar takes its Stop button (decision 219).
+  const [stopRecording, setStopRecording] = useState<(() => void) | null>(null);
+  const [recordSlot, setRecordSlot] = useState<HTMLElement | null>(null);
+  const onRecording = useCallback((stop: (() => void) | null) => setStopRecording(() => stop), []);
   const sketch = useSketchRequest(!follow);
   const phone = useMediaQuery(PHONE);
   const { phonePane, setPhonePane, paneSwitchRef, showPhonePane } = usePhonePane({ view, phone });
@@ -618,8 +628,17 @@ export function App() {
       .catch(() => setNotice({ message: m.app_sign_in_storage(), tone: "error" }));
   }, [oauthClientId, setNotice]);
 
+  const recordStage = useCallback(
+    () => deckRef.current?.querySelector(".docwalk-deck") ?? null,
+    [],
+  );
+  // Before the talk only: the browser's prompt would end its full screen.
+  const recordOpener =
+    canRecord() && controller && view !== "present" && !mapPresented ? record : null;
   const commands = appCommands({
     present,
+    record: recordOpener,
+    stopRecording,
     presentMap,
     mapPresented,
     openPresenter,
@@ -672,6 +691,7 @@ export function App() {
     remoteAvailable,
     openRemote,
     openPresenter,
+    record: recordOpener,
     sectionPicker,
     comments,
     saved,
@@ -1053,6 +1073,7 @@ export function App() {
               </IconButton>
             )}
             {comments.chip}
+            <span ref={setRecordSlot} className="docwalk-record-slot" />
             {view === "present" && (
               <ExitButton
                 onPress={() => {
@@ -1187,6 +1208,19 @@ export function App() {
             onOpenChange={join.onOpenChange}
             edit={onEdit}
             setNotice={setNotice}
+          />
+        )}
+        {record.mounted && (
+          <RecordPart
+            isOpen={record.isOpen}
+            onOpenChange={record.onOpenChange}
+            stage={recordStage}
+            slot={recordSlot}
+            title={docTitle}
+            present={present}
+            presenting={view === "present"}
+            setNotice={setNotice}
+            onRecording={onRecording}
           />
         )}
         {clearMarks.mounted && (

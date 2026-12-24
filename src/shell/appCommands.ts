@@ -6,6 +6,7 @@ import {
   MonitorPlay,
   Search,
   Trash,
+  Video,
   type LucideIcon,
 } from "lucide-react";
 import { setEditorChoice, type EditorKind } from "../editor/choice";
@@ -48,6 +49,8 @@ export function appCommands({
   presentMap,
   mapPresented,
   openPresenter,
+  record,
+  stopRecording,
   overview,
   sectionPicker,
   layerReady,
@@ -89,6 +92,9 @@ export function appCommands({
   presentMap: () => Promise<void>;
   mapPresented: boolean;
   openPresenter: () => void;
+  /** Null where this browser cannot record, and while presenting (decision 219). */
+  record: Opener | null;
+  stopRecording: (() => void) | null;
   overview: Opener;
   sectionPicker: Opener;
   layerReady: number;
@@ -149,6 +155,8 @@ export function appCommands({
       ? [{ id: "map-layout-reset", label: m.cmd_map_layout_reset(), run: resetMapLayout }]
       : []),
     { id: "presenter", label: m.cmd_presenter(), run: openPresenter },
+    ...(record ? [{ id: "record", label: m.record_title(), run: record.open }] : []),
+    ...(stopRecording ? [{ id: "record-stop", label: m.record_stop(), run: stopRecording }] : []),
     { id: "overview", label: m.cmd_overview(), hint: "O", run: overview.open },
     { id: "sections", label: m.cmd_sections(), run: sectionPicker.open },
     // The deck pane is hidden in the document view and the map: a board there would be on nothing.
@@ -259,6 +267,7 @@ export function appMoreActions({
   remoteAvailable,
   openRemote,
   openPresenter,
+  record,
   sectionPicker,
   comments,
   saved,
@@ -275,6 +284,7 @@ export function appMoreActions({
   remoteAvailable: boolean;
   openRemote: () => void;
   openPresenter: () => void;
+  record: Opener | null;
   sectionPicker: Opener;
   comments: { moreAction: MoreAction | null };
   saved: { count: number };
@@ -300,6 +310,7 @@ export function appMoreActions({
       ? [{ id: "remote", label: m.cmd_remote(), Icon: Cast, run: openRemote }]
       : []),
     { id: "presenter", label: m.cmd_presenter(), Icon: MonitorPlay, run: openPresenter },
+    ...(record ? [{ id: "record", label: m.record_title(), Icon: Video, run: record.open }] : []),
     { id: "sections", label: m.cmd_sections(), Icon: ListChecks, run: sectionPicker.open },
     ...(comments.moreAction ? [comments.moreAction] : []),
     ...(saved.count > 0

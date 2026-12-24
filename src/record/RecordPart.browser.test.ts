@@ -1,0 +1,298 @@
+import { act, createElement as h, useEffect, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
+import "virtual:docwalk-tokens.css";
+import "../styles.css";
+import { emitFocus } from "../deck/focusEvents";
+import type { Notice } from "../shell/useDocument";
+import { RecordPart } from "./RecordPart";
+import { canRecord } from "./support";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/**
+ * Recording a walkthrough (decision 219), with the browser's capture faked: this
+ * headless browser has no tab to capture and no prompt to answer. The tracks are
+ * real ones (a canvas and an oscillator) and the MediaRecorder is the browser's.
+ * e2e/record.spec.ts records the real tab and plays the file.
+ *
+ * What matters here is what the presenter was promised: nothing but this tab's
+ * deck is recorded, a problem is said before the talk and not after it, and the
+ * tab and the microphone are let go of whichever way it ends.
+ */
+
+let root: Root | null = null;
+let restricted: Element[] = [];
+let tab: MediaStreamTrack;
+let microphone: MediaStreamTrack;
+let audio: AudioContext;
+let notices: (Notice | null)[] = [];
+let saved: string[] = [];
+let setPresenting: (on: boolean) => void = () => {};
+/** The palette's way to stop, while a recording runs. */
+let stopRecording: (() => void) | null = null;
+
+/** A tab track as Chromium makes one: it can be restricted when it is this very tab. */
+function tabTrack({ own = true } = {}): MediaStreamTrack {
+  const canvas = document.createElement("canvas");
+  canvas.width = 320;
+  canvas.height = 180;
+  const context = canvas.getContext("2d")!;
+  context.fillRect(0, 0, 320, 180);
+  const [track] = canvas.captureStream(30).getVideoTracks();
+  return Object.assign(track!, {
+    restrictTo: async (target: { element: Element }) => {
+      if (!own) throw new DOMException("Invalid target.", "NotAllowedError");
+      restricted.push(target.element);
+    },
+  });
+}
+
+/** Somebody talking, as far as a recorder can tell. */
+function voice(): MediaStream {
+  const out = audio.createMediaStreamDestination();
+  const sound = audio.createOscillator();
+  sound.connect(out);
+  sound.start();
+  [microphone] = out.stream.getAudioTracks() as [MediaStreamTrack];
+  return out.stream;
+}
+
+const media = () => ({
+  tab: vi.spyOn(navigator.mediaDevices, "getDisplayMedia").mockImplementation(async () => {
+    tab = tabTrack();
+    return new MediaStream([tab]);
+  }),
+  microphone: vi
+    .spyOn(navigator.mediaDevices, "getUserMedia")
+    .mockImplementation(async () => voice()),
+});
+let ask: ReturnType<typeof media>;
+
+function Harness() {
+  const [presenting, present] = useState(false);
+  const [isOpen, setOpen] = useState(true);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setPresenting = present;
+  }, []);
+  return h(
+    "div",
+    null,
+    h("span", { ref: setSlot }),
+    h("div", { className: "docwalk-deck" }, h("div", { className: "reveal", tabIndex: 0 })),
+    h(RecordPart, {
+      isOpen,
+      onOpenChange: setOpen,
+      stage: () => document.querySelector(".docwalk-deck"),
+      slot,
+      title: "Ledger redesign",
+      present: async () => present(true),
+      presenting,
+      setNotice: (notice: Notice | null) => void notices.push(notice),
+      onRecording: (stop: (() => void) | null) => void (stopRecording = stop),
+    }),
+  );
+}
+
+beforeEach(async () => {
+  restricted = [];
+  notices = [];
+  saved = [];
+  stopRecording = null;
+  audio = new AudioContext();
+  vi.stubGlobal(
+    "RestrictionTarget",
+    Object.assign(() => {}, { fromElement: async (element: Element) => ({ element }) }),
+  );
+  ask = media();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    saved.push(this.download);
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(h(Harness)));
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+  await audio.close();
+});
+
+const button = (name: string) => page.getByRole("button", { name });
+const press = (name: string) => act(async () => userEvent.click(button(name)));
+
+/** What the dialog says went wrong. */
+const said = (text: RegExp) =>
+  expect.element(page.getByRole("alert").filter({ hasText: text })).toBeVisible();
+
+async function ready() {
+  await press("Continue");
+  await expect.element(button("Start recording")).toBeVisible();
+}
+async function recording() {
+  await ready();
+  await press("Start recording");
+  await expect.element(button("Stop recording")).toBeVisible();
+  // Encoders take a moment: a recording of a few frames is an empty file.
+  await new Promise((resolve) => setTimeout(resolve, 700));
+}
+const settled = async (check: () => void) => {
+  await act(async () => vi.waitFor(check, 5000));
+};
+
+describe("before the talk", () => {
+  test("only this tab's deck is captured, and the prompt puts this tab first", async () => {
+    await ready();
+    expect(restricted).toEqual([document.querySelector(".docwalk-deck")]);
+    const [options] = ask.tab.mock.calls[0] as [Record<string, unknown>];
+    // The room's sound and the system's are not the walkthrough; the voice comes from the microphone.
+    expect(options).toMatchObject({ audio: false, preferCurrentTab: true });
+  });
+
+  test("another tab is refused before the microphone is even asked for", async () => {
+    ask.tab.mockImplementation(async () => {
+      tab = tabTrack({ own: false });
+      return new MediaStream([tab]);
+    });
+    await press("Continue");
+    await said(/That was not this tab/);
+    expect(tab.readyState).toBe("ended");
+    expect(ask.microphone).not.toHaveBeenCalled();
+    // The way on is the same button, so a second try needs no new menu trip.
+    await expect.element(button("Continue")).toBeEnabled();
+  });
+
+  test("a window or a screen, which cannot be restricted, is refused the same way", async () => {
+    ask.tab.mockImplementation(async () => {
+      tab = tabTrack();
+      Object.assign(tab, { restrictTo: undefined });
+      return new MediaStream([tab]);
+    });
+    await press("Continue");
+    await said(/That was not this tab/);
+    expect(tab.readyState).toBe("ended");
+  });
+
+  test.for([
+    ["NotAllowedError", /The microphone is blocked/],
+    ["NotFoundError", /docwalk found no microphone/],
+  ] as const)(
+    "a microphone problem (%s) is said before the talk, and the tab is let go",
+    async ([name, text]) => {
+      // Recording on without a voice would show only when a colleague plays the file.
+      ask.microphone.mockRejectedValue(new DOMException("no", name));
+      await press("Continue");
+      await said(text);
+      expect(tab.readyState).toBe("ended");
+      await expect.element(button("Start recording")).not.toBeInTheDocument();
+    },
+  );
+
+  test("a refused tab prompt says so and leaves the way on", async () => {
+    ask.tab.mockRejectedValue(new DOMException("no", "NotAllowedError"));
+    await press("Continue");
+    await said(/not allowed to record/);
+    await expect.element(button("Continue")).toBeEnabled();
+  });
+
+  test("Cancel after the prompts lets go of the tab and the microphone", async () => {
+    await ready();
+    await press("Cancel");
+    expect([tab.readyState, microphone.readyState]).toEqual(["ended", "ended"]);
+  });
+
+  test("a prompt answered after the dialog closed leaves nothing on", async () => {
+    let answer: (stream: MediaStream) => void = () => {};
+    ask.microphone.mockImplementation(
+      () => new Promise<MediaStream>((resolve) => (answer = resolve)),
+    );
+    await press("Continue");
+    await settled(() => expect(ask.microphone).toHaveBeenCalled());
+    await press("Cancel");
+    await act(async () => answer(voice()));
+    await settled(() => expect(microphone.readyState).toBe("ended"));
+    expect(tab.readyState).toBe("ended");
+  });
+});
+
+describe("during and after the talk", () => {
+  test("Stop saves one file named after the document and lets go of everything", async () => {
+    await recording();
+    await expect.element(page.getByText("0:00")).toBeInTheDocument();
+    await press("Stop recording");
+    await settled(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatch(/^ledger-redesign\.(mp4|webm)$/);
+    expect([tab.readyState, microphone.readyState]).toEqual(["ended", "ended"]);
+    expect(notices.at(-1)).toEqual({ message: `Recording saved: ${saved[0]}`, tone: "info" });
+    // The presenter goes on with the keys: focus is on the deck, not lost with the button.
+    expect(document.activeElement).toBe(document.querySelector(".reveal"));
+    expect(stopRecording).toBeNull();
+  });
+
+  test("leaving the presentation ends the recording and saves it", async () => {
+    // Exit and Escape: what follows the talk (the editor, the mail behind it) is not part of it.
+    await recording();
+    await act(async () => setPresenting(false));
+    await settled(() => expect(saved).toHaveLength(1));
+    expect(microphone.readyState).toBe("ended");
+  });
+
+  test("the palette's stop does the same", async () => {
+    await recording();
+    await act(async () => stopRecording?.());
+    await settled(() => expect(saved).toHaveLength(1));
+  });
+
+  test.for([
+    ["the browser's Stop sharing", () => tab, "Recording saved"],
+    ["a microphone that goes away", () => microphone, "The microphone stopped"],
+  ] as const)("%s keeps the talk so far", async ([, track, text]) => {
+    await recording();
+    // A track that ends by itself fires `ended`; one the page stops does not.
+    await act(async () => track().dispatchEvent(new Event("ended")));
+    await settled(() => expect(saved).toHaveLength(1));
+    expect(notices.at(-1)?.message).toContain(text);
+    expect([tab.readyState, microphone.readyState]).toEqual(["ended", "ended"]);
+  });
+
+  test("the picture follows a focus view, which opens outside the deck, and comes back", async () => {
+    await recording();
+    const view = document.createElement("div");
+    view.className = "docwalk-focus";
+    document.body.append(view);
+    emitFocus({ kind: "open", slide: "summary/1", block: "code", n: 1 });
+    await settled(() => expect(restricted.at(-1)).toBe(view));
+    emitFocus({ kind: "close" });
+    await settled(() => expect(restricted.at(-1)).toBe(document.querySelector(".docwalk-deck")));
+  });
+
+  test("closing the tab asks first, but only while there is something to lose", async () => {
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(false);
+    await recording();
+    expect(leave()).toBe(true);
+    await press("Stop recording");
+    await settled(() => expect(saved).toHaveLength(1));
+    expect(leave()).toBe(false);
+  });
+});
+
+test("a browser without Element Capture is not offered the recording", () => {
+  // There the capture would show every notice (Firefox, Safari, phones).
+  expect(canRecord()).toBe(true);
+  vi.stubGlobal("RestrictionTarget", undefined);
+  expect(canRecord()).toBe(false);
+});
