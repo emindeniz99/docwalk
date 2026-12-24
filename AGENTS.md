@@ -32,6 +32,8 @@ Naming goes through [`CONTEXT.md`](./CONTEXT.md). The roadmap is in
    slides use (decision 211).
    Mermaid measures its labels too, so `renderDiagram` waits for their font
    first (decision 213).
+   Fonts and images each hold a deck back 5 s at most; one that comes later
+   is measured by a new build (decisions 211 and 223).
    Measure each Mermaid host on its own as well as the slide, because
    diagram hosts hide their own overflow.
 5. **Every input is hostile.** Markdown goes through rehype-sanitize with

@@ -3,7 +3,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, ListBox, ListBoxItem } from "react-aria-components";
 import { MirrorStore } from "../annotate/mirrorStore";
 import { attachMirror } from "../annotate/mirrorView";
-import { fitDiagrams, releaseImageSizes, settled, slideBodySize } from "../deck/measure";
+import { lateBuild } from "../deck/lateBuild";
+import {
+  fitDiagrams,
+  imagesInTime,
+  releaseImageSizes,
+  settled,
+  slideBodySize,
+} from "../deck/measure";
 import { renderDiagrams } from "../deck/mermaid";
 import { paginateSlide } from "../deck/paginate";
 import { flagPages, SLIDE_SIZE, slideAddress } from "../deck/pages";
@@ -110,25 +117,27 @@ export function PresenterView({ channel }: PresenterViewProps) {
     wanted.current = [state?.current, nextAddress].filter((a): a is string => Boolean(a));
   });
 
-  // Counts fonts that came after a build had stopped waiting for them (decision 211).
+  // Counts the builds for fonts and images that came after one had stopped waiting (211, 223).
   const [lateFonts, setLateFonts] = useState(0);
   // Rebuild only when the document or level changes, not on every slide change or heartbeat.
   useEffect(() => {
     if (markdown === undefined || levelKey === null || key === null) return;
     let cancelled = false;
+    const { late, stop } = lateBuild(lateFonts, () => setLateFonts((n) => n + 1));
     const agenda = agendaKey === null ? null : agendaKey.split("\n");
     buildPreviews(markdown, JSON.parse(levelKey) as LevelOption, agenda, {
       wanted: () => wanted.current,
       stopped: () => cancelled,
       // Only between slides, after `stopped` said no: a replaced build never gets here.
       onProgress: (pages) => setPreviews({ key, pages: new Map(pages), done: false, error: false }),
-      onLateFonts: () => !cancelled && setLateFonts((n) => n + 1),
+      onLateFonts: late,
     }).then(
       (pages) => !cancelled && pages && setPreviews({ key, pages, done: true, error: false }),
       () => !cancelled && setPreviews({ key, pages: new Map(), done: true, error: true }),
     );
     return () => {
       cancelled = true;
+      stop();
     };
     // `lateFonts` is only here to build again.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
@@ -456,7 +465,7 @@ interface BuildOptions {
    * wanted slides are among them.
    */
   onProgress: (pages: ReadonlyMap<string, HTMLElement>) => void;
-  /** Called when a font arrives after the build measured without it. */
+  /** Called when a font or an image arrives after the build measured without it. */
   onLateFonts: () => void;
 }
 
@@ -496,6 +505,8 @@ async function buildPreviews(
   // The agenda of the sections the audience presents, built as its deck builds it.
   const agendaSlide = agenda ? buildAgenda(applySelection(plan, agenda).plan) : null;
   if (agendaSlide) remaining.push(agendaSlide);
+  // All images load from now on, so their time runs once and not slide by slide.
+  for (const slide of remaining) void imagesInTime(slide);
   const body = slideBodySize(SLIDE_SIZE);
   const seen = new Set<string>();
   const pages = new Map<string, HTMLElement>();

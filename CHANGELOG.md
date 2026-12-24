@@ -32,7 +32,8 @@ The first release.
   it, look the same on every device.
 - Mermaid diagrams in strict mode, fitted from their viewBox, with diagram
   focus: zoom, pan, pen and laser. Labels that Mermaid writes as HTML show
-  as SVG text, and a formula in a label shows its source.
+  as SVG text, and a formula in a label shows its source. A diagram with an
+  image in it shows a note and its source.
 - An editor view with live preview, outline, command palette and slide
   overview; a GitHub-style document view; presentation mode.
 - A presenter window on the same machine; a phone remote and follow-along
@@ -40,6 +41,10 @@ The first release.
   follow screen fills the screen like the presenter's, with its status in a
   bar that hides when idle and stays while the connection is down.
 - Export to PDF, a single self-contained HTML file, PowerPoint and PNG images.
+  On a stalled connection an export waits 5 s for a font or an image, goes on
+  without it and says so.
+- An image that does not answer holds the slides for 5 s at most. Its place
+  says "Loading image…", and the pages are cut again once it comes.
 - Speaker notes: the HTML comments of a section show under the current
   slide in the presenter window, as plain text, on every page of the
   section. Comments that address a tool (`prettier-ignore`,

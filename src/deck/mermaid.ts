@@ -92,7 +92,7 @@ async function diagramFont(source: string, onLate?: () => void): Promise<string>
  *
  * Images are not handled here: shape data is YAML, which no regex reads the
  * way Mermaid does (plain, quoted or escaped keys, block or flow style).
- * `remoteImages` checks what Mermaid itself parsed instead.
+ * `diagramImages` reads what Mermaid itself parsed instead.
  */
 export function prepareDiagramSource(source: string): string {
   return stripFrontMatter(source)
@@ -124,15 +124,14 @@ export interface DiagramEdge {
 }
 
 /**
- * Remote images a parsed diagram would load while Mermaid renders it, before
+ * The images a parsed diagram would load while Mermaid renders it, before
  * any SVG exists for DOMPurify to clean. Mermaid 12.2 fetches in two places:
  * a node's `img` shape data (preloaded with `new Image()` and `decode()`)
  * and a sequence actor's `icon` property (an `<image>` in the live page;
  * one starting with `@` points inside the SVG). `mermaidFetches.test.ts`
- * fails when a Mermaid upgrade adds another. Same-origin and `data:`
- * sources pass, as Markdown images do.
+ * fails when a Mermaid upgrade adds another.
  */
-function remoteImages(diagram: ParsedDiagram, graph: ParsedGraph | undefined): string[] {
+function diagramImages(diagram: ParsedDiagram, graph: ParsedGraph | undefined): string[] {
   const db = diagram.db as ParsedState;
   const sources: string[] = [];
   for (const node of graph?.nodes ?? []) {
@@ -142,7 +141,7 @@ function remoteImages(diagram: ParsedDiagram, graph: ParsedGraph | undefined): s
     const icon = actor.properties?.["icon"];
     if (icon && !String(icon).trim().startsWith("@")) sources.push(String(icon).trim());
   }
-  return sources.filter((src) => remoteImageUrl(src) !== null);
+  return sources;
 }
 
 /**
@@ -211,8 +210,7 @@ function endTurn(): void {
 
 /**
  * How long one diagram may keep its turn. Parsing and layout are tasks the timer cannot
- * interrupt, so it only ends a wait: for a diagram type's code on a stalled connection, or
- * for an image.
+ * interrupt, so it only ends a wait, for a diagram type's code on a stalled connection.
  */
 export const DRAW_LIMIT_MS = 20_000;
 
@@ -237,13 +235,18 @@ async function drawDiagram(
 ): Promise<{ svg: string; edges: DiagramEdge[] }> {
   let late = false;
   const draw = async () => {
-    // Parse first and refuse a diagram that names a remote image: rendering
-    // it would contact that host with no click (rule 8, decision 26).
+    // Parse first and refuse a diagram that names an image: rendering a remote
+    // one would contact that host with no click (rule 8, decision 26), and the
+    // sanitizer takes any other out of the picture without a word (decision 222).
     const parsed = await mermaid.mermaidAPI.getDiagramFromText(prepared);
     // The turn is another diagram's by now.
     if (late) throw new Error(m.diagram_too_slow());
     const graph = (parsed.db as ParsedState).getData?.();
-    if (remoteImages(parsed, graph).length > 0) throw new Error(m.diagram_remote_image());
+    const images = diagramImages(parsed, graph);
+    if (images.some((src) => remoteImageUrl(src) !== null)) {
+      throw new Error(m.diagram_remote_image());
+    }
+    if (images.length > 0) throw new Error(m.diagram_image());
     const edges = parsedEdges(graph);
     // Not `mermaid.render`: its own queue would wait for ever on a diagram that ran into the limit.
     const { svg } = await mermaid.mermaidAPI.render(id, withoutFormulas(parsed.type, prepared));

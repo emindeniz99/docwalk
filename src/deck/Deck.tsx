@@ -12,8 +12,10 @@ import type { SectionPlan } from "../sectioning/sectionize";
 import { createDeckController, type DeckController } from "./controller";
 import { markFocusTargets } from "./focusTargets";
 import { wireFocusTargets } from "./focusWiring";
+import { lateBuild } from "./lateBuild";
 import {
   fitDiagrams,
+  imagesInTime,
   releaseImageSizes,
   settled,
   slideBodySize,
@@ -112,8 +114,8 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
   // The first plan builds at once; later plans (keystrokes) wait for a pause,
   // and the last finished deck stays up meanwhile.
   const [built, setBuilt] = useState(plan);
-  // Counts fonts that came after the deck had stopped waiting: its pages were cut in the
-  // fallback font, so it builds again (decision 211).
+  // Counts the builds for fonts and images that came after the deck had stopped waiting: its
+  // pages were cut without them, so it builds again (decisions 211 and 223).
   const [lateFonts, setLateFonts] = useState(0);
   // Set when a rebuild tears down a deck that had keyboard focus, so the new one takes it.
   const hadFocus = useRef(false);
@@ -173,12 +175,23 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
     revealEl.addEventListener("click", onClick);
     const stopClickToLoad = enableClickToLoad(revealEl);
 
-    const onLateFonts = () => {
-      if (!cancelled) setLateFonts((n) => n + 1);
+    // A new build closes a code, table or image view and ends a stroke, so it waits for both.
+    let pressed = false;
+    const onPointer = (event: PointerEvent) => {
+      pressed = event.type === "pointerdown";
     };
+    const pointerEvents = ["pointerdown", "pointerup", "pointercancel"] as const;
+    for (const type of pointerEvents) window.addEventListener(type, onPointer, true);
+    const { late, stop: stopLate } = lateBuild(
+      lateFonts,
+      () => setLateFonts((n) => n + 1),
+      () => pressed || document.querySelector(".docwalk-focus") !== null,
+    );
+
     void (async () => {
       // Asked for now, so the files arrive while the rest renders; `settled` waits for them.
       void slideFonts(slidesEl);
+      void imagesInTime(slidesEl);
       // Code colours, formulas and emoji load beside the diagrams (they touch
       // other nodes) and all finish before anything is measured (rule 4).
       // Colours change no line break; a grammar that fails to load leaves its
@@ -188,11 +201,11 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         highlightCode(slidesEl, { stop: () => cancelled }),
         renderMath(slidesEl, { stop: () => cancelled }),
         renderEmoji(slidesEl, { stop: () => cancelled }),
-        renderDiagrams(slidesEl, () => cancelled, { onLateFont: onLateFonts }),
+        renderDiagrams(slidesEl, () => cancelled, { onLateFont: late }),
       ]);
       if (cancelled) return;
       fitDiagrams(slidesEl, slideBodySize(SLIDE_SIZE));
-      await settled(slidesEl, onLateFonts);
+      await settled(slidesEl, late);
       if (cancelled) return;
 
       // Paginate before reveal.js sees the slides, so its slide count,
@@ -262,6 +275,8 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
 
     return () => {
       cancelled = true;
+      stopLate();
+      for (const type of pointerEvents) window.removeEventListener(type, onPointer, true);
       // Before the deck goes: the view's copy is of a slide that is about to be replaced.
       // Only this deck's: a view opened from the document view is not (decision 129).
       focusWiring.closeContent();
