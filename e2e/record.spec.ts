@@ -217,6 +217,11 @@ test("the file plays, with the voice, the slides in turn and a focus view, and n
 
     await onSlide(page, "First point");
     await look();
+    // The stage changes size when full screen ends or the card frame's bar hides. An H.264 file
+    // whose pictures change size stops playing there.
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await page.waitForTimeout(500);
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.keyboard.press("ArrowRight");
     await onSlide(page, "Second point");
     await look();
