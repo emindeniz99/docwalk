@@ -883,8 +883,15 @@ section[data-docwalk-id] {
   cursor: pointer;
 }
 
+/* The label gives way, not the key hint, which would stand past the border. */
+.docwalk-palette-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 kbd {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 2px;
   margin-inline-start: auto;
