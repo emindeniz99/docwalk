@@ -210,3 +210,6 @@ The first release.
   their words whole.
 - A black screen (B or .) stays black when the file changes on disk or an
   agent writes. The slide used to come back on the wall.
+- Enter in the command palette opens the highlighted result even when the
+  slides were rebuilt since you typed. It used to do nothing until an arrow
+  key was pressed.

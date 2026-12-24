@@ -1180,7 +1180,7 @@ export function App() {
         <CommandPalette
           isOpen={paletteOpen}
           onOpenChange={setPaletteOpen}
-          slides={slides}
+          slides={outlined.slides}
           commands={commands}
           onGoTo={goTo}
         />
