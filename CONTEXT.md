@@ -273,6 +273,12 @@ edit one of them cannot write (the file is gone, or other text is on disk) is
 **persistent** (91). Code: `src/workspace/`, document source
 `{ kind: "workspace" }`.
 
+**Draft**: a text that exists only in this browser, saved while you type: a
+pasted text, an edited file or an edited link. Each has a record of its own
+in `localStorage` (237). The Drafts section of the sidebar lists the ones
+other than the open one. An opened file that nobody edited has a draft too,
+until its page opens another document; its text is on the disk.
+
 ## Turkish UI terms
 
 The Turkish catalogue (`messages/tr.json`, decision 56) uses one word per
