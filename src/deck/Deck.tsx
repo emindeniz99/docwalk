@@ -225,8 +225,18 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         keyboardCondition: () => revealEl.contains(document.activeElement),
         // Escape belongs to the app (pen off, then leave present mode). O
         // opens the app's own slide overview (keyboard navigable, named)
-        // instead of reveal's.
-        keyboard: { 27: () => undefined, 79: () => undefined },
+        // instead of reveal's. F puts the page in full screen, as Present does: reveal's F
+        // takes the deck alone, which hides Exit, the tools, the palette and every dialog, and
+        // the next rebuild, which removes that deck, ended the talk.
+        keyboard: {
+          27: () => undefined,
+          79: () => undefined,
+          70: () => void document.documentElement.requestFullscreen?.().catch(() => undefined),
+        },
+        // Its help (? and F1) is in English, lists keys docwalk changed, and only a mouse closes
+        // it; its jump box (G) has no style here, so it takes the keys unseen.
+        help: false,
+        jumpToSlide: false,
         width: SLIDE_SIZE.width,
         height: SLIDE_SIZE.height,
         ...frameOptions(revealEl, fillRef.current),

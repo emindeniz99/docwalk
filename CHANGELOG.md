@@ -206,3 +206,6 @@ The first release.
   link's own text came back.
 - A document with a long title no longer pushes the header's buttons off a
   phone's screen.
+- F puts the whole page in full screen, not the slides alone: the palette, the
+  tools and Exit stay visible. `?`, F1 and G no longer open pages of the slide
+  library's own over a talk.
