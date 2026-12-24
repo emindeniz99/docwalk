@@ -26,7 +26,8 @@ The first release.
   one taller than a slide gets a visible note.
 - Mermaid diagrams in strict mode, fitted from their viewBox, with diagram
   focus: zoom, pan, pen and laser. Labels that Mermaid writes as HTML show
-  as SVG text, and a formula in a label shows its source.
+  as SVG text, and a formula in a label shows its source. A diagram with an
+  image in it shows a note and its source.
 - An editor view with live preview, outline, command palette and slide
   overview; a GitHub-style document view; presentation mode.
 - A presenter window on the same machine; a phone remote and follow-along

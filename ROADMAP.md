@@ -1011,8 +1011,6 @@ smallest first; each needs a failing test before code:
     note ("svg element not in render tree") and its source. Mermaid measures
     an empty line as 0 by 0 there and throws; to report upstream.
   - A diagram's link does nothing in docwalk, and no note says so.
-  - An image of docwalk's own origin (`img` shape data, a sequence actor's
-    `icon`) loses its picture and keeps its label; a remote one gets a note.
   - A label set smaller to fit its box does not count for "too small to
     read", which goes by the diagram's scale.
 - Flaky math tests, fixed 2026-12-23 on the same branch: "the next formula

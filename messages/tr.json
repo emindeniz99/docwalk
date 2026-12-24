@@ -224,6 +224,7 @@
   "table_label": "Tablo. Tam ekranda açmak için Enter tuşuna basın.",
   "image_label": "Görsel. Tam ekranda açmak için Enter tuşuna basın.",
   "image_label_alt": "{alt}. Tam ekranda açmak için Enter tuşuna basın.",
+  "diagram_image": "içinde bir görsel var ve docwalk diyagramlarda görsel çizmez",
   "diagram_remote_image": "başka bir siteden görsel yüklüyor, diyagramlarda buna izin verilmez",
   "diagram_too_slow": "çizilmesi çok uzun sürdü",
   "doc_add_token": "GitHub erişim anahtarı ekle",
