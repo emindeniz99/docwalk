@@ -1386,6 +1386,50 @@ kbd {
   line-height: var(--dw-type-body-line-height);
 }
 
+/*
+ * The browser's own Print in the document view (decision 235): the whole document on as many pages
+ * as it needs, without the app around it, in the light colours, since paper gets no background.
+ * Slides print through Export.
+ */
+@media print {
+  .docwalk-app[data-view="document"] {
+    color-scheme: light;
+    --surface: var(--dw-color-surface);
+    --border: var(--dw-color-border);
+    --border-strong: var(--dw-color-border-strong);
+    --fg: var(--dw-color-ink);
+    --muted: var(--dw-color-ink-muted);
+    --link: var(--dw-color-primary-ink);
+    --note-bg: var(--dw-color-note-surface);
+    --note-border: var(--dw-color-note-border);
+    --note-fg: var(--dw-color-note-ink);
+    height: auto;
+    overflow: visible;
+    color: var(--fg);
+  }
+
+  .docwalk-app[data-view="document"],
+  .docwalk-app[data-view="document"] .docwalk-main {
+    display: block;
+    overflow: visible;
+  }
+
+  .docwalk-app[data-view="document"] > :not(.docwalk-main),
+  .docwalk-app[data-view="document"] .docwalk-main > :not(.docwalk-document-pane) {
+    display: none;
+  }
+
+  .docwalk-app[data-view="document"] .docwalk-document-pane {
+    overflow: visible;
+  }
+
+  /* Paper does not scroll sideways. */
+  .docwalk-app[data-view="document"] .docwalk-document pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* A heading the outline scrolls to keeps a little room above it. */
 .docwalk-document :is(h1, h2, h3, h4, h5, h6) {
   scroll-margin-top: var(--dw-space-lg);

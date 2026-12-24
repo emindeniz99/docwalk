@@ -273,3 +273,6 @@ The first release.
 - A file dropped on the source editor opens and leaves the text there alone.
   The editor typed the file's contents, a picture's included, into the
   document on screen before the file opened.
+- Printing the document view with the browser (Ctrl+P) gives the whole
+  document in the light colours. It printed the window: one page, cut off
+  where the screen ended.
