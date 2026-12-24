@@ -239,8 +239,6 @@
 
 .docwalk-comments-filter {
   align-self: flex-start;
-  /* Its hidden overflow lets it shrink to nothing in a panel that scrolls. */
-  flex: none;
 }
 
 .docwalk-comments-list {
