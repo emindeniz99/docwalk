@@ -171,6 +171,9 @@ The first release.
 
 ### Fixed
 
+- A section chosen in the outline right after an edit stays on screen. The
+  outline stood empty while the slides were rebuilt, so a click there was
+  lost, and the preview then went back to the section of the cursor.
 - A link that opens the document view or the map no longer shows an error in
   place of a Git graph or an architecture diagram, and no diagram takes the
   title or the nodes of another. A diagram that never finishes gives way to
