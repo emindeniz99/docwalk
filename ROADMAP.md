@@ -1010,6 +1010,10 @@ smallest first; each needs a failing test before code:
 - Flaky candidate, found 2026-12-23: `src/render/highlight.browser.test.ts`,
   "keywords, strings, comments and numbers each get their own colour", failed
   1 of 12 runs at load 27 with eight spinners on two cores, after 12.5 s.
+- Flaky candidate, found 2026-12-24: `e2e/editor-choice.spec.ts`, "a pick
+  made in one tab switches the other open tab", on WebKit at load 18: Monaco
+  was not up after the default 5 s in the second tab (0 of 4 when run again
+  at load 16).
 - Line numbers in the code focus view, built 2026-12-23 on
   `feat/line-numbers` (decision 204, merged; the row waits for the
   owner): always on, in the code focus view alone, pinned at the start edge
