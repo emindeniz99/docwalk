@@ -74,6 +74,31 @@ describe("finding the words again", () => {
     expect(findQuote(copied, quote)).toBeNull();
   });
 
+  test("strings built to be slow are not", () => {
+    // A link of 4 kB can carry this text and 500 such quotes; `indexOf` took 25 ms for each search.
+    const text = "a".repeat(200_000);
+    const start = performance.now();
+    for (let i = 0; i < 200; i++)
+      findQuote(text, {
+        text: `b${"a".repeat(299)}`,
+        before: "a".repeat(63),
+        after: "a".repeat(63),
+      });
+    expect(performance.now() - start).toBeLessThan(4000);
+  });
+
+  test("what one document may cost is capped, and the quotes past the cap wait for the next edit", () => {
+    const [first, second] = [select(TEXT, "lags"), select(TEXT, "primary")];
+    const other = `New intro. ${TEXT}`;
+    const budget = { left: other.length };
+    expect(findQuote(other, first, budget)).not.toBeNull();
+    expect(budget.left).toBe(0);
+    expect(findQuote(other, second, budget)).toBeNull();
+    // The answer already found is kept and costs nothing; the refusal is not kept.
+    expect(findQuote(other, first, budget)).not.toBeNull();
+    expect(findQuote(other, second)).not.toBeNull();
+  });
+
   test("a short section is found by its edges", () => {
     const text = "Goals Keep it.";
     const quote = select(text, "Keep it.");

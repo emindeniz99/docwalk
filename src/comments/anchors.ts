@@ -10,7 +10,7 @@ import type { Code, Heading, Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
 import { m } from "../paraglide/messages.js";
 import { headingText, type SectionPlan } from "../sectioning/sectionize";
-import { findQuote } from "./quotes";
+import { findQuote, searchBudget, type SearchBudget } from "./quotes";
 import type { Anchor, DocComment } from "./types";
 
 export interface HeadingTarget {
@@ -41,6 +41,8 @@ export interface AnchorIndex {
    * comment's words are looked up in. Without it a comment on words stays with its heading.
    */
   textUnder?: ((slug: string) => string) | undefined;
+  /** What looking up this document's quotes may still cost. */
+  budget?: SearchBudget | undefined;
 }
 
 export interface DiagramNode {
@@ -161,7 +163,13 @@ export function buildAnchorIndex(
       });
     });
   }
-  return { headings, bySlug: new Map(headings.map((h) => [h.slug, h])), diagrams, textUnder };
+  return {
+    headings,
+    bySlug: new Map(headings.map((h) => [h.slug, h])),
+    diagrams,
+    textUnder,
+    budget: searchBudget(),
+  };
 }
 
 export type Resolved =
@@ -200,7 +208,7 @@ function describeAnchor(anchor: Anchor): string {
  */
 export function currentAnchor(anchor: Anchor, index: AnchorIndex): Anchor | null {
   if (anchor.kind === "heading" && anchor.quote && index.textUnder)
-    return findQuote(index.textUnder(anchor.slug), anchor.quote) ? anchor : null;
+    return findQuote(index.textUnder(anchor.slug), anchor.quote, index.budget) ? anchor : null;
   if (anchor.kind === "heading" || anchor.sig === undefined) return anchor;
   const same = index.diagrams.filter((d) => d.heading === anchor.heading && d.sig === anchor.sig);
   // No equal diagram (it was edited, or left the heading): the recorded number decides.

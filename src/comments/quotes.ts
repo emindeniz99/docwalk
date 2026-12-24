@@ -17,12 +17,45 @@ export interface Span {
   end: number;
 }
 
-/** Where `needle` starts in `text`; two are enough to know there is more than one. */
+/**
+ * How much text may still be searched, in characters. A link can carry 500 quotes and a text of
+ * 2 MB under one heading, which even a linear search reads for many seconds.
+ */
+export interface SearchBudget {
+  left: number;
+}
+
+/**
+ * Enough for 500 comments on sections of 100,000 characters each, and under half a second of
+ * searching at worst.
+ */
+export const searchBudget = (): SearchBudget => ({ left: 50_000_000 });
+
+/**
+ * Where `needle` starts in `text`; two are enough to know there is more than one.
+ * Knuth-Morris-Pratt, because a link chooses both strings: `indexOf` compares the
+ * whole needle again at every character of a text like `aaaa…`.
+ */
 function places(text: string, needle: string): number[] {
-  const first = text.indexOf(needle);
-  if (first === -1) return [];
-  const second = text.indexOf(needle, first + 1);
-  return second === -1 ? [first] : [first, second];
+  const m = needle.length;
+  // Fallback lengths: the longest proper prefix of the needle that ends at each character.
+  const back = new Uint16Array(m);
+  for (let i = 1, k = 0; i < m; i++) {
+    while (k > 0 && needle.charCodeAt(i) !== needle.charCodeAt(k)) k = back[k - 1]!;
+    if (needle.charCodeAt(i) === needle.charCodeAt(k)) k++;
+    back[i] = k;
+  }
+  const found: number[] = [];
+  for (let i = 0, k = 0; i < text.length && found.length < 2; i++) {
+    const char = text.charCodeAt(i);
+    while (k > 0 && char !== needle.charCodeAt(k)) k = back[k - 1]!;
+    if (char === needle.charCodeAt(k)) k++;
+    if (k === m) {
+      found.push(i - m + 1);
+      k = back[k - 1]!;
+    }
+  }
+  return found;
 }
 
 /**
@@ -51,12 +84,34 @@ function placesWith(
   return found.map((at) => at + (before ?? "").length);
 }
 
-/** Where the quoted words are in `text`, or `null` when they are gone or the place would be a guess. */
-export function findQuote(text: string, { text: words, before, after }: Quote): Span | null {
+/** Each quote's last answer: counts, markers, the panel and the tint all ask, for every comment. */
+const answers = new WeakMap<Quote, { text: string; span: Span | null }>();
+
+/**
+ * Where the quoted words are in `text`, or `null` when they are gone or the place would be a
+ * guess. `null` too, and not remembered, once `budget` is spent: the next budget asks again.
+ */
+export function findQuote(text: string, quote: Quote, budget = searchBudget()): Span | null {
+  let answer = answers.get(quote);
+  if (answer?.text === text) return answer.span;
+  if (budget.left <= 0) return null;
+  answer = { text, span: search(text, quote, budget) };
+  answers.set(quote, answer);
+  return answer.span;
+}
+
+/** `findQuote` for a page's text: not remembered, so it does not push out the document's answer. */
+export function search(
+  text: string,
+  { text: words, before, after }: Quote,
+  budget: SearchBudget,
+): Span | null {
+  budget.left -= text.length;
   const only = (found: readonly number[]): Span | null =>
     found.length === 1 ? { start: found[0]!, end: found[0]! + words.length } : null;
   const both = placesWith(text, words, before, after);
   if (both.length > 0) return only(both);
+  budget.left -= 3 * text.length;
   const either = new Set([
     ...placesWith(text, words, before, undefined),
     ...placesWith(text, words, undefined, after),

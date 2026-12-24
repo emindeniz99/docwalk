@@ -447,6 +447,21 @@ describe("comments on selected words (decision 208)", () => {
     expect(countBySection([words], index, new Map()).size).toBe(0);
   });
 
+  test("500 quotes that are nowhere in a large text stop searching it at the cap", () => {
+    // The largest document a link opens and 500 such quotes blocked the page for 11 seconds.
+    const index = withText("a".repeat(1_000_000));
+    const lost = Array.from({ length: 500 }, (_, i) =>
+      at({
+        id: `c${i}`,
+        anchor: { kind: "heading", slug: "storage", quote: { ...quote, text: `b${i}` } },
+      }),
+    );
+    expect(countBySection(lost, index, new Map()).size).toBe(0);
+    expect(index.budget!.left).toBeLessThanOrEqual(0);
+    // Four searches for the last quote let through, and none for the rest.
+    expect(index.budget!.left).toBeGreaterThan(-4_000_000);
+  });
+
   test("is orphaned when its heading is gone", () => {
     const root = parseMarkdown("## Store\n\nWe keep every entry in one table.\n");
     const index = buildAnchorIndex(root, sectionize(root), () => TEXT);

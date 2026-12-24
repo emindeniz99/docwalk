@@ -13,7 +13,7 @@ import { CLOBBER_PREFIX } from "../render/fragments";
 import { nodesToHtml } from "../render/toHtml";
 import type { SectionPlan } from "../sectioning/sectionize";
 import type { AnchorIndex } from "./anchors";
-import { findQuote, quoteAt, type Span } from "./quotes";
+import { findQuote, quoteAt, search, searchBudget, type Span } from "./quotes";
 import { MAX_CONTEXT_CHARS, type Anchor } from "./types";
 
 type HeadingAnchor = Extract<Anchor, { kind: "heading" }>;
@@ -214,15 +214,24 @@ const around = (text: string, { start, end }: Span) =>
   text.slice(Math.max(0, start - MAX_CONTEXT_CHARS), end + MAX_CONTEXT_CHARS);
 
 /**
- * Where a comment's words are in one heading's text on a page. The document
+ * Finds comments' words in the text `texts` read from a page. The document
  * decides which place it is; a page that lacks it (a deck of chosen sections)
  * must not offer another, so the text around both has to agree.
  */
-function placeOn(shown: RenderedText | undefined, whole: string, anchor: HeadingAnchor) {
-  if (!shown || !anchor.quote) return null;
-  const here = findQuote(shown.text, anchor.quote);
-  const there = here && findQuote(whole, anchor.quote);
-  return there && around(shown.text, here) === around(whole, there) ? here : null;
+function placesOn(texts: ReadonlyMap<string, RenderedText>, { textUnder, budget }: AnchorIndex) {
+  const pageBudget = searchBudget();
+  // Compared once for each heading: most pages hold the whole text.
+  const same = new Map<string, boolean>();
+  return ({ slug, quote }: HeadingAnchor): Span | null => {
+    const shown = texts.get(slug)?.text;
+    const whole = textUnder?.(slug) ?? "";
+    const there = shown && quote ? findQuote(whole, quote, budget) : null;
+    if (!shown || !quote || !there) return null;
+    if (!same.has(slug)) same.set(slug, shown === whole);
+    if (same.get(slug)) return there;
+    const here = pageBudget.left > 0 ? search(shown, quote, pageBudget) : null;
+    return here && around(shown, here) === around(whole, there) ? here : null;
+  };
 }
 
 /**
@@ -235,7 +244,8 @@ export function quoteOf(
   surface: ParentNode,
   index: AnchorIndex,
 ): HeadingAnchor | null {
-  for (const [slug, shown] of readText(surface, index)) {
+  const texts = readText(surface, index);
+  for (const [slug, shown] of texts) {
     let start = -1;
     let end = -1;
     for (const { at, length, node, offset } of shown.pieces) {
@@ -254,9 +264,21 @@ export function quoteOf(
     const quote = quoteAt(shown.text, start, end);
     if (!quote) return null;
     const anchor: HeadingAnchor = { kind: "heading", slug, quote };
-    return placeOn(shown, index.textUnder?.(slug) ?? "", anchor) ? anchor : null;
+    return placesOn(texts, { ...index, budget: searchBudget() })(anchor) ? anchor : null;
   }
   return null;
+}
+
+/** The index of the piece that holds character `at`: a long text has too many to pass for each comment. */
+function pieceAt(pieces: readonly Piece[], at: number): number {
+  let low = 0;
+  let high = pieces.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (pieces[middle]!.at <= at) low = middle;
+    else high = middle - 1;
+  }
+  return low;
 }
 
 /**
@@ -269,19 +291,19 @@ export function quoteRanges(
   index: AnchorIndex,
   anchors: readonly Anchor[],
 ): Range[][] {
-  const texts = anchors.some((a) => a.kind === "heading" && a.quote)
-    ? readText(surface, index)
-    : null;
+  if (!anchors.some((a) => a.kind === "heading" && a.quote)) return anchors.map(() => []);
+  const texts = readText(surface, index);
+  const placeOf = placesOn(texts, index);
   return anchors.map((anchor) => {
-    if (!texts || anchor.kind !== "heading") return [];
-    const shown = texts.get(anchor.slug);
-    const place = placeOn(shown, index.textUnder?.(anchor.slug) ?? "", anchor);
-    if (!shown || !place) return [];
+    const place = anchor.kind === "heading" && placeOf(anchor);
+    if (!place) return [];
+    const { pieces } = texts.get(anchor.slug)!;
     const out: Range[] = [];
-    for (const { at, length, node, offset } of shown.pieces) {
+    for (let i = pieceAt(pieces, place.start); pieces[i] && pieces[i]!.at < place.end; i++) {
+      const { at, length, node, offset } = pieces[i]!;
       const low = Math.max(at, place.start);
       const high = Math.min(at + length, place.end);
-      if (!node || low >= high) continue;
+      if (!node) continue;
       const last = out.at(-1);
       const range = last?.startContainer === node ? last : new Range();
       if (range !== last) {
