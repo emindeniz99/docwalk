@@ -44,4 +44,10 @@ export interface ExportOptions {
    * cover (decision 188); it always holds the number.
    */
   footer?: boolean;
+  /**
+   * Called, perhaps more than once, when a font or an image did not come and
+   * the export went on without it (decision 221): the text is in a fallback
+   * font, and a placeholder stands for the image.
+   */
+  onMissing?: () => void;
 }

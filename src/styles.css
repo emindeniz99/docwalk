@@ -491,6 +491,30 @@ section[data-docwalk-id] {
   cursor: pointer;
 }
 
+/* An image the deck stopped waiting for (decision 223). It says so until the image comes or fails. */
+.docwalk-loading-frame {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--dw-space-xs);
+  min-width: 12em;
+  max-width: 100%;
+  padding: var(--dw-space-sm) var(--dw-space-md);
+  border: 1px dashed var(--dw-color-border-strong);
+  border-radius: var(--dw-radius-sm);
+  vertical-align: middle;
+  text-align: start;
+}
+
+.docwalk-loading-frame[data-docwalk-alt]::before {
+  content: attr(data-docwalk-alt);
+  content: attr(data-docwalk-alt) / "";
+}
+
+.docwalk-loading-frame::after {
+  content: attr(data-docwalk-label);
+  font-size: var(--dw-type-caption-size);
+}
+
 /* ---- Diagram focus ------------------------------------------------------- */
 
 .docwalk-focus {
