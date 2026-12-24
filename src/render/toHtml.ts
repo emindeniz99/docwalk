@@ -136,6 +136,23 @@ export function remoteImageUrl(src: string): string | null {
 }
 
 /**
+ * A link beside the document (`other.md`, `/docs/x.md`, an empty one) has no page here: the
+ * browser would resolve it against docwalk's own address and open docwalk again in place of
+ * the talk. It becomes its words, with the address in the tooltip (decision 232).
+ */
+function rehypeUnlinkLocal() {
+  return (tree: HastRoot) => {
+    visit(tree, "element", (node: Element) => {
+      const { href, ...rest } = node.properties;
+      if (node.tagName !== "a" || typeof href !== "string") return;
+      if (href.startsWith("#") || remoteImageUrl(href) !== null) return;
+      node.tagName = "span";
+      node.properties = href && !rest["title"] ? { ...rest, title: href } : rest;
+    });
+  };
+}
+
+/**
  * Remote images leak the viewer's IP address to the image host, and docwalk
  * has no proxy. So the sanitizer is the gate (decision 33): it moves a
  * remote `src` to `data-docwalk-src` and makes the placeholder a button, and the
@@ -320,7 +337,7 @@ function citedDefinitions(
  * 4. rehype-github-alert turns `> [!NOTE]` quotes into alerts. It runs after
  *    the sanitizer (decision 25), so the alert markup it adds is ours and the
  *    schema needs no class or SVG allowances that raw HTML could then forge;
- * 5. the remote image gate (decision 33);
+ * 5. the remote image gate (decision 33), and links that lead nowhere (decision 232);
  * 6. task list marks: the checkbox remark-rehype writes is replaced before
  *    the sanitizers and drawn after them (decision 86).
  *
@@ -364,6 +381,7 @@ export function nodesToHtml(nodes: RootContent[], options: RenderContext = {}): 
       .use(rehypeDrawTasks(nonce))
       .use(rehypeGithubAlert)
       .use(rehypeLocalizeAlertTitles)
+      .use(rehypeUnlinkLocal)
       .use(rehypeBlockRemoteImages, options)
       .use(rehypeStringify);
     // remark-rehype builds a new tree, so a failed run leaves `root` intact for the retry.

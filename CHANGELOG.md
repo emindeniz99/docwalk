@@ -245,3 +245,6 @@ The first release.
 - A web page that opened docwalk can no longer steer the slides or make them
   load an image from its own server. The slide library took such commands from
   any page.
+- A link to a file beside the document (`[notes](notes.md)`) no longer ends
+  the talk. A click opened docwalk again on the sample; now the link shows its
+  words, with the address in a tooltip.

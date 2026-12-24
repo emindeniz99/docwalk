@@ -540,6 +540,12 @@ Later rounds:
   - Not verified: swipes on a real phone, iOS Safari first. The tests drive
     Chromium's touch input; Playwright cannot swipe in WebKit or Firefox.
 
+- Left open by the third bug hunt of 2026-12-24 (`fix/bug-hunt-3`):
+  - A link to another site opens in docwalk's own tab, on slides, in the
+    document view, on the map and on follow screens, and ends the talk
+    (present, click `[x](https://example.com/)`). A new tab would keep it; the
+    owner's call (decision 232).
+
 ## Next up
 
 ### 1. Map mode: the whole document on one zoomable canvas (decision 136)

@@ -231,6 +231,35 @@ describe("footnotes", () => {
   });
 });
 
+describe("links with no site in their address (decision 232)", () => {
+  // The browser resolves these against docwalk's own page: a click opened docwalk again, with the
+  // sample or the draft on it, in place of the talk.
+  for (const href of ["other.md", "../up.md#part", "/docs/x.md", "?view=map", "./a b.md"]) {
+    test(`${href} shows its words and its address, and is no link`, () => {
+      const html = render(`See [the **spec**](<${href}>).`);
+      expect(html).not.toContain("href=");
+      expect(html).toBe(
+        `<p>See <span title="${encodeURI(href)}">the <strong>spec</strong></span>.</p>`,
+      );
+    });
+  }
+
+  test("an empty address, which would load the page again, is no link either", () => {
+    expect(render("[nothing]()")).toBe("<p><span>nothing</span></p>");
+  });
+
+  test("raw HTML gets the same rule, and keeps the title its author wrote", () => {
+    expect(render('<a href="other.md" title="The spec">x</a>')).toBe(
+      '<p><span title="The spec">x</span></p>',
+    );
+  });
+
+  test("links to a section, another site and a mail address stay links", () => {
+    for (const href of ["#two", "https://example.com/", "//example.com/x", "mailto:a@example.com"])
+      expect(render(`[x](${href})`)).toBe(`<p><a href="${href}">x</a></p>`);
+  });
+});
+
 describe("heading ids", () => {
   test("headings get GitHub's user-content- anchor ids, so fragment links can find them", () => {
     const root = parseMarkdown("## Plan\n\n#### Retry budget\n");
