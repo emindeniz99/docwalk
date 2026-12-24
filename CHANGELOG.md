@@ -73,6 +73,7 @@ The first release.
   title for PowerPoint's outline and screen readers. The text on a slide
   cannot be edited. While the document has notes, Download PowerPoint with
   speaker notes puts them in the notes pane. Cancel export stops a long one.
+  LibreOffice opens the file too; it used to refuse it.
 - A diagram tour: in a diagram's focus view, press T or Tour to step
   through a flowchart, class, state or ER diagram node by node along its
   edges. Nodes and edges off the path fade, and a status line names what the
@@ -94,6 +95,11 @@ The first release.
   a tone on each slide change, or Slide tone in the palette, each slide you
   move to while presenting plays a soft tone that rises through the deck.
   Off by default; followers hear it only if they turn it on themselves.
+- Loop the deck, for a screen in a lobby: with More actions › Loop the deck,
+  or Loop the deck in the palette, going forward from the last slide shows
+  the first. Off by default, and kept in the address as `?loop=on`. Going
+  back from the first slide stays there. The presenter window offers the
+  first slide after the last.
 - While you present slides or the map, a mouse cursor that stays still for
   three seconds disappears, on follow screens too; move the mouse and it is
   back.

@@ -1103,6 +1103,23 @@ smallest first; each needs a failing test before code:
   to the tone, beside a screen reader or at all; Safari on a Mac or iPhone,
   its silent switch included; Firefox with a sound card; a tone for the
   map's frames.
+- Loop the deck, built 2026-12-24 on `feat/pdf-notes-loop` (decision 241;
+  the row waits for the owner): `?loop=on`, More actions and the palette.
+  Tests: `src/deck/loop.browser.test.ts`, `e2e/loop.spec.ts` (three
+  engines) and one swipe in `e2e/swipe.spec.ts`. Open: a lobby screen that
+  runs unattended also needs the slides to advance on a timer, which docwalk
+  has not: a time per slide, a pause a visitor can reach (WCAG 2.2.2), what
+  a diagram tour or a black screen does to the timer, and full screen after
+  a restart, which browsers allow only after a click or a key. Nobody has
+  left a loop running for a day.
+- Speaker notes in exports, checked 2026-12-24 on the same branch (decision
+  240; the row waits for the owner): the PowerPoint file had them since row
+  207, and python-pptx and LibreOffice 24.2 read them back whole. LibreOffice
+  refused every `.pptx` until this branch. A PDF gets no annotations, because
+  the browser's print dialog writes it. For the owner: a split section has
+  its notes on its last PowerPoint slide only, so PowerPoint's presenter
+  view shows none on the pages before it. PowerPoint, Keynote and Google
+  Slides are still unopened.
 - Folder deck, built 2026-12-24 on `feat/folder-deck` (decision 215,
   merged; the row waits for the owner): the Markdown files of one folder as
   one read-only deck, from the folder's menu, the Files menu and the palette.
