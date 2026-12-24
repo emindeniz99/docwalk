@@ -13,6 +13,8 @@ import {
   MAX_COMMENT_CHARS,
   MAX_COMMENTS,
   MAX_CONTEXT_CHARS,
+  MAX_HEADING_CHARS,
+  MAX_NODE_CHARS,
   MAX_QUOTE_CHARS,
   MAX_TOMBSTONES,
   REPEATED,
@@ -32,7 +34,7 @@ const ContextSchema = v.pipe(v.string(), v.maxLength(MAX_CONTEXT_CHARS), v.regex
 const AnchorSchema = v.variant("kind", [
   v.object({
     kind: v.literal("heading"),
-    slug: v.pipe(v.string(), v.minLength(1), v.maxLength(512), v.regex(NAME)),
+    slug: v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_HEADING_CHARS), v.regex(NAME)),
     // The selected words (decision 208): a field, not a `kind` of its own, because a build
     // without it drops an unknown field and refuses the whole link or file for an unknown kind.
     quote: v.optional(
@@ -51,9 +53,9 @@ const AnchorSchema = v.variant("kind", [
   }),
   v.object({
     kind: v.literal("node"),
-    heading: v.pipe(v.string(), v.maxLength(512), v.regex(NAME)),
+    heading: v.pipe(v.string(), v.maxLength(MAX_HEADING_CHARS), v.regex(NAME)),
     diagram: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(10_000)),
-    node: v.pipe(v.string(), v.minLength(1), v.maxLength(200), v.regex(NAME)),
+    node: v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_NODE_CHARS), v.regex(NAME)),
     // A hash of the diagram's source, in hex (decision 96). Short, so it cannot carry anything else.
     sig: v.optional(v.pipe(v.string(), v.regex(/^[0-9a-f]{1,16}$/))),
   }),

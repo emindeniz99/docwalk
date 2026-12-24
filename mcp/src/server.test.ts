@@ -160,6 +160,17 @@ describe("docwalk-mcp tools", () => {
     expect((await call("propose_comment", { heading: "a", text: "x".repeat(2001) })).isError).toBe(
       true,
     );
+    // The room drops these unread, and the agent would hear that nobody answers.
+    room.proposeComment.mockClear();
+    const blank = await call("propose_comment", { heading: "a", text: " \n " });
+    expect(blank.isError).toBe(true);
+    expect(texts(blank)).toContain("The comment is empty.");
+    for (const heading of ["h".repeat(513), "a\u0007"]) {
+      expect((await call("propose_comment", { heading, text: "x" })).isError).toBe(true);
+    }
+    expect((await call("point_at", { heading: "a", node: "n\n" })).isError).toBe(true);
+    expect(room.proposeComment).not.toHaveBeenCalled();
+    expect(room.pointAt).not.toHaveBeenCalled();
   });
 
   test("point_at passes one place, and a # copied from a link is dropped", async () => {

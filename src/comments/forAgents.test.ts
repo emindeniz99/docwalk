@@ -109,6 +109,26 @@ describe("the comments an agent reads", () => {
     for (const place of places) expect(v.is(AgentPlaceSchema, place)).toBe(true);
   });
 
+  test("a comment under a heading of over 512 characters still reaches the agent", () => {
+    // The page puts no limit on a heading's id and the room does: one such comment lost the
+    // whole answer at the agent, which then reported that nobody answers.
+    const places = commentsForAgent(
+      [
+        at("c", { anchor: { kind: "heading", slug: "h".repeat(600) } }),
+        at("d", {
+          anchor: { kind: "node", heading: "h".repeat(600), diagram: 0, node: "n".repeat(300) },
+        }),
+      ],
+      index,
+      nodes,
+    ).map((c) => c.place);
+    expect(places.map((p) => [p.heading.length, p.node?.length])).toEqual([
+      [512, undefined],
+      [512, 200],
+    ]);
+    for (const place of places) expect(v.is(AgentPlaceSchema, place)).toBe(true);
+  });
+
   test("a diagram that moved is named where it is now (decision 96)", () => {
     const sig = index.diagrams[1]!.sig;
     const [comment] = commentsForAgent(

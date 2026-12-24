@@ -1,7 +1,13 @@
 import * as v from "valibot";
 import { MirrorMessageSchema } from "../annotate/mirrorSchema";
 import { MAX_CODE_LINES, MAX_FOCUS_BLOCKS } from "../annotate/mirrorTypes";
-import { MAX_COMMENT_CHARS, MAX_COMMENTS, MAX_QUOTE_CHARS } from "../comments/types";
+import {
+  MAX_COMMENT_CHARS,
+  MAX_COMMENTS,
+  MAX_HEADING_CHARS,
+  MAX_NODE_CHARS,
+  MAX_QUOTE_CHARS,
+} from "../comments/types";
 import { MAX_DOCUMENT_BYTES } from "../inputs/types";
 import { MAX_SPENT_MS, MAX_TARGET_MINUTES, MIN_TARGET_MINUTES } from "../presenter/pacing";
 import { SECTION_ID } from "../url/sectionId";
@@ -60,9 +66,6 @@ export const MAX_NOTE_CHARS = 1000;
 export const MAX_AGENT_NAME_CHARS = 64;
 /** Longest comment an agent may propose (decision 212): a review note, and one relay frame in any script. */
 export const MAX_PROPOSAL_CHARS = 2000;
-/** The limits of a comment's anchor (src/comments/schema.ts). */
-const MAX_HEADING_CHARS = 512;
-const MAX_NODE_CHARS = 200;
 /** One more than an anchor's highest diagram, which counts from 0. */
 const MAX_DIAGRAM_NUMBER = 10_001;
 

@@ -13,7 +13,7 @@ import {
   type DiagramNodes,
 } from "./anchors";
 import { cutQuote } from "./quotes";
-import type { Anchor, DocComment } from "./types";
+import { MAX_HEADING_CHARS, MAX_NODE_CHARS, type Anchor, type DocComment } from "./types";
 
 /** What the shell hands to the presenter's side of the room. */
 export interface AgentComments {
@@ -30,14 +30,21 @@ export interface AgentComments {
   propose: (place: AgentPlace, text: string, name: string) => AgentError | null;
 }
 
-/** Words a comment is about are other people's text, as the comment is (decision 208). */
+/**
+ * Cut to the room's limits, which the document does not have: one place over them would
+ * lose the agent the whole answer. The words are other people's text, as the comment is (208).
+ */
 function placeOf(anchor: Anchor): AgentPlace {
   return anchor.kind === "heading"
     ? {
-        heading: anchor.slug,
+        heading: anchor.slug.slice(0, MAX_HEADING_CHARS),
         ...(anchor.quote ? { quote: cutQuote(anchor.quote.text) } : {}),
       }
-    : { heading: anchor.heading, diagram: anchor.diagram + 1, node: anchor.node };
+    : {
+        heading: anchor.heading.slice(0, MAX_HEADING_CHARS),
+        diagram: anchor.diagram + 1,
+        node: anchor.node.slice(0, MAX_NODE_CHARS),
+      };
 }
 
 /**

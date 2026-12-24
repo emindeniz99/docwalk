@@ -90,6 +90,9 @@ export interface CommentSet {
 
 /** Longest comment, in UTF-16 code units: a long review note, not a document. */
 export const MAX_COMMENT_CHARS = 4000;
+/** Longest heading and node id an anchor keeps. */
+export const MAX_HEADING_CHARS = 512;
+export const MAX_NODE_CHARS = 200;
 /** Longest quote, in UTF-16 code units: a sentence or two (decision 208). A longer selection is cut. */
 export const MAX_QUOTE_CHARS = 300;
 /** How much text a quote keeps on each side: from this much, until that side alone names the place. */
