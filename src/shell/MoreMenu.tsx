@@ -1,5 +1,4 @@
 import {
-  Check,
   Ellipsis,
   ImageOff,
   ListOrdered,
@@ -131,113 +130,49 @@ export function MoreMenu({
               textValue={m.more_remote_images()}
               className="docwalk-menu-item"
             >
-              {({ isSelected }) => (
-                <>
-                  {isSelected ? (
-                    <Check size={16} aria-hidden="true" />
-                  ) : (
-                    <ImageOff size={16} aria-hidden="true" />
-                  )}
-                  {m.more_remote_images()}
-                </>
-              )}
+              <ImageOff size={16} aria-hidden="true" />
+              {m.more_remote_images()}
             </MenuItem>
             <MenuItem
               id={KEEP_CONTROLS}
               textValue={m.more_keep_controls()}
               className="docwalk-menu-item"
             >
-              {({ isSelected }) => (
-                <>
-                  {isSelected ? (
-                    <Check size={16} aria-hidden="true" />
-                  ) : (
-                    <PanelTopDashed size={16} aria-hidden="true" />
-                  )}
-                  {m.more_keep_controls()}
-                </>
-              )}
+              <PanelTopDashed size={16} aria-hidden="true" />
+              {m.more_keep_controls()}
             </MenuItem>
             <MenuItem
               id={FILL_SCREEN}
               textValue={m.more_fill_screen()}
               className="docwalk-menu-item"
             >
-              {({ isSelected }) => (
-                <>
-                  {isSelected ? (
-                    <Check size={16} aria-hidden="true" />
-                  ) : (
-                    <Maximize size={16} aria-hidden="true" />
-                  )}
-                  {m.more_fill_screen()}
-                </>
-              )}
+              <Maximize size={16} aria-hidden="true" />
+              {m.more_fill_screen()}
             </MenuItem>
             <MenuItem id={STYLUS_DRAWS} textValue={m.more_stylus()} className="docwalk-menu-item">
-              {({ isSelected }) => (
-                <>
-                  {isSelected ? (
-                    <Check size={16} aria-hidden="true" />
-                  ) : (
-                    <PenLine size={16} aria-hidden="true" />
-                  )}
-                  {m.more_stylus()}
-                </>
-              )}
+              <PenLine size={16} aria-hidden="true" />
+              {m.more_stylus()}
             </MenuItem>
             {/* Decision 183: the agenda slide (off by default) and the section progress mark. */}
             <MenuItem id={AGENDA_SLIDE} textValue={m.more_agenda()} className="docwalk-menu-item">
-              {({ isSelected }) => (
-                <>
-                  {isSelected ? (
-                    <Check size={16} aria-hidden="true" />
-                  ) : (
-                    <ListOrdered size={16} aria-hidden="true" />
-                  )}
-                  {m.more_agenda()}
-                </>
-              )}
+              <ListOrdered size={16} aria-hidden="true" />
+              {m.more_agenda()}
             </MenuItem>
             <MenuItem
               id={SECTION_PROGRESS}
               textValue={m.more_section_progress()}
               className="docwalk-menu-item"
             >
-              {({ isSelected }) => (
-                <>
-                  {isSelected ? (
-                    <Check size={16} aria-hidden="true" />
-                  ) : (
-                    <Signpost size={16} aria-hidden="true" />
-                  )}
-                  {m.more_section_progress()}
-                </>
-              )}
+              <Signpost size={16} aria-hidden="true" />
+              {m.more_section_progress()}
             </MenuItem>
             <MenuItem id={SLIDE_TONE} textValue={m.more_tone()} className="docwalk-menu-item">
-              {({ isSelected }) => (
-                <>
-                  {isSelected ? (
-                    <Check size={16} aria-hidden="true" />
-                  ) : (
-                    <Music size={16} aria-hidden="true" />
-                  )}
-                  {m.more_tone()}
-                </>
-              )}
+              <Music size={16} aria-hidden="true" />
+              {m.more_tone()}
             </MenuItem>
             <MenuItem id={LOOP} textValue={m.more_loop()} className="docwalk-menu-item">
-              {({ isSelected }) => (
-                <>
-                  {isSelected ? (
-                    <Check size={16} aria-hidden="true" />
-                  ) : (
-                    <Repeat size={16} aria-hidden="true" />
-                  )}
-                  {m.more_loop()}
-                </>
-              )}
+              <Repeat size={16} aria-hidden="true" />
+              {m.more_loop()}
             </MenuItem>
           </MenuSection>
           {/* Radio items (decision 53), so the current editor is announced; touch

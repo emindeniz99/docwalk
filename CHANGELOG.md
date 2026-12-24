@@ -248,6 +248,8 @@ The first release.
   Only a swipe beside the slide did. Code and tables too wide for the slide
   scroll under the finger as before.
 - Pointing with the laser by finger no longer turns the slide.
+- A setting that is on shows one tick in the More and Export menus, not two,
+  and keeps its own icon.
 - A web page that opened docwalk can no longer steer the slides or make them
   load an image from its own server. The slide library took such commands from
   any page.
