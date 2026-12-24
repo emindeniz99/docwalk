@@ -208,3 +208,5 @@ The first release.
 - A long address or identifier breaks at the end of the line on slides, on
   the map and in the document view. It used to run off the page. Tables keep
   their words whole.
+- A black screen (B or .) stays black when the file changes on disk or an
+  agent writes. The slide used to come back on the wall.

@@ -119,6 +119,8 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
   const [lateFonts, setLateFonts] = useState(0);
   // Set when a rebuild tears down a deck that had keyboard focus, so the new one takes it.
   const hadFocus = useRef(false);
+  // Set when a rebuild tears down a deck whose screen was black (B or .), so the new one's is too.
+  const wasBlack = useRef(false);
   useEffect(() => {
     if (plan === built) return;
     const timer = setTimeout(() => setBuilt(plan), REBUILD_DELAY_MS);
@@ -150,6 +152,13 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
     // the focused element and left focus on <body>: the clicker went dead.
     if (hadFocus.current) revealEl.focus({ preventScroll: true });
     hadFocus.current = false;
+    // reveal.js reads this class as "paused" and makes the cover itself once it starts.
+    const cover = document.createElement("div");
+    if (wasBlack.current) {
+      revealEl.classList.add("paused");
+      cover.className = "pause-overlay";
+      revealEl.append(cover);
+    }
 
     let controller: DeckController | null = null;
     const onClick = (event: Event) => {
@@ -215,6 +224,7 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
       // Marks go on the finished pages, so the pagination probes never carry them.
       markFocusTargets(slidesEl);
 
+      cover.remove();
       deck = new Reveal(revealEl, {
         embedded: true,
         hash: false,
@@ -286,6 +296,7 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
       stopClickToLoad();
       onReady?.(null);
       hadFocus.current = revealEl.contains(document.activeElement);
+      wasBlack.current = revealEl.classList.contains("paused");
       window.removeEventListener("resize", onResize);
       if (reveal.current?.deck === deck) reveal.current = null;
       deck?.destroy();

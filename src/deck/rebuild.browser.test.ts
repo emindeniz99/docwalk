@@ -76,6 +76,49 @@ describe("a rebuild while the deck has keyboard focus", () => {
   });
 });
 
+describe("a rebuild while the screen is black", () => {
+  // B or . blacks the screen so the room looks at the speaker. An agent's write or a file
+  // changed on disk rebuilt the deck and put the slide back on the wall.
+  const black = (deck: ReturnType<typeof mountDeck>) => {
+    const cover = deck.container.querySelector(".reveal .pause-overlay");
+    return cover !== null && getComputedStyle(cover).visibility === "visible";
+  };
+
+  test("it stays black throughout, and the next key shows the new slides", async () => {
+    const deck = mountDeck(DOC);
+    await deck.ready(1);
+    act(() => deck.container.querySelector<HTMLElement>(".reveal")!.focus());
+    await userEvent.keyboard("b");
+    await expect.poll(() => black(deck)).toBe(true);
+
+    let lit = false;
+    let watching = true;
+    const watch = () => {
+      if (!black(deck)) lit = true;
+      if (watching) requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+    deck.show(DOC.replace("Beta.", "Beta, edited."));
+    await deck.ready(2);
+    // One more while it is still black.
+    deck.show(DOC.replace("Beta.", "Beta, edited twice."));
+    await deck.ready(3);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    watching = false;
+    expect(lit).toBe(false);
+    expect(deck.container.querySelectorAll(".pause-overlay")).toHaveLength(1);
+    // The button that lifts it is there, in the UI language, as on any deck.
+    expect(deck.container.querySelector(".resume-button")?.textContent).toBe("Resume presentation");
+
+    // reveal.js fades the cover for a second.
+    await userEvent.keyboard("b");
+    await expect.poll(() => black(deck), { timeout: 5000 }).toBe(false);
+    deck.show(DOC.replace("Beta.", "Beta, in the light."));
+    await deck.ready(4);
+    expect(black(deck)).toBe(false);
+  });
+});
+
 describe("a deck that a rebuild replaced", () => {
   // Every pause in typing rebuilds the deck. reveal.js 6.0.2 never clears the
   // interval it starts to undo stray scrolling, and that timer held every slide
