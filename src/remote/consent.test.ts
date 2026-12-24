@@ -56,8 +56,8 @@ describe("the keys of one consent", () => {
     ];
     for (const other of others) {
       const a = await deriveConsent({ ...terms, ...other }, "agent", agent.privateKey);
-      expect(await decrypt(a.channel.open, frame), JSON.stringify(other)).toBeNull();
-      expect(a.code, JSON.stringify(other)).not.toBe(p.code);
+      expect(await decrypt(a.channel.open, frame), `${JSON.stringify(other)}`).toBeNull();
+      expect(a.code, `${JSON.stringify(other)}`).not.toBe(p.code);
     }
   });
 
@@ -75,6 +75,6 @@ describe("the keys of one consent", () => {
     const { presenter, terms } = await pair();
     await expect(
       deriveConsent({ ...terms, agent: "A".repeat(87) }, "presenter", presenter.privateKey),
-    ).rejects.toThrow();
+    ).rejects.toBeInstanceOf(Error);
   });
 });
