@@ -1,4 +1,4 @@
-import { editor as monaco, MarkerSeverity, Range } from "monaco-editor/editor";
+import { editor as monaco, KeyCode, KeyMod, MarkerSeverity, Range } from "monaco-editor/editor";
 // Only the editor features a Markdown author uses; `monaco-editor` itself would
 // pull every language and language service into this chunk.
 import "monaco-editor/features/clipboard/register";
@@ -36,6 +36,9 @@ import { monacoTheme, readPalette } from "./theme";
 
 globalThis.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 registerMarkdown();
+// Ctrl/Cmd+K is the app's command palette. Monaco took it for the first key of two, and the next
+// letter typed with it.
+monaco.addKeybindingRule({ keybinding: KeyMod.CtrlCmd | KeyCode.KeyK, command: null });
 
 /** How long a revealed line stays highlighted; the same as the CodeMirror editor. */
 const REVEAL_MS = 1200;

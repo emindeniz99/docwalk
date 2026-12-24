@@ -184,6 +184,21 @@ test("a pick made in one tab switches the other open tab", async ({ context, pag
   await expect(page.locator(".cm-content")).toHaveCount(0);
 });
 
+test("Ctrl/Cmd+K opens the command palette from Monaco too", async ({ page }) => {
+  // Monaco waited for the second key of a shortcut of its own: no palette, and the next letter gone.
+  await ready(page, docLink(SHORT_DOC));
+  await pickEditor(page, "Monaco");
+  await page.locator(".monaco-editor .view-line", { hasText: "Alpha." }).click();
+  await page.keyboard.press((await findKey(page)).replace("+f", "+k"));
+  const search = page.getByRole("searchbox");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("Second");
+  await expect(search).toHaveValue("Second");
+  await page.keyboard.press("Escape");
+  await expect(monacoLines(page)).toContainText("Alpha.");
+  await expect(monacoLines(page)).not.toContainText("econd point.");
+});
+
 test("Monaco's right-click menu can be read, in the light and in the dark theme", async ({
   page,
 }) => {

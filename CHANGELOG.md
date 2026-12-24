@@ -292,3 +292,5 @@ The first release.
   https alone.
 - Monaco's right-click menu has a background and the theme's colours. It was
   black words over the text, unreadable in the dark theme.
+- Ctrl+K (⌘K) opens the command palette from Monaco. Monaco waited for a
+  second key and swallowed the next letter you typed.
