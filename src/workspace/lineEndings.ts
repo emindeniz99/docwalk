@@ -85,7 +85,8 @@ export function inFormOf(before: string, text: string): string {
       place = same + 1;
       ending = endings[same] ?? ending;
     }
-    out += ending;
+    // A "\r" and an empty line's "\n" would read as one line break.
+    out += ending === "\n" && out.endsWith("\r") ? "\r" : ending;
   });
   return out;
 }

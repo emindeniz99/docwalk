@@ -31,6 +31,11 @@ describe("a saved file keeps the line endings and the byte order mark it had", (
     );
   });
 
+  test("a lone carriage return before an empty line does not swallow it", () => {
+    // "\r" and then the "\n" of an empty line would read as one Windows line break.
+    expect(toLineFeeds(inFormOf("\ra\n", "\n\n"))).toBe("\n\n");
+  });
+
   test("a mixed file too long to compare line by line still keeps the untouched ends", () => {
     const lines = Array.from({ length: 6000 }, (_, i) => `line ${i}`);
     const before = lines.map((l, i) => l + (i % 2 ? "\r\n" : "\n")).join("");
