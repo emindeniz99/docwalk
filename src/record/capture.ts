@@ -143,19 +143,29 @@ export async function openCapture(
   void screen.play().catch(() => {});
 
   /**
-   * Waits for a picture of the stage at its present size: the last ones captured before presenting
-   * show the editor's preview, and the file would open on it. A capture that stays behind for
-   * `CATCH_UP_MS` is recorded as it is.
+   * Waits for a picture taken from now on, of the stage at its present size: the last ones captured
+   * before presenting show the editor's preview with its comment marks, and the file would open on
+   * it. The shape alone cannot tell them apart when the preview has the screen's. A capture that
+   * stays behind for `CATCH_UP_MS` is recorded as it is.
    */
-  const caughtUp = async () => {
-    const giveUp = performance.now() + CATCH_UP_MS;
-    const ratio = () => shown.clientWidth / shown.clientHeight;
-    while (
-      performance.now() < giveUp &&
-      !(Math.abs(screen.videoWidth / screen.videoHeight / ratio() - 1) < 0.01)
-    )
-      await new Promise(requestAnimationFrame);
-  };
+  const caughtUp = () =>
+    new Promise<void>((resolve) => {
+      const since = performance.now();
+      let next = 0;
+      const done = () => {
+        clearTimeout(giveUp);
+        screen.cancelVideoFrameCallback(next);
+        resolve();
+      };
+      const giveUp = setTimeout(done, CATCH_UP_MS);
+      const look = (now: number, { captureTime = now }: VideoFrameCallbackMetadata) => {
+        const shape = screen.videoWidth / screen.videoHeight;
+        const ratio = shape / (shown.clientWidth / shown.clientHeight);
+        if (captureTime >= since && Math.abs(ratio - 1) < 0.01) done();
+        else next = screen.requestVideoFrameCallback(look);
+      };
+      next = screen.requestVideoFrameCallback(look);
+    });
 
   let over = false;
   let end: (() => Promise<Walkthrough | null>) | null = null;
