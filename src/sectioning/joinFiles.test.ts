@@ -448,6 +448,7 @@ describe("an unfinished file ends where it ends", () => {
     "a text area the parser takes for a block": "<div>\n<textarea>\nx\n\ny",
     "an open table cell": "<table><tr><td>\n\nx",
     "a list": "- a\n- b",
+    "an address the parser gives no place": "[www.b.example",
     "a paragraph": "text",
     "a footnote": "x[^1]\n\n[^1]: note\n    more",
     "an open link": "[a](b",
