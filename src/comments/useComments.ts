@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LoadedDocument } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
-import { draftHeld, draftWouldBeReplaced } from "../share/draft";
+import { draftHolding } from "../share/draft";
 import { isDocHash, readFragment } from "../share/fragment";
 import { cyrb53 } from "./anchors";
 import { readAuthor, writeAuthor } from "./author";
-import { contentKey, DRAFT_ALIAS, legacySourceKey, sourceKey } from "./identity";
+import { contentKey, draftAlias, legacySourceKey, sourceKey } from "./identity";
 import { commentsParam, decodeComments, hashWithoutComments } from "./payload";
 import {
   cleanAuthor,
@@ -384,7 +384,8 @@ export function useComments({
    * the last one.
    */
   const editedTo = useRef<string[]>([]);
-  const aliased = useRef<string | null>(null);
+  /** The draft whose alias this page wrote or read last, and the key it names. */
+  const aliased = useRef<{ draft: string; key: string } | null>(null);
   const markEdit = useCallback((markdown: string) => {
     editedTo.current.push(markdown);
   }, []);
@@ -394,15 +395,8 @@ export function useComments({
     const key = stateRef.current.key;
     const edit = doc ? editedTo.current.indexOf(doc.markdown) : -1;
     if (doc && edit !== -1 && key !== null) {
-      // An edit: same document, same comments. If the edit made it the draft,
-      // the draft alias finds these comments again after a reload. Later edits
-      // wait for their own render.
+      // An edit: same document, same comments. Later edits wait for their own render.
       editedTo.current.splice(0, edit + 1);
-      const own = doc.source.kind === "paste" || doc.source.kind === "file";
-      if (own && aliased.current !== key && !draftWouldBeReplaced()) {
-        aliased.current = key;
-        void store.setAlias(DRAFT_ALIAS, key).catch(() => {});
-      }
       return;
     }
     editedTo.current = [];
@@ -422,8 +416,9 @@ export function useComments({
       }
       let next = sourceKey(doc.source);
       if (next === null && doc.source.kind === "paste") {
-        next = await store.getAlias(DRAFT_ALIAS).catch(() => null);
-        if (next) aliased.current = next;
+        const draft = draftHolding(doc.markdown);
+        next = draft && (await store.getAlias(draftAlias(draft)).catch(() => null));
+        if (draft && next) aliased.current = { draft, key: next };
       }
       if (next === null) {
         try {
@@ -479,16 +474,18 @@ export function useComments({
     };
   }, [doc, store]);
 
-  // "Replace draft" makes the open text the draft without an edit (src/shell/useDocument.ts
-  // `replaceDraft`) and renders the page again: the alias moves then, so a reload
-  // finds this document's comments, not the old draft's (decisions 65 and 132).
+  // The first save gives a text its draft, and a save beside another tab's gives it a new one
+  // (decision 237). The page renders again then, and the draft's alias names this document's
+  // key, so a reload finds its comments (decision 65).
   // After the identity effect, so the key read here is this document's.
   useEffect(() => {
     const key = stateRef.current.key;
-    if (!store || !doc || key === null || aliased.current === key || !draftHeld()) return;
+    const draft = doc && draftHolding(doc.markdown);
+    if (!store || !doc || key === null || draft === null) return;
     if (doc.source.kind !== "paste" && doc.source.kind !== "file") return;
-    aliased.current = key;
-    void store.setAlias(DRAFT_ALIAS, key).catch(() => {});
+    if (aliased.current?.draft === draft && aliased.current.key === key) return;
+    aliased.current = { draft, key };
+    void store.setAlias(draftAlias(draft), key).catch(() => {});
   });
 
   // ---- Mutations -----------------------------------------------------------

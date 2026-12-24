@@ -555,6 +555,8 @@ test("on a 390 px phone a long workspace path does not widen the page, and panel
   await writeDisk(page, "deck.md", "# Phone deck\n\n## One\n\nA.\n");
   await workspaceMenu(page, "Open local folder…");
   await row(page, "deck.md").click();
+  // Words typed before the file is open go into the document it replaces.
+  await expect(docTitle(page)).toHaveText("Phone deck");
   await replaceSource(page, "# Phone deck\n\n## Edited\n\nB.\n");
   const save = page.getByRole("button", { name: "Save", exact: true });
   await expect(save).toBeEnabled();

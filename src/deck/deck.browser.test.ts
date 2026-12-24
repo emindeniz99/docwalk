@@ -190,6 +190,55 @@ describe("loaded images and their copies", () => {
       expect(unreported, "pages that overflow without a note").toEqual([]);
     },
   );
+
+  // Drawing tools export SVGs with a viewBox and no size. Such an image is as wide as the slide,
+  // while its natural size reads 300 by 150: measured with that, the text below it lay past the
+  // slide's edge with no note (rule 3).
+  test.each([
+    ["kept", false],
+    ["loaded again", true],
+  ])(
+    "an SVG with no size of its own is measured as wide as it shows, %s copies",
+    async (_, again) => {
+      const svg = new Blob(
+        [
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><path d="M0 0h200v100H0z"/></svg>',
+        ],
+        { type: "image/svg+xml" },
+      );
+      const body = mountSlide("## Flow\n\n![Flow](/flow.svg)\n\nOne.\n\nTwo.\n\nThree.\n");
+      const section = body.closest("section") as HTMLElement;
+      const img = body.querySelector("img") as HTMLImageElement;
+      img.src = URL.createObjectURL(svg);
+      // reveal.js hides the slides until it starts, so no layout tells the size here either.
+      section.style.display = "none";
+      await settled(section);
+      section.style.display = "";
+      expect(section.querySelector("p img")).toBe(img);
+
+      const undo = again ? copiesLoadAgain(svg) : () => undefined;
+      let pages: HTMLElement[];
+      try {
+        pages = paginateSlide(section, { size: SIZE });
+        flagPages(pages, SIZE);
+        releaseImageSizes(pages);
+      } finally {
+        undo();
+      }
+      expect(pages.length).toBeGreaterThan(1);
+      for (const page of pages) {
+        const frame = document.createElement("div");
+        Object.assign(frame.style, { width: `${SIZE.width}px`, height: `${SIZE.height}px` });
+        frame.append(page);
+        document.body.append(frame);
+        await Promise.all([...page.querySelectorAll("img")].map((copy) => copy.decode()));
+        expect([...page.querySelectorAll("img")].every((i) => !i.hasAttribute("width"))).toBe(true);
+        const note = page.querySelector<HTMLElement>(".docwalk-overflow");
+        const { overflows } = measureBody(page.querySelector(".docwalk-slide-body") as HTMLElement);
+        expect(note?.hidden).toBe(!overflows);
+      }
+    },
+  );
 });
 
 describe("hostile input", () => {
