@@ -285,3 +285,5 @@ The first release.
 - A slide says so when a picture you load pushes text off it. The pages are
   cut around the small placeholder, and the text below the picture went out
   of sight without a note.
+- Loading a remote picture with the keyboard keeps the keyboard's place on
+  it. Focus used to fall back to the page.

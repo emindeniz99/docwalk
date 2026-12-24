@@ -53,6 +53,8 @@ test("a picture that the reader loads says when it pushes text off the slide", a
   await page.keyboard.press("Enter");
   await expect(slide.locator(".docwalk-overflow")).toBeVisible();
   await expect(slide.locator(".docwalk-overflow")).toContainText(/\d{3} px too tall/);
+  // The keyboard's place stays on the picture, which now opens full screen.
+  await expect(slide.getByRole("button", { name: /Chart/ })).toBeFocused();
   // The page's own size is the picture's again, with no trace of the measuring.
   await expect(slide.locator("img")).not.toHaveAttribute("width", /./);
 });
