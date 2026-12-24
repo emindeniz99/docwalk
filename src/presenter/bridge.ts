@@ -70,6 +70,7 @@ const StateMessage = v.object({
     v.check((list) => new Set(list).size === list.length, "addresses must be unique"),
   ),
   startedAt: v.pipe(v.number(), v.finite(), v.minValue(0)),
+  loop: v.optional(v.boolean()),
 });
 
 /** What the audience accepts: requests from presenter windows only. */

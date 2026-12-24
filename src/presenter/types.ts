@@ -20,6 +20,8 @@ export type PresenterMessage =
       current: string;
       addresses: string[];
       startedAt: number;
+      /** The deck loops (decision 241): after the last slide comes the first. */
+      loop?: boolean | undefined;
     }
   /** Presenter -> audience: ask for a slide by address. */
   | { type: "goto"; address: string }

@@ -128,6 +128,33 @@ describe("presenter view", () => {
     expect(el.querySelector(".docwalk-presenter-canvas")).toBeNull();
   });
 
+  test("on the last slide the window offers the first when the deck loops, and the end when it does not (decision 241)", async () => {
+    // A disabled Next would stop a talk that the clicker and the phone can carry on.
+    const channel = fakeChannel({ answersHellos: true });
+    const el = renderView(channel.factory);
+    const state = {
+      type: "state",
+      markdown: MARKDOWN,
+      level: "auto",
+      current: ADDRESSES.at(-1),
+      addresses: ADDRESSES,
+      startedAt: Date.now(),
+    };
+    const next = () => el.querySelector<HTMLButtonElement>('[aria-label="Next slide"]');
+    await channel.deliver(state);
+    await expect.poll(() => caption(el, "docwalk-presenter-next")).toBe("End of the deck");
+    expect(next()?.disabled).toBe(true);
+
+    await channel.deliver({ ...state, loop: true });
+    await expect.poll(() => caption(el, "docwalk-presenter-next")).toBe("Ledger notes");
+    expect(next()?.disabled).toBe(false);
+
+    // A deck of one slide has nowhere to go, loop or not.
+    await channel.deliver({ ...state, addresses: [state.current], loop: true });
+    await expect.poll(() => caption(el, "docwalk-presenter-next")).toBe("End of the deck");
+    expect(next()?.disabled).toBe(true);
+  });
+
   test("shows the current and next slides from the audience's state and drives the audience back", async () => {
     const audience = startAudience({
       markdown: MARKDOWN,
