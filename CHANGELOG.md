@@ -25,7 +25,8 @@ The first release.
   repeated table headers. Code blocks, diagrams and images stay whole, and
   one taller than a slide gets a visible note.
 - Mermaid diagrams in strict mode, fitted from their viewBox, with diagram
-  focus: zoom, pan, pen and laser.
+  focus: zoom, pan, pen and laser. Labels that Mermaid writes as HTML show
+  as SVG text, and a formula in a label shows its source.
 - An editor view with live preview, outline, command palette and slide
   overview; a GitHub-style document view; presentation mode.
 - A presenter window on the same machine; a phone remote and follow-along
@@ -179,6 +180,9 @@ The first release.
 
 ### Fixed
 
+- A section chosen in the outline right after an edit stays on screen. The
+  outline stood empty while the slides were rebuilt, so a click there was
+  lost, and the preview then went back to the section of the cursor.
 - A link that opens the document view or the map no longer shows an error in
   place of a Git graph or an architecture diagram, and no diagram takes the
   title or the nodes of another. A diagram that never finishes gives way to

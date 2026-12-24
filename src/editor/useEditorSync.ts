@@ -54,15 +54,18 @@ export function useEditorSync({
   // edit has been paginated and the deck rebuilt: the last line is matched
   // again then, and followed if its section is not the one followed last
   // (so a level switch or a write elsewhere leaves a browsed preview alone).
-  const cursor = useRef<{ line: number; section: string | null } | null>(null);
+  // `browsed`: the reader chose a section since, which a rebuild under way does not undo.
+  const cursor = useRef<{ line: number; section: string | null; browsed: boolean } | null>(null);
   const followCursor = useCallback(
     (moved: boolean) => {
       const at = cursor.current;
       if (!controller || !at) return;
       let target: string | null = null;
       for (const sec of plan.sections) if (sec.line <= at.line) target = sec.id;
+      const { browsed } = at;
+      at.browsed = false;
       if (!target || (!moved && target === at.section)) return;
-      if (controller.current()?.sectionId === target || controller.goTo(target)) {
+      if (browsed || controller.current()?.sectionId === target || controller.goTo(target)) {
         at.section = target;
       }
     },
@@ -70,7 +73,7 @@ export function useEditorSync({
   );
   const onCursorLine = useCallback(
     (line: number) => {
-      cursor.current = { line, section: cursor.current?.section ?? null };
+      cursor.current = { line, section: cursor.current?.section ?? null, browsed: false };
       followCursor(true);
     },
     [followCursor],
@@ -81,5 +84,9 @@ export function useEditorSync({
     else cursor.current = null;
   }, [view, followCursor]);
 
-  return { diagnostics, onCursorLine };
+  const onBrowse = useCallback(() => {
+    if (cursor.current) cursor.current.browsed = true;
+  }, []);
+
+  return { diagnostics, onCursorLine, onBrowse };
 }

@@ -997,9 +997,19 @@ smallest first; each needs a failing test before code:
   Diagrams now draw one at a time. Open: the owner has not confirmed the 20 s
   limit; Mermaid 13.0.0 (2026-12-16) drops the `mermaidAPI` that docwalk
   parses and draws with, so the upgrade needs another way to refuse remote
-  images; an event modeling diagram shows its boxes without their text (found
-  on the way, not fixed): Mermaid writes them as `foreignObject`, which the
-  SVG sanitizer removes without a note, against rule 3.
+  images.
+- Diagram text the sanitizer removed, fixed 2026-12-24 on `fix/diagram-text`
+  (decision 218; the row waits for the owner): event modeling boxes, text in
+  Venn sets, architecture icon text, journey section titles, formulas in
+  sequence and class diagrams, and nodes with a `click` or `link` line. Open:
+  - In WebKit an event modeling diagram whose box has data shows the error
+    note ("svg element not in render tree") and its source. Mermaid measures
+    an empty line as 0 by 0 there and throws; to report upstream.
+  - A diagram's link does nothing in docwalk, and no note says so.
+  - An image of docwalk's own origin (`img` shape data, a sequence actor's
+    `icon`) loses its picture and keeps its label; a remote one gets a note.
+  - A label set smaller to fit its box does not count for "too small to
+    read", which goes by the diagram's scale.
 - Flaky math tests, fixed 2026-12-23 on the same branch: "the next formula
   draws on a new worker" (`mathRender.browser.test.ts`) and "a formula after
   one that overran still draws" (`math.browser.test.ts`) gave a healthy
@@ -1010,6 +1020,10 @@ smallest first; each needs a failing test before code:
 - Flaky candidate, found 2026-12-23: `src/render/highlight.browser.test.ts`,
   "keywords, strings, comments and numbers each get their own colour", failed
   1 of 12 runs at load 27 with eight spinners on two cores, after 12.5 s.
+- Flaky candidate, found 2026-12-24: `e2e/editor-choice.spec.ts`, "a pick
+  made in one tab switches the other open tab", on WebKit at load 18: Monaco
+  was not up after the default 5 s in the second tab (0 of 4 when run again
+  at load 16).
 - Line numbers in the code focus view, built 2026-12-23 on
   `feat/line-numbers` (decision 204, merged; the row waits for the
   owner): always on, in the code focus view alone, pinned at the start edge
@@ -1055,7 +1069,7 @@ smallest first; each needs a failing test before code:
   to the tone, beside a screen reader or at all; Safari on a Mac or iPhone,
   its silent switch included; Firefox with a sound card; a tone for the
   map's frames.
-- Folder deck, built 2026-12-24 on `feat/folder-deck` (decision 215, not
+- Folder deck, built 2026-12-24 on `feat/folder-deck` (decision 215,
   merged; the row waits for the owner): the Markdown files of one folder as
   one read-only deck, from the folder's menu, the Files menu and the palette.
   An address names its file (`0003-read-replica~context`), so a file that
@@ -1068,8 +1082,11 @@ smallest first; each needs a failing test before code:
   Chromium, with one task of 1.2 s and 3.6 s. Open: a real local folder on
   disk (tests stand in OPFS for it), a phone, a screen reader; a follower and a share link title
   the deck after its first file; two files whose names differ only in how
-  Unicode writes an accent share one name in addresses; choosing files,
-  comments through the deck.
+  Unicode writes an accent share one name in addresses; a file name of 60 or
+  more characters with a heading of about 140 is past the 200 an address may
+  have, so that slide's link opens the first one; a label inside an image's
+  alternative text keeps its brackets; choosing files, comments through the
+  deck.
 - Front matter, built 2026-12-24 on `feat/front-matter` (decision 217,
   merged; the row waits for the owner): a YAML block at the top of a file is
   a table in the document view and on the map's first frame, and no slide.
