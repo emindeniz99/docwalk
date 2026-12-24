@@ -7,6 +7,7 @@ import { renderDiagrams } from "../deck/mermaid";
 import "../render/content.css";
 import { anchorTarget, focusTarget, fragmentTarget } from "../render/fragments";
 import { renderEmoji } from "../render/emoji";
+import { frontMatterTable } from "../render/frontMatterTable";
 import { highlightCode } from "../render/highlight";
 import { renderMath } from "../render/math";
 import { useLocale } from "../i18n/locale";
@@ -72,6 +73,8 @@ export function DocumentView({
   scrollTarget?: DocumentTarget | null;
 }) {
   const host = useRef<HTMLElement>(null);
+  // Beside the article, not in it: comments and links are about the text (decision 217).
+  const front = useRef<HTMLDivElement>(null);
   // Diagrams drawn after a scroll change the height above the target. Until
   // they are drawn, a request is kept and applied again once they are, if
   // the reader has not scrolled since.
@@ -90,6 +93,8 @@ export function DocumentView({
     el.replaceChildren(
       purifyHtml(nodesToHtml(root.children, { loadRemoteImages, headingIds: headingIds(root) })),
     );
+    const entries = root.data?.frontMatter;
+    front.current?.replaceChildren(...(entries ? [frontMatterTable(entries)] : []));
     const stopClickToLoad = enableClickToLoad(el);
     // Content ids carry GitHub's `user-content-` prefix and links do not, so
     // `#retry-budget` and footnote links are resolved here, as GitHub's page
@@ -164,11 +169,22 @@ export function DocumentView({
       ? null
       : { target: scrollTarget, top: el.getBoundingClientRect().top };
   }, [scrollTarget]);
-  return <article ref={host} className="docwalk-document" aria-label={m.app_document()} />;
+  return (
+    <>
+      <div ref={front} className="docwalk-document-front" />
+      <article ref={host} className="docwalk-document" aria-label={m.app_document()} />
+    </>
+  );
 }
 
-/** Scrolls the target's heading (or the top of the document) to the top of the reading view. */
+/**
+ * Scrolls the target's heading (or the top of the document) to the top of the reading view.
+ * Front matter above that is part of it: opened at its title, a document shows its table too.
+ */
 function bringIntoView(el: HTMLElement, { anchor }: DocumentTarget): void {
   const heading = anchor ? anchorTarget(el, anchor) : null;
-  (heading ?? el).scrollIntoView({ block: "start" });
+  const front = el.previousElementSibling;
+  const top = !heading || heading === el.firstElementChild;
+  const target = top && front?.hasChildNodes() ? front : (heading ?? el);
+  target.scrollIntoView({ block: "start" });
 }
