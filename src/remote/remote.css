@@ -534,6 +534,8 @@
 }
 
 .docwalk-join-copy[data-disabled] {
+  /* React Aria swallows the first press after one on a button that was asleep. */
+  pointer-events: none;
   opacity: 0.5;
   cursor: default;
 }

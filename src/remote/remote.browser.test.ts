@@ -2537,7 +2537,8 @@ describe("join dialog: agents", () => {
     show([]);
     show([consent()]);
     expect(named("Allow")[0]!.disabled).toBe(true);
-    expect(named("Refuse")[0]!.disabled).toBe(false);
+    // Nor does Refuse: an agent refused by accident looks like one the presenter turned down.
+    expect(named("Refuse")[0]!.disabled).toBe(true);
   });
 
   test("an answer can be changed, and nobody reads the comments by default (decision 212)", async () => {

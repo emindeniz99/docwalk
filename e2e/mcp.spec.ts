@@ -446,15 +446,20 @@ for (const [size, viewport] of [
       const readers = dialogOf(page).locator(".docwalk-join-readers");
       await pressTwice(page, readers.getByRole("button", { name: "Stop sharing" }));
       expect((await mine.call("list_comments")).text).toContain("does not let you");
-      // Nothing beside a stopped agent lets it in: its question comes back to be read.
+      // Nothing beside a stopped agent lets it in: its question comes back to be read. One press
+      // does it, also after a press on the button while it slept.
       await expect(readers.getByRole("button", { name: "Allow" })).toHaveCount(0);
-      await question.getByRole("button", { name: "Refuse" }).click();
-      await expect(question).toHaveCount(0);
-      await readers.getByRole("listitem").filter({ hasText: code }).getByRole("button").click();
+      await readers.getByRole("button", { name: "Ask again" }).click();
       await expect(question).toContainText(code);
       await expect(question.getByRole("heading")).toBeFocused();
+      // A second Refuse is no answer to the question behind it either.
+      await expect(allow).toBeEnabled();
+      await pressTwice(page, question.getByRole("button", { name: "Refuse" }));
+      expect((await mine.call("list_comments")).text).toContain("does not let you");
+      expect(codeIn(await stranger.call("list_comments"))).toBe(strange);
+      await expect(question).toContainText(strange);
       await allow.click();
-      expect((await mine.call("list_comments")).isError).toBeFalsy();
+      expect((await stranger.call("list_comments")).isError).toBeFalsy();
     } finally {
       mine.stop();
       stranger.stop();

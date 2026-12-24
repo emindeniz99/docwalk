@@ -6,7 +6,7 @@ import type { ConsentState } from "./types";
 
 type Answer = (id: string, state: ConsentState) => void;
 
-/** What lets an agent in sleeps this long, so it takes no press meant for something else. */
+/** Allow, Refuse and Ask again sleep this long, so they take no press meant for something else. */
 export const ALLOW_WAKES_MS = 1000;
 
 /**
@@ -68,6 +68,7 @@ export function AgentQuestion({
         </Button>
         <Button
           className="docwalk-join-copy"
+          isDisabled={!awake}
           aria-describedby={`${id}-who ${id}-code`}
           onPress={() => onAnswer(agent.id, "refused")}
         >
