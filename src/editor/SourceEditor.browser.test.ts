@@ -11,7 +11,7 @@ import "../styles.css";
 import { chooseLocale, LOCALE_KEY } from "../i18n/locale";
 import { MonacoEditor } from "./monaco/MonacoEditor";
 import { SourceEditor } from "./SourceEditor";
-import type { SourceEditorProps } from "./types";
+import type { SourceEditorProps, UndoMemory } from "./types";
 
 /**
  * The decision 4 contract, run against every editor behind it. The shell
@@ -264,6 +264,38 @@ describe.each([codemirror, monacoCandidate])("SourceEditor contract: $name", (ca
     expect(editor.text()).toBe("draft\n");
     // The parent hears the undo, so the preview and the saved text follow it.
     expect(seen).toEqual(["draft\n"]);
+  });
+
+  test("the undo history outlives the editor: a look at another view does not end it", () => {
+    // Presenting, the document view and the map take the editor down. Ctrl+Z after a paste
+    // over everything then did nothing, and the text was gone.
+    let value = "# Hours of work\n";
+    const undoMemory: { current: UndoMemory | null } = { current: null };
+    const props = { documentId: 1, undoMemory, onChange: (v: string) => (value = v) };
+    const first = mount({ value, ...props });
+    first.editor.edit(0, value.length, "pasted over");
+    root!.unmount();
+    frame!.remove();
+    // An agent wrote to the document meanwhile.
+    value = "pasted over\nby an agent\n";
+    const { editor } = mount({ value, ...props });
+    expect(editor.text()).toBe("pasted over\nby an agent\n");
+    while (editor.text() !== "# Hours of work\n" && editor.undo());
+    expect(editor.text()).toBe("# Hours of work\n");
+    expect(value).toBe("# Hours of work\n");
+  });
+
+  test("another document does not get the undo history of the last one", () => {
+    const undoMemory: { current: UndoMemory | null } = { current: null };
+    const first = mount({ value: "# File A\n", documentId: 1, undoMemory });
+    first.editor.edit(0, 0, "x");
+    root!.unmount();
+    frame!.remove();
+    const { editor } = mount({ value: "# File B\n", documentId: 2, undoMemory });
+    editor.undo();
+    expect(editor.text()).toBe("# File B\n");
+    // The memory holds one document at a time.
+    expect(undoMemory.current).toBeNull();
   });
 
   test("the cursor line is reported 1-based and only when it changes, so the preview follows it", () => {

@@ -1,20 +1,22 @@
 /**
  * File names for exports. A slide address is `<section-id>/<page>`
  * (decision 21); section ids come from the document's headings, so they may
- * hold any letter. Letters and digits survive in every script, everything
+ * hold any letter. Letters with their marks and digits survive in every script, everything
  * else (slashes, dots, quotes, characters Windows forbids) becomes a dash.
  */
 
 const MAX_SLUG = 60;
 
 export function slugify(text: string): string {
-  return text
+  const slug = text
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, MAX_SLUG)
-    .replace(/-+$/, "");
+    // "İ" in lower case is an "i" and a combining dot, which adds nothing to it.
+    .replaceAll("i\u0307", "i")
+    // A mark (a vowel sign, an accent with no composed letter) belongs to the letter before it.
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, "-")
+    .replace(/^[-\p{M}]+|-+$/gu, "");
+  return [...slug].slice(0, MAX_SLUG).join("").replace(/-+$/, "");
 }
 
 /**

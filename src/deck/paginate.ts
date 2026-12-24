@@ -166,6 +166,10 @@ function fillPages(
       lay([...header, ...candidate]);
       return fits(body);
     };
+    const tryHeight = (candidate: Element[]) => {
+      lay([...header, ...candidate]);
+      return fitsHeight(body);
+    };
 
     const k = largestPrefix(remaining.length, (n) => tryFit(remaining.slice(0, n)));
     let page = remaining.slice(0, k);
@@ -178,7 +182,11 @@ function fillPages(
       // table, else the whole (atomic) block. Too tall even then, it keeps
       // its overflow diagnostic.
       const headingsOnly = page.every(isHeading);
-      const split = splitBlock(next, (part) => tryFit([...page, part]), headingsOnly);
+      const split = splitBlock(
+        next,
+        (part) => tryFit([...page, part]),
+        headingsOnly ? (part) => tryHeight([...page, part]) : null,
+      );
       if (split) {
         page = [...page, split.head];
         remaining = [split.tail, ...remaining.slice(1)];
@@ -200,22 +208,27 @@ function show(body: HTMLElement, layout: Layout): void {
 
 /**
  * Split a list by item or a table by row so that `head` fits; `null` when not
- * splittable or nothing fits. With `atLeastOne`, `head` holds at least the
- * first item or row even when that alone does not fit.
+ * splittable or nothing fits. With `heightFitsWith`, for a page that must take
+ * something, `head` holds at least the first item or row even when that alone
+ * does not fit. When its width is why, a split makes the block no narrower, so
+ * the page takes what its height holds, and not one row (decision 226).
  */
 function splitBlock(
   block: Element,
   fitsWith: (part: Element) => boolean,
-  atLeastOne: boolean,
+  heightFitsWith: ((part: Element) => boolean) | null,
 ): { head: Element; tail: Element } | null {
   if (SPLITTABLE_LIST.has(block.tagName)) {
     const items = [...block.children].filter((c) => c.tagName === "LI");
     if (items.length < 2) return null;
-    const fitting = largestPrefix(items.length - 1, (n) =>
-      fitsWith(listWith(block, items.slice(0, n), 0)),
-    );
-    const k = atLeastOne ? Math.max(fitting, 1) : fitting;
-    if (k === 0) return null;
+    let k = largestPrefix(items.length - 1, (n) => fitsWith(listWith(block, items.slice(0, n), 0)));
+    if (k === 0 && heightFitsWith) {
+      k = Math.max(
+        largestPrefix(items.length, (n) => heightFitsWith(listWith(block, items.slice(0, n), 0))),
+        1,
+      );
+    }
+    if (k === 0 || k === items.length) return null;
     const start = block.tagName === "OL" ? Number(block.getAttribute("start") ?? 1) : 0;
     return {
       head: listWith(block, items.slice(0, k), 0),
@@ -227,11 +240,23 @@ function splitBlock(
     const thead = table.querySelector("thead");
     const rows = [...table.querySelectorAll("tbody > tr")];
     if (rows.length < 2) return null;
-    const fitting = largestPrefix(rows.length - 1, (n) =>
+    let k = largestPrefix(rows.length - 1, (n) =>
       fitsWith(tableWith(table, thead, rows.slice(0, n))),
     );
-    const k = atLeastOne ? Math.max(fitting, 1) : fitting;
-    if (k === 0) return null;
+    if (k === 0 && heightFitsWith) {
+      k = Math.max(
+        largestPrefix(rows.length, (n) =>
+          heightFitsWith(tableWith(table, thead, rows.slice(0, n))),
+        ),
+        1,
+      );
+      // A wide cell moves the columns after it off the slide for every row of its page. When half
+      // the page or more follows the last wide row and fits without it, those rows start the next.
+      let wide = k;
+      while (wide > 1 && fitsWith(tableWith(table, thead, rows.slice(wide - 1, wide)))) wide--;
+      if (wide <= k / 2) k = wide;
+    }
+    if (k === 0 || k === rows.length) return null;
     return {
       head: tableWith(table, thead, rows.slice(0, k)),
       tail: tableWith(table, thead, rows.slice(k)),
@@ -486,6 +511,16 @@ function fits(body: HTMLElement): boolean {
     body.scrollHeight - body.clientHeight <= OVERFLOW_TOLERANCE_PX &&
     body.scrollWidth - body.clientWidth <= OVERFLOW_TOLERANCE_PX
   );
+}
+
+/** Whether the page is no taller than the slide, with the note of a page that is too wide in place. */
+function fitsHeight(body: HTMLElement): boolean {
+  const note = body.parentElement?.querySelector<HTMLElement>(":scope > .docwalk-overflow");
+  if (note) {
+    note.hidden = false;
+    note.textContent = m.deck_overflow_note({ parts: m.deck_overflow_wide({ px: 999 }) });
+  }
+  return body.scrollHeight - body.clientHeight <= OVERFLOW_TOLERANCE_PX;
 }
 
 function clone<T extends Node>(node: T): T {
