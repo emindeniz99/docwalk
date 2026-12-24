@@ -213,3 +213,6 @@ The first release.
   slide per row, and a list with one long address stays on one slide.
 - A document opens on its first slide. The preview kept following the line the
   cursor had in the document before it, and opened the next one in the middle.
+- On a phone a swipe over the slide's text, code or diagram turns the slide.
+  Only a swipe beside the slide did. Code and tables too wide for the slide
+  scroll under the finger as before.
