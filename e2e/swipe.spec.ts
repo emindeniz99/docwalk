@@ -81,12 +81,15 @@ test("a swipe over what is too wide for the slide scrolls it instead", async ({ 
   await expect(counter(page)).toHaveText("6 / 6");
 });
 
-test("with a pen or the highlighter a finger draws and turns nothing", async ({ page }) => {
+test("with the pen, the highlighter or the laser a finger draws and turns nothing", async ({
+  page,
+}) => {
   const cdp = await presentFrom(page, 1);
   await expect(page.getByRole("radio", { name: "Pen" })).toBeEnabled();
   for (const [key, tool] of [
     ["p", "pen"],
     ["h", "highlighter"],
+    ["l", "laser"],
   ] as const) {
     await page.keyboard.press(key);
     await expect(page.locator(".docwalk-annotate")).toHaveAttribute("data-mode", tool);

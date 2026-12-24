@@ -216,3 +216,4 @@ The first release.
 - On a phone a swipe over the slide's text, code or diagram turns the slide.
   Only a swipe beside the slide did. Code and tables too wide for the slide
   scroll under the finger as before.
+- Pointing with the laser by finger no longer turns the slide.
