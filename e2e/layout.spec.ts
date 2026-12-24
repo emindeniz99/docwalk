@@ -52,12 +52,19 @@ test("on a narrow window every header action is whole, in both languages", async
     await expect(page.locator(".docwalk-export-trigger")).toBeEnabled();
     for (const width of [320, 641, 720, 768]) {
       await page.setViewportSize({ width, height: 800 });
-      const buttons = page.locator(".docwalk-toolbar button:visible");
-      for (const button of await buttons.all())
-        await expect(button, `${locale} ${width}`).toBeInViewport({ ratio: 1 });
-      const group = page.locator(".docwalk-toolbar .docwalk-segmented");
-      const cut = await group.evaluate((el) => el.scrollWidth - el.clientWidth);
-      expect(cut, `${locale} ${width}`).toBeLessThanOrEqual(0);
+      // Read in one go, and again until it holds: the search button leaves as the header narrows.
+      const cutOff = () =>
+        page.locator(".docwalk-toolbar").evaluate((bar) => {
+          const group = bar.querySelector(".docwalk-segmented")!;
+          const names = group.scrollWidth > group.clientWidth ? ["the views"] : [];
+          for (const button of bar.querySelectorAll("button")) {
+            const { left, right, width } = button.getBoundingClientRect();
+            if (width > 0 && (left < 0 || right > innerWidth))
+              names.push(button.getAttribute("aria-label") ?? button.innerText);
+          }
+          return names;
+        });
+      await expect.poll(cutOff, { message: `${locale} ${width}` }).toEqual([]);
     }
   }
 });
