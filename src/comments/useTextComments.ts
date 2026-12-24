@@ -57,14 +57,18 @@ export function useTextComments({
   // ---- The tint ------------------------------------------------------------
   const marked = useRef<MarkedWords[]>([]);
   useEffect(() => {
-    if (!enabled) return;
     const quoted = comments.filter(
       (c) => !c.resolved && c.anchor.kind === "heading" && c.anchor.quote,
     );
     const inHand = active?.kind === "heading" && active.quote ? [active] : [];
-    if (quoted.length === 0 && inHand.length === 0) return;
+    if (!enabled || (quoted.length === 0 && inHand.length === 0)) {
+      marked.current = [];
+      return paintWords([], []);
+    }
     const on = surfaces();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const paint = () => {
+      timer = undefined;
       const drawn = on.map((el) =>
         quoteRanges(el, index, [...quoted.map((c) => c.anchor), ...inHand]),
       );
@@ -76,22 +80,18 @@ export function useTextComments({
         drawn.flatMap((ranges) => ranges.slice(quoted.length).flat()),
       );
     };
-    paint();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A task of its own: an edit draws the deck in this one. The last tint stays until then.
+    timer = setTimeout(paint);
     const observer = new MutationObserver(() => {
-      timer ??= setTimeout(() => {
-        timer = undefined;
-        paint();
-      }, REPAINT_MS);
+      timer ??= setTimeout(paint, REPAINT_MS);
     });
     for (const el of on) observer.observe(el, { childList: true, subtree: true });
     return () => {
       clearTimeout(timer);
       observer.disconnect();
-      marked.current = [];
-      paintWords([], []);
     };
   }, [enabled, surfaces, index, comments, active]);
+  useEffect(() => () => paintWords([], []), []);
 
   const openAt = useEffectEvent((event: MouseEvent) => {
     // A control does its own work: the heading's marker leads to the comments on its words.
