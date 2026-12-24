@@ -908,6 +908,14 @@ section[data-docwalk-id] {
   text-overflow: ellipsis;
 }
 
+/* Present goes to the second row with the other buttons, not alone. */
+.docwalk-toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-md);
+}
+
 .docwalk-toolbar-actions {
   display: flex;
   /* One more row before the view group is cut off or a button leaves the window. */
@@ -919,9 +927,11 @@ section[data-docwalk-id] {
 .docwalk-palette-trigger {
   display: flex;
   align-items: center;
-  flex: 0 1 260px;
+  /* The header's row breaks by the basis, so 260px there pushed the buttons down too early. */
+  flex: 10 1 200px;
   gap: var(--dw-space-md);
   min-width: 200px;
+  max-width: 260px;
   min-height: var(--dw-space-control);
   padding: 0 var(--dw-space-md);
   white-space: nowrap;
@@ -2111,6 +2121,10 @@ kbd {
   }
 
   /* Row one: name, title, Present. Row two: every other action. */
+  .docwalk-toolbar-end {
+    display: contents;
+  }
+
   .docwalk-toolbar-actions {
     order: 2;
     flex: 1 0 100%;

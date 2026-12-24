@@ -816,74 +816,74 @@ export function App() {
           </Button>
         )}
         {!follow && (
-          <div className="docwalk-toolbar-actions">
-            <ToggleButtonGroup
-              aria-label={m.app_view_group()}
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={[view === "present" ? "edit" : view]}
-              onSelectionChange={(keys) => {
-                const [k] = [...keys];
-                if (k === "edit" || k === "document" || k === "map") show(k);
-              }}
-              className="docwalk-segmented"
-            >
-              {/* A phone shows the icons; the words stay the names (decision 143, styles.css). */}
-              <ToggleButton id="edit">
-                <Pencil size={18} aria-hidden="true" className="docwalk-view-icon" />
-                <span className="docwalk-view-label">{m.app_view_edit()}</span>
-              </ToggleButton>
-              <ToggleButton id="document">
-                <FileText size={18} aria-hidden="true" className="docwalk-view-icon" />
-                <span className="docwalk-view-label">{m.app_document()}</span>
-              </ToggleButton>
-              <ToggleButton id="map">
-                <MapIcon size={18} aria-hidden="true" className="docwalk-view-icon" />
-                <span className="docwalk-view-label">{m.app_view_map()}</span>
-              </ToggleButton>
-            </ToggleButtonGroup>
-            <OpenFileButton onLoad={(r) => workspace.guard(() => inputs.apply(r))} />
-            <Button className="docwalk-button" isDisabled={!doc} onPress={share.open}>
-              <Share2 size={16} aria-hidden="true" />
-              <span className="docwalk-button-label">{m.app_share()}</span>
-            </Button>
-            <Suspense
-              fallback={
-                <Button className="docwalk-button docwalk-export-trigger" isDisabled>
-                  <Download size={16} aria-hidden="true" />
-                  <span className="docwalk-button-label">{m.app_export()}</span>
-                </Button>
-              }
-            >
-              <ExportMenu
-                ref={exportMenu}
-                getOptions={getExportOptions}
-                hasMarks={saved.count > 0}
-                hasNotes={chosenNotes}
-                isDisabled={!controller}
-              />
-            </Suspense>
-            {comments.toggle}
-            <MoreMenu actions={moreActions} loop={loop} onLoopChange={setLoop} />
-            {!phone && (
-              <IconButton
-                label={m.theme_button({ theme, next: NEXT_THEME[theme] })}
-                onPress={() => setTheme(NEXT_THEME[theme])}
+          <div className="docwalk-toolbar-end">
+            <div className="docwalk-toolbar-actions">
+              <ToggleButtonGroup
+                aria-label={m.app_view_group()}
+                selectionMode="single"
+                disallowEmptySelection
+                selectedKeys={[view === "present" ? "edit" : view]}
+                onSelectionChange={(keys) => {
+                  const [k] = [...keys];
+                  if (k === "edit" || k === "document" || k === "map") show(k);
+                }}
+                className="docwalk-segmented"
               >
-                <ThemeIcon size={18} aria-hidden="true" />
-              </IconButton>
-            )}
+                {/* A phone shows the icons; the words stay the names (decision 143, styles.css). */}
+                <ToggleButton id="edit">
+                  <Pencil size={18} aria-hidden="true" className="docwalk-view-icon" />
+                  <span className="docwalk-view-label">{m.app_view_edit()}</span>
+                </ToggleButton>
+                <ToggleButton id="document">
+                  <FileText size={18} aria-hidden="true" className="docwalk-view-icon" />
+                  <span className="docwalk-view-label">{m.app_document()}</span>
+                </ToggleButton>
+                <ToggleButton id="map">
+                  <MapIcon size={18} aria-hidden="true" className="docwalk-view-icon" />
+                  <span className="docwalk-view-label">{m.app_view_map()}</span>
+                </ToggleButton>
+              </ToggleButtonGroup>
+              <OpenFileButton onLoad={(r) => workspace.guard(() => inputs.apply(r))} />
+              <Button className="docwalk-button" isDisabled={!doc} onPress={share.open}>
+                <Share2 size={16} aria-hidden="true" />
+                <span className="docwalk-button-label">{m.app_share()}</span>
+              </Button>
+              <Suspense
+                fallback={
+                  <Button className="docwalk-button docwalk-export-trigger" isDisabled>
+                    <Download size={16} aria-hidden="true" />
+                    <span className="docwalk-button-label">{m.app_export()}</span>
+                  </Button>
+                }
+              >
+                <ExportMenu
+                  ref={exportMenu}
+                  getOptions={getExportOptions}
+                  hasMarks={saved.count > 0}
+                  hasNotes={chosenNotes}
+                  isDisabled={!controller}
+                />
+              </Suspense>
+              {comments.toggle}
+              <MoreMenu actions={moreActions} loop={loop} onLoopChange={setLoop} />
+              {!phone && (
+                <IconButton
+                  label={m.theme_button({ theme, next: NEXT_THEME[theme] })}
+                  onPress={() => setTheme(NEXT_THEME[theme])}
+                >
+                  <ThemeIcon size={18} aria-hidden="true" />
+                </IconButton>
+              )}
+            </div>
+            <Button
+              className="docwalk-button docwalk-present"
+              data-variant="primary"
+              isDisabled={!doc}
+              onPress={() => void present()}
+            >
+              <Play size={16} aria-hidden="true" /> {m.app_present()}
+            </Button>
           </div>
-        )}
-        {!follow && (
-          <Button
-            className="docwalk-button docwalk-present"
-            data-variant="primary"
-            isDisabled={!doc}
-            onPress={() => void present()}
-          >
-            <Play size={16} aria-hidden="true" /> {m.app_present()}
-          </Button>
         )}
       </header>
 
