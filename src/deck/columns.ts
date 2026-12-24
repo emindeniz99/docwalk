@@ -86,6 +86,9 @@ export function tryColumns(
   // The body now also holds the footnotes the blocks cite, and one can hold code.
   if (!sideOf([...body.children])) return null;
   showColumns(body, { side, scale });
+  // Content may break a word at the end of its line (content.css). A column that would have to
+  // break one is too narrow: the whole width may show it in one piece.
+  body.style.overflowWrap = "normal";
   const figure = [...body.children].find(isDiagram) as HTMLElement;
   // The height under the titles, read in the grid, where the margins of an H2
   // and an H3 add up. The probe may still show one column's note, which takes
@@ -103,6 +106,7 @@ export function tryColumns(
   const ok = scale >= least && fits(body) && !spills(body);
 
   delete body.dataset["columns"];
+  body.style.removeProperty("overflow-wrap");
   body.style.removeProperty("--titles");
   body.style.removeProperty("--rows");
   sizeDiagram(figure, Number(was));
