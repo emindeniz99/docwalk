@@ -4,8 +4,10 @@ import {
   agentLimits,
   answerAgent,
   isAgentRequest,
+  MAX_POINT_LOOKUPS_PER_SECOND,
   MAX_PROPOSALS_PER_MINUTE,
   POINT_GAP_MS,
+  REFUSED_NOTICE_GAP_MS,
   revisionOf,
   type AgentHostContext,
 } from "./agent";
@@ -52,6 +54,7 @@ function context(overrides: Partial<AgentHostContext> = {}) {
       request,
       to: from,
     })),
+    hasComments: () => true,
     reader: () => null,
     comments: () => COMMENTS,
     propose: vi.fn<AgentHostContext["propose"]>(() => null),
@@ -212,7 +215,7 @@ describe("comments and pointing (decision 212)", () => {
 
   test("a document with no comments to give puts no question to the presenter, and its loading reads as no empty list", async () => {
     // Its comments load, or this browser cannot keep any. "No open comments" would be untrue.
-    const { ctx } = context({ comments: () => null, reader: () => "codex" });
+    const { ctx } = context({ hasComments: () => false, reader: () => "codex" });
     const none = { ok: false, error: "no-document" };
     const ask = { ...point, type: "consent-ask", key: "K".repeat(87) } as const;
     expect(await answerAgent(ask, ctx)).toMatchObject(none);
@@ -267,6 +270,28 @@ describe("comments and pointing (decision 212)", () => {
     clock += POINT_GAP_MS - 1;
     expect(await answerAgent(point, ctx)).toMatchObject({ ok: false, error: "too-many" });
     expect(ctx.point).toHaveBeenCalledTimes(1);
+  });
+
+  test("places that are not there are looked up a few times a second: 1000 froze a 600-section deck for 5 s", async () => {
+    const { ctx } = context();
+    vi.mocked(ctx.point).mockReturnValue({ error: "no-place" });
+    for (let i = 0; i < 20; i++) await answerAgent(point, ctx);
+    expect(ctx.point).toHaveBeenCalledTimes(MAX_POINT_LOOKUPS_PER_SECOND);
+    clock += 1000;
+    await answerAgent(point, ctx);
+    expect(ctx.point).toHaveBeenCalledTimes(MAX_POINT_LOOKUPS_PER_SECOND + 1);
+  });
+
+  test("an agent that keeps writing while edits are off raises one notice in ten seconds, not one per try", async () => {
+    // Each notice pushes away the one before it, which may ask the presenter for a decision.
+    const { ctx } = context();
+    for (let i = 0; i < 20; i++) {
+      expect(await answerAgent(write("# x\n"), ctx)).toMatchObject({ error: "edits-off" });
+    }
+    expect(ctx.refused).toHaveBeenCalledTimes(1);
+    clock += REFUSED_NOTICE_GAP_MS;
+    await answerAgent(write("# x\n"), ctx);
+    expect(ctx.refused).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -25,6 +25,10 @@ type AgentRequest = Extract<RemoteMessage, { type: (typeof REQUESTS)[number] }>;
 /** Agents in a loop: proposals a minute, and the least time between two boxes on the slide. */
 export const MAX_PROPOSALS_PER_MINUTE = 10;
 export const POINT_GAP_MS = 1000;
+/** Looking a place up reads the whole deck, also when the answer is no. */
+export const MAX_POINT_LOOKUPS_PER_SECOND = 5;
+/** One notice about refused edits in this long: more would only push other notices away. */
+export const REFUSED_NOTICE_GAP_MS = 10_000;
 
 /** Runs `work` unless `max` runs that did something fell within the last `perMs`. */
 class RateLimit {
@@ -49,6 +53,8 @@ class RateLimit {
 export const agentLimits = (now: () => number = Date.now) => ({
   proposals: new RateLimit(MAX_PROPOSALS_PER_MINUTE, 60_000, now),
   points: new RateLimit(1, POINT_GAP_MS, now),
+  lookups: new RateLimit(MAX_POINT_LOOKUPS_PER_SECOND, 1000, now),
+  notices: new RateLimit(1, REFUSED_NOTICE_GAP_MS, now),
 });
 
 /** Why the presenter's tab did not box a place, and with `elsewhere` the slide that shows it. */
@@ -74,8 +80,9 @@ export interface AgentHostContext {
   ask(request: Extract<RemoteMessage, { type: "consent-ask" }>): Promise<RemoteMessage>;
   /** The name of the agent this request came from while the presenter lets it use the comments, else null. */
   reader(): string | null;
-  /** The open comments, or null while the document has none to give: they load, or cannot be kept. */
-  comments(): AgentComment[] | null;
+  /** False while the document can have no comments: they load, or this browser cannot keep any. */
+  hasComments(): boolean;
+  comments(): AgentComment[];
   /** Holds a proposed comment for the presenter; null when it waits now. */
   propose(place: AgentPlace, text: string, name: string): AgentError | null;
   /** Boxes a place on the current slide; null when it shows now. */
@@ -132,7 +139,10 @@ export async function answerAgent(
     }
     case "doc-write": {
       if (!ctx.allowEdits()) {
-        ctx.refused(request.name);
+        ctx.limits.notices.run(() => {
+          ctx.refused(request.name);
+          return null;
+        });
         return { type: "result", ...reply, ok: false, error: "edits-off" };
       }
       const markdown = ctx.markdown();
@@ -144,16 +154,17 @@ export async function answerAgent(
       return { type: "result", ...reply, ok: true, revision: await revisionOf(request.markdown) };
     }
     case "consent-ask":
-      return ctx.comments() === null ? refuse({ error: "no-document" }) : ctx.ask(request);
+      return ctx.hasComments() ? ctx.ask(request) : refuse({ error: "no-document" });
     case "comments-get":
     case "comment-add": {
       // The answer is read after the wait, so a yes taken back meanwhile shares nothing.
       await ctx.settled();
       const name = ctx.reader();
       if (name === null) return refuse({ error: "comments-off" });
-      const comments = ctx.comments();
-      if (comments === null) return refuse({ error: "no-document" });
-      if (request.type === "comments-get") return { type: "comments", ...reply, comments };
+      if (!ctx.hasComments()) return refuse({ error: "no-document" });
+      if (request.type === "comments-get") {
+        return { type: "comments", ...reply, comments: ctx.comments() };
+      }
       const refusal = ctx.limits.proposals.run(() => {
         const error = ctx.propose(request.place, request.text, name);
         return error && { error };
@@ -162,7 +173,9 @@ export async function answerAgent(
     }
     case "point": {
       await ctx.settled();
-      const refusal = ctx.limits.points.run(() => ctx.point(request.place, request.name));
+      const refusal =
+        ctx.limits.lookups.run(() => null) ??
+        ctx.limits.points.run(() => ctx.point(request.place, request.name));
       return refusal ? refuse(refusal) : { type: "done", ...reply };
     }
   }

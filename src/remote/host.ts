@@ -517,10 +517,8 @@ export function useRemoteHost({
       refused: (name) => callbacks.current.onAgentEditRefused?.(name),
       ask: (request) => agents.ask(request, openDocument()),
       reader: () => agents.reader(channel, openDocument()),
-      comments: () => {
-        const source = commentsRef.current;
-        return source === null || source.key === null ? null : source.list();
-      },
+      hasComments: () => (commentsRef.current?.key ?? null) !== null,
+      comments: () => commentsRef.current?.list() ?? [],
       propose: (place, text, name) => commentsRef.current?.propose(place, text, name) ?? null,
       point: (place, name) =>
         callbacks.current.onAgentPoint

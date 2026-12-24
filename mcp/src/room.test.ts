@@ -99,6 +99,7 @@ function presenter(
     settled: async () => {},
     ask: (request) => consents.ask(request, 1),
     reader: () => null,
+    hasComments: () => true,
     comments: () => [],
     propose: () => null,
     point: () => null,
