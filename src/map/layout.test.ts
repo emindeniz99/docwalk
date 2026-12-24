@@ -582,7 +582,8 @@ describe("placeFrames with stored places (decision 158)", () => {
     const { frames } = placeFrames(columns, new Map(), places);
     const took = performance.now() - start;
     expect(frames).toHaveLength(2000);
-    expect(took).toBeLessThan(50);
+    // Under mutation testing the counting takes the time (vitest.mutation.config.ts).
+    expect(took).toBeLessThan(process.env["INSTRUMENTED"] ? 20_000 : 50);
   });
 });
 
