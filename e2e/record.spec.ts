@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { docLink, ready } from "./helpers";
 
@@ -12,7 +13,7 @@ import { docLink, ready } from "./helpers";
  * about what a colleague sees and hears.
  *
  * Firefox and WebKit have no Element Capture, so there the action must be
- * absent; the recorder's own logic runs on them with a stand-in for the capture.
+ * absent; the recorder's own logic runs on Firefox with a stand-in for the capture.
  */
 
 const DOC = `# Walkthrough
@@ -69,11 +70,13 @@ async function openRecorder(browser: Browser, baseURL: string | undefined): Prom
 const launch = { ignoreDefaultArgs: ["--mute-audio"] };
 const FAKE_MICROPHONE = "--use-fake-device-for-media-stream";
 
-async function startRecording(page: Page) {
+async function startRecording(page: Page, whenReady = async () => {}) {
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Record a walkthrough" }).click();
   const dialog = page.getByRole("dialog", { name: "Record a walkthrough" });
   await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByRole("button", { name: "Start recording" })).toBeFocused();
+  await whenReady();
   await dialog.getByRole("button", { name: "Start recording" }).click();
   await expect(page.locator(".docwalk-record-mark")).toContainText("Recording");
 }
@@ -352,9 +355,13 @@ test("a browser that cannot keep notices out of the picture does not offer to re
   await expect(page.getByRole("menuitem", { name: "Record a walkthrough" })).toHaveCount(0);
 });
 
-test("the recorder runs on this engine once its capture is stood in for", async ({ page }) => {
-  // Nobody reaches this on Firefox and WebKit today. It keeps the flow, the canvas and the choice
-  // of file type honest for the day one of them ships Element Capture.
+test("the recorder runs on this engine once its capture is stood in for", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "Playwright's WebKit has no MediaRecorder to run");
+  // Nobody reaches this on Firefox today. It keeps the flow, the canvas and the choice
+  // of file type honest for the day it ships Element Capture.
   await page.addInitScript(() => {
     const shown: string[] = [];
     Object.assign(window, {
@@ -393,8 +400,15 @@ test("the recorder runs on this engine once its capture is stood in for", async 
     if (!navigator.mediaDevices)
       Object.defineProperty(navigator, "mediaDevices", { value: devices });
   });
+  const accessible = async () => {
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect(
+      violations.filter(({ impact }) => impact === "serious" || impact === "critical"),
+    ).toEqual([]);
+  };
   await ready(page, docLink(DOC));
-  await startRecording(page);
+  await startRecording(page, accessible);
+  await accessible();
   // Focus is on the deck, so the talk can go on with the keys.
   await page.keyboard.press("ArrowRight");
   await onSlide(page, "First point");

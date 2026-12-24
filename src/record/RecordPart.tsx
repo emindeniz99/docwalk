@@ -228,8 +228,10 @@ export function RecordPart({
                 data-variant="primary"
                 className="docwalk-button"
                 autoFocus
-                isPending={phase === "asking"}
-                onPress={() => void (phase === "ready" ? start() : ask())}
+                onPress={() => {
+                  if (phase === "ready") void start();
+                  else if (phase === "ask") void ask();
+                }}
               >
                 {phase === "ready" ? m.record_start() : m.record_continue()}
               </Button>
