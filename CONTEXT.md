@@ -97,6 +97,12 @@ first line; `?frame=<id>` in the link and `frame` in the room's state name
 the frame inside it, only while the map shows (140, 145, 153). Code:
 `MapFrame`, `MapView`, `src/map/route.ts`.
 
+**Front matter**: the YAML block between two `---` lines that a file may open
+with: the document's metadata, not Markdown and not a slide. The document
+view and the map's first frame show it as a table, and its `title` names a
+document whose first heading is no H1 (217). Code: `frontMatter`,
+`frontMatterTable`.
+
 **Full mode**: a deployment with the Worker, so `/api` exists: OAuth and
 remote control (37, 38). Opposite: **static mode**.
 
@@ -300,6 +306,7 @@ Add a row here before introducing a new one.
 | slide tone                  | slayt sesi                  | the switch says "ses çal"                  |
 | agenda (slide)              | gündem (slaydı)             | "slaydı", as "slayt" softens               |
 | map (the view)              | harita                      | not "kanvas" (sketch), "genel bakış"       |
+| front matter                | belge bilgileri             | the table's name for screen readers        |
 | frame (on the map)          | çerçeve                     | one section of the map; not "slayt"        |
 | arrange frames              | çerçeveleri yerleştir       | not "düzenle", which means edit            |
 | layout (of the map)         | yerleşim                    | "sıfırla" resets it                        |
