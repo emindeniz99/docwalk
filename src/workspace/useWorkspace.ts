@@ -74,7 +74,7 @@ interface WorkspaceInputs {
   /** Starts a slow open; the returned function says whether nothing newer was opened since. */
   startOpening: () => () => boolean;
   closeDocument: () => void;
-  retarget: (source: WorkspaceSource) => void;
+  retarget: (source: WorkspaceSource | FolderDeckSource) => void;
   setNotice: (notice: Notice | null) => void;
   /** Whether a saved draft exists that is not the open document. */
   draftAvailable: boolean;
@@ -1026,36 +1026,42 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       } catch (error) {
         return message(error, m.ws_err_rename({ path: node.path }));
       }
+      const moved = (path: string) => next + path.slice(node.path.length);
+      // An open deck of the folder, or of one in it, at once: a check of the old path would find
+      // it gone.
+      const shown = deckSource(docRef.current);
+      if (shown?.root === root && handleOf(shown) === active && isWithin(shown.path, node.path)) {
+        retarget({
+          ...shown,
+          path: moved(shown.path),
+          name: baseName(moved(shown.path)),
+          files: shown.files.map(({ path, line }) => ({ path: moved(path), line })),
+        });
+      }
       treeChanged();
       // Comments and sketches are keyed by path; they move with the file,
       // before the open document is retargeted and reloads them.
       const { moveAnnotations } = await import("./annotations");
       const at = (p: string) => sourceFor(root, p)!;
-      await moveAnnotations(
-        movedFiles.map((p) => [at(p), at(next + p.slice(node.path.length))] as const),
-      );
+      await moveAnnotations(movedFiles.map((p) => [at(p), at(moved(p))] as const));
       // The open file, or the folder holding it, moved: same text, new address.
       const current = workspaceSource(docRef.current);
       if (inView(current) && isWithin(current.path, node.path)) {
-        const moved: WorkspaceSource = {
-          ...current,
-          path: next + current.path.slice(node.path.length),
-        };
+        const target: WorkspaceSource = { ...current, path: moved(current.path) };
         const known = baselineRef.current;
-        if (known) setBaseline({ ...known, key: keyOf(moved) });
-        retarget(moved);
+        if (known) setBaseline({ ...known, key: keyOf(target) });
+        retarget(target);
       }
       setExpanded((prev) => {
         const out = new Set<string>();
-        for (const p of prev)
-          out.add(isWithin(p, node.path) ? next + p.slice(node.path.length) : p);
+        for (const p of prev) out.add(isWithin(p, node.path) ? moved(p) : p);
         return out;
       });
       await refresh();
       setFocusTarget({ path: next });
       return null;
     },
-    [active, flush, root, sourceFor, inView, setBaseline, retarget, refresh, treeChanged],
+    [active, flush, root, sourceFor, handleOf, inView, setBaseline, retarget, refresh, treeChanged],
   );
 
   const removeEntry = useCallback(

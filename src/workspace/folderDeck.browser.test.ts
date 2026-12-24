@@ -340,6 +340,26 @@ describe("a deck that is open follows its folder", () => {
     expect(app.doc().markdown).toBe(text);
   });
 
+  test("a folder renamed in the panel takes its deck along, as it does an open file", async () => {
+    const app = await openDeck();
+    const { markdown } = app.doc();
+    const opened = app.inputs().openedId;
+    const node = app.workspace().listing!.nodes.find((n) => n.path === dir)!;
+    const from = dir;
+    dir = `${dir}-renamed`;
+    await act(async () => expect(await app.workspace().renameEntry(node, dir)).toBeNull());
+    expect(app.source()).toMatchObject({ kind: "folder-deck", path: dir, name: dir });
+    expect(names(app.source())).toEqual(["README.md", "2-sooner.md", "10-later.md"]);
+    expect(app.doc().markdown).toBe(markdown);
+    expect(app.inputs().openedId).toBe(opened);
+    expect(rememberedFile()).toEqual({ root: "opfs", path: dir, deck: true });
+    // The deck still follows the folder, and no notice says that the old one is gone.
+    await elsewhere((handle) => writeText(handle, `${dir}/3-new.md`, "# New\n"));
+    await vi.waitFor(() => expect(names(app.source())).toContain("3-new.md"));
+    expect(app.inputs().notice).toBeNull();
+    expect((await listTree(await opfsRoot())).nodes.some((n) => n.path === from)).toBe(false);
+  });
+
   test("a deck shown while another one is checked is not replaced by it", async () => {
     await fill({ "sub/one.md": "# 1\n", "sub/two.md": "# 2\n" });
     const app = await openDeck();
