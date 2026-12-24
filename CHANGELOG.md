@@ -261,3 +261,6 @@ The first release.
   at 300 by 150 pixels, so the rest ran off the slide with no note.
 - The document view scales a picture wider than its column to the column, as
   GitHub does. A large screenshot used to widen the page.
+- PNG images and PowerPoint slides show the alt text of a picture that is
+  not there. A remote picture you had not loaded left an empty box, a broken
+  one left nothing.

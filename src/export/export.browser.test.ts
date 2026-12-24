@@ -337,13 +337,44 @@ describe("exportPng", () => {
       },
       {
         save: () => {
-          shown = document.querySelector(".docwalk-export-capture img")!.outerHTML;
+          shown = document.querySelector(
+            ".docwalk-export-capture .docwalk-blocked-image",
+          )!.outerHTML;
         },
       },
     );
     vi.restoreAllMocks();
-    expect(shown).toBe('<img alt="Queue" class="docwalk-blocked-image">');
+    expect(shown).toBe('<span class="docwalk-blocked-image">Queue</span>');
     expect(onMissing).toHaveBeenCalled();
+  });
+
+  test("the words of an image that is not shown can be read in the picture", async () => {
+    // The browser draws an image's alt text itself, and the capture has no way to copy that: a
+    // remote image left an empty box in the PNG and in PowerPoint, a broken one left nothing.
+    const ink = async (img: string) => {
+      const [file] = await exportPng(
+        { title: "T", slides: [slide("a", "Image", `<p>${img}</p>`)], size: SIZE },
+        { save: () => undefined },
+      );
+      const picture = await createImageBitmap(file!.blob);
+      const canvas = new OffscreenCanvas(picture.width, picture.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(picture, 0, 0);
+      const { data } = context.getImageData(0, 0, picture.width, picture.height);
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 128 && data[i]! < 100) dark += 1;
+      return dark;
+    };
+    for (const rest of [
+      'class="docwalk-blocked-image" data-docwalk-src="https://images.example/chart.png"',
+      `src="${location.origin}/no-such-image.png"`,
+      "",
+    ])
+      expect(
+        (await ink(`<img alt="Queue length by hour" ${rest}>`)) -
+          (await ink(`<img alt="" ${rest}>`)),
+        rest || "no address",
+      ).toBeGreaterThan(500);
   });
 
   test("while a slide is captured, its links cannot take keyboard focus from the off-screen copy", async () => {
