@@ -3,7 +3,7 @@ import { penInUse, useStylusDraws } from "../annotate/stylus";
 import { slideOwner, type PointerKind } from "../annotate/stylusPolicy";
 import type { AnnotationLayer, AnnotationMode } from "../annotate/types";
 import type { MapHandle } from "../map/MapView";
-import { usePresentChrome, usePresentFrame } from "./presentChrome";
+import { useIdleCursor, usePresentChrome, usePresentFrame } from "./presentChrome";
 import type { View } from "./view";
 import { useWakeLock } from "./wakeLock";
 
@@ -68,6 +68,8 @@ export function usePresenting({
       }),
     barIsStage: fill,
   });
+  // The cursor goes when idle, on the map too, unless a tool or a laser needs the pointer (210).
+  const cursorIdle = useIdleCursor((staged || mapPresented) && mode === "off" && !mapLaser);
 
   // Presenting can end without Exit or Escape: a palette command shows another view. The page
   // then leaves the full screen it asked for, or the reader has no Exit left (decision 178).
@@ -180,5 +182,16 @@ export function usePresenting({
     return () => document.removeEventListener("fullscreenchange", onFullscreen);
   }, [show, layerRef, mapPresented, mapLaser, setMapLaser, leaveMap]);
 
-  return { frame, staged, fill, chrome, present, mapPresented, presentMap, exitMap, leaveMap };
+  return {
+    frame,
+    staged,
+    fill,
+    chrome,
+    cursorIdle,
+    present,
+    mapPresented,
+    presentMap,
+    exitMap,
+    leaveMap,
+  };
 }

@@ -78,6 +78,14 @@ describe("reading stored marks back", () => {
     ]);
   });
 
+  test("a highlighter stroke of any length and a line of four numbers read back as they were saved (decision 205)", () => {
+    const highlight: SavedStroke = { ...pen(), tool: "highlighter" };
+    const line: SavedStroke = { tool: "line", color: "focus", points: [400, 300, 3000, 300] };
+    expect(readSlides(DOC, [record({ strokes: [highlight, line] })])).toEqual([
+      { slide: "intro/1", text: "1a2b3c4d", strokes: [highlight, line] },
+    ]);
+  });
+
   test.each([
     ["an unknown field on the record", record({ html: "<img src=x>" })],
     ["an unknown field on a stroke", record({ strokes: [{ ...pen(), d: "M0 0" } as SavedStroke] })],
@@ -95,7 +103,23 @@ describe("reading stored marks back", () => {
     ],
     [
       "a tool docwalk has no drawing for",
-      record({ strokes: [{ ...pen(), tool: "highlighter" } as never] }),
+      record({ strokes: [{ ...pen(), tool: "marker" } as never] }),
+    ],
+    [
+      "a line of two numbers",
+      record({ strokes: [{ tool: "line", color: "ink", points: [10, 10] }] }),
+    ],
+    [
+      "a line of six numbers",
+      record({ strokes: [{ tool: "line", color: "ink", points: [10, 10, 20, 20, 30, 30] }] }),
+    ],
+    [
+      "a highlighter stroke with no point",
+      record({ strokes: [{ ...pen([]), tool: "highlighter" }] }),
+    ],
+    [
+      "a highlighter stroke that sets its own width",
+      record({ strokes: [{ ...pen(), tool: "highlighter", width: 720 } as SavedStroke] }),
     ],
     [
       "a rectangle of two numbers",

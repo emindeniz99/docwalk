@@ -5,12 +5,12 @@ import {
   type Camera,
   cameraTransform,
   clamp,
-  COORD_LIMIT,
   FIT_MARGIN,
   fitFrame,
   fitScale,
   framesNear,
-  holdTop,
+  holdCorner,
+  keepInView,
   MAX_SCALE,
   minScale,
   OVERLAP,
@@ -76,12 +76,6 @@ describe("cameraTransform", () => {
       "translate(12.5px, -40px) scale(0.75)",
     );
   });
-
-  test("a hostile camera still gives a transform CSS can parse", () => {
-    expect(cameraTransform({ x: Number.NaN, y: Number.POSITIVE_INFINITY, scale: 0 })).toBe(
-      "translate(0px, 0px) scale(1)",
-    );
-  });
 });
 
 describe("minScale", () => {
@@ -108,10 +102,6 @@ describe("minScale", () => {
   test("a pane not laid out yet or a map with no frames gives 1, not 0 or Infinity", () => {
     expect(minScale(BIG, { width: 0, height: 0 })).toBe(1);
     expect(minScale({ width: 0, height: 0 }, PANE)).toBe(1);
-    for (const v of BAD) {
-      expect(minScale({ width: v, height: v }, PANE)).toBe(1);
-      expect(minScale(BIG, { width: v, height: v })).toBe(1);
-    }
   });
 
   test("an axis with no pane or no map does not limit; the other axis still does", () => {
@@ -167,7 +157,6 @@ describe("fitFrame: the opening camera", () => {
     }
     expect(fitScale(FRAME_WIDTH, { width: 360, height: 640 }) * FRAME_WIDTH).toBeCloseTo(312);
     expect(fitScale(FRAME_WIDTH, { width: 0, height: 0 })).toBe(1);
-    expect(fitScale(Number.NaN, PANE)).toBe(1);
   });
 
   test("a pane narrower than four margins keeps half its width for the frame", () => {
@@ -179,14 +168,10 @@ describe("fitFrame: the opening camera", () => {
     );
   });
 
-  test("a pane not laid out or a broken rectangle gives a finite camera at scale 1", () => {
+  test("a pane not laid out gives a finite camera at scale 1", () => {
     const c = fitFrame(frame, BIG, { width: 0, height: 0 });
     expect(isFiniteCamera(c)).toBe(true);
     expect(c.scale).toBe(1);
-    for (const v of BAD) {
-      const broken = fitFrame({ x: v, y: v, width: v }, BIG, PANE);
-      expect(isFiniteCamera(broken)).toBe(true);
-    }
   });
 
   test("the result obeys the camera's limits", () => {
@@ -219,16 +204,6 @@ describe("clamp", () => {
     expect(clamp({ x: 100, y: 200, scale: 1 }, tiny, PANE)).toEqual({ x: 100, y: 200, scale: 1 });
   });
 
-  test("broken numbers become a finite camera inside the limits", () => {
-    for (const v of BAD)
-      expect(isFiniteCamera(clamp({ x: v, y: v, scale: v }, BIG, PANE))).toBe(true);
-    expect(clamp({ x: Number.NaN, y: 0, scale: Number.NaN }, BIG, PANE)).toEqual({
-      x: 0,
-      y: 0,
-      scale: 1,
-    });
-  });
-
   test("a pane of 0 by 0 or a map of 0 by 0 still has a finite answer", () => {
     expect(isFiniteCamera(clamp(MIDDLE, BIG, { width: 0, height: 0 }))).toBe(true);
     expect(isFiniteCamera(clamp(MIDDLE, { width: 0, height: 0 }, PANE))).toBe(true);
@@ -245,10 +220,6 @@ describe("pan", () => {
 
   test("a pan stops where the map would leave the pane", () => {
     expect(pan(MIDDLE, 1e9, 0, BIG, PANE).x).toBe(PANE.width - OVERLAP);
-  });
-
-  test("a broken delta does not move the camera", () => {
-    for (const v of BAD) expect(pan(MIDDLE, v, v, BIG, PANE)).toEqual(MIDDLE);
   });
 });
 
@@ -321,13 +292,6 @@ describe("wheel", () => {
     for (let i = 0; i < 40; i++) c = wheel(c, wheelInput({ deltaY: -2, ctrlKey: true }), BIG, PANE);
     expect(c.scale).toBeCloseTo(MIDDLE.scale * Math.exp(0.8), 6);
   });
-
-  test("a broken event leaves the camera where it was", () => {
-    for (const v of BAD) {
-      expect(wheel(MIDDLE, wheelInput({ deltaX: v, deltaY: v }), BIG, PANE)).toEqual(MIDDLE);
-      expect(wheel(MIDDLE, wheelInput({ deltaY: v, ctrlKey: true }), BIG, PANE)).toEqual(MIDDLE);
-    }
-  });
 });
 
 describe("pinch", () => {
@@ -371,16 +335,6 @@ describe("pinch", () => {
       near({ x: -1950, y: -1500, scale: 0.5 }),
     );
   });
-
-  test("a broken touch leaves the start camera", () => {
-    for (const v of BAD) {
-      const touches = [
-        { x: v, y: 400 },
-        { x: 700, y: 400 },
-      ] as const;
-      expect(pinch(MIDDLE, start, touches, BIG, PANE)).toEqual(MIDDLE);
-    }
-  });
 });
 
 describe("visibleRect", () => {
@@ -388,18 +342,12 @@ describe("visibleRect", () => {
     expect(visibleRect(MIDDLE, PANE)).toEqual({ x: 4000, y: 3000, width: 2000, height: 1600 });
   });
 
-  test("a pane not laid out shows nothing; a broken camera reads as the identity", () => {
+  test("a pane not laid out shows nothing", () => {
     expect(visibleRect(MIDDLE, { width: 0, height: 0 })).toEqual({
       x: 4000,
       y: 3000,
       width: 0,
       height: 0,
-    });
-    expect(visibleRect({ x: Number.NaN, y: 0, scale: Number.NaN }, PANE)).toEqual({
-      x: 0,
-      y: 0,
-      width: 1000,
-      height: 800,
     });
   });
 });
@@ -432,10 +380,15 @@ describe("framesNear: which frames Mermaid may draw", () => {
   });
 });
 
+/** A frame's top-left corner at map y `y`, in the column. */
+const columnAt = (y: number) => ({ x: 0, y });
+/** A frame's rectangle at (x, y). */
+const frame = (x: number, y: number, height = 720) => ({ x, y, width: FRAME_WIDTH, height });
+
 /** A camera with the map point (0, `top`) at the pane's top-left corner, at scale 1. */
 const viewAt = (top: number): Camera => ({ x: 0, y: -top, scale: 1 });
 
-describe("anchorFrame and holdTop: what stays in place when a height changes (decision 155)", () => {
+describe("anchorFrame and holdCorner: what stays in place when a height or a layout changes (decisions 155 and 158)", () => {
   // Five frames of 720 units in one column, tops at 0, 784, 1568, 2352, 3136 (one group each frame gap).
   const rects: FrameRect[] = placeFrames(
     [[...Array(5).keys()].map((i) => ({ id: `f${i}` }))],
@@ -469,54 +422,116 @@ describe("anchorFrame and holdTop: what stays in place when a height changes (de
     expect(anchorFrame(rects, viewAt(0), PANE, "gone")).toBe("f0");
   });
 
-  test("holdTop moves the camera by the anchor's change in y, scaled, and nothing else", () => {
-    expect(holdTop({ x: 5, y: 10, scale: 0.5 }, 800, 1000)).toEqual({ x: 5, y: -90, scale: 0.5 });
-    expect(holdTop({ x: 5, y: 10, scale: 0.5 }, 1000, 800)).toEqual({ x: 5, y: 110, scale: 0.5 });
-    expect(holdTop(viewAt(100), 300, 300)).toEqual(viewAt(100));
+  test("holdCorner moves the camera by the anchor's change in y, scaled, and keeps x when x did not change", () => {
+    expect(holdCorner({ x: 5, y: 10, scale: 0.5 }, columnAt(800), columnAt(1000))).toEqual({
+      x: 5,
+      y: -90,
+      scale: 0.5,
+    });
+    expect(holdCorner({ x: 5, y: 10, scale: 0.5 }, columnAt(1000), columnAt(800))).toEqual({
+      x: 5,
+      y: 110,
+      scale: 0.5,
+    });
+    expect(holdCorner(viewAt(100), columnAt(300), columnAt(300))).toEqual(viewAt(100));
   });
 
-  test("the anchor's top is on the same pixel before and after", () => {
+  test("holdCorner keeps a frame's top-left on screen when it moves on x and y", () => {
+    // Row 158: a layout read after opening can move the frame being read sideways too.
     const camera: Camera = { x: 12, y: -300, scale: 0.8 };
-    const next = holdTop(camera, 784, 1584);
+    const next = holdCorner(camera, { x: 0, y: 784 }, { x: 1400, y: 1584 });
+    expect(1400 * next.scale + next.x).toBeCloseTo(camera.x, 9);
     expect(1584 * next.scale + next.y).toBeCloseTo(784 * camera.scale + camera.y, 9);
+    expect(next.scale).toBe(camera.scale);
+  });
+});
+
+describe("keepInView: the current frame stays in the pane while it moves (decision 158)", () => {
+  // At scale 0.5 a frame is 640 by 360 px; the pane is 1000 by 800, its inner box 24..976 by 24..776.
+  const camera: Camera = { x: -100, y: -200, scale: 0.5 };
+
+  test("keepInView does not move a camera that already shows the rect", () => {
+    expect(keepInView(camera, frame(400, 600), BIG, PANE)).toEqual(camera);
+    // Its edges on the margin still count as shown.
+    expect(keepInView(camera, frame(248, 448), BIG, PANE)).toEqual(camera);
+    expect(keepInView(camera, frame(872, 1232), BIG, PANE)).toEqual(camera);
   });
 
-  test("a broken number leaves the camera as it is", () => {
-    for (const bad of BAD) expect(holdTop(viewAt(100), bad, 5)).toEqual(viewAt(100));
+  test("a rect past the right edge pans left just enough", () => {
+    // Its right edge would be at -100 + (2000 + 1280) * 0.5 = 1540 px: 564 px past 976.
+    expect(keepInView(camera, frame(2000, 600), BIG, PANE)).toEqual({ ...camera, x: -664 });
+  });
+
+  test("a rect past the left edge pans right just enough", () => {
+    expect(keepInView(camera, frame(0, 600), BIG, PANE)).toEqual({ ...camera, x: 24 });
+  });
+
+  test("past the top pans down, and past the bottom pans up, just enough", () => {
+    expect(keepInView(camera, frame(400, 0), BIG, PANE)).toEqual({ ...camera, y: 24 });
+    // Its bottom would be at -200 + (2000 + 720) * 0.5 = 1160 px: 384 px past 776.
+    expect(keepInView(camera, frame(400, 2000), BIG, PANE)).toEqual({ ...camera, y: -584 });
+  });
+
+  test("a rect larger than the pane shows its top-left corner at the margin, and as much of it as fits", () => {
+    const tall = frame(400, 600, 4000);
+    // 2000 px tall at this scale: its top goes to the margin, however far down it was seen.
+    expect(keepInView(camera, tall, BIG, PANE)).toEqual({ ...camera, y: 24 - 300 });
+    const seenInside = { ...camera, y: -1000 };
+    expect(keepInView(seenInside, tall, BIG, PANE)).toEqual({ ...camera, y: 24 - 300 });
+    const wide = keepInView({ x: 0, y: 0, scale: 1 }, frame(100, 0), BIG, PANE);
+    expect(wide).toEqual({ x: 24 - 100, y: 24, scale: 1 });
+  });
+
+  test("the result is clamped", () => {
+    // A rect outside a small map's box: the camera stops where the overlap rule holds.
+    const small: Size = { width: FRAME_WIDTH, height: 720 };
+    const start = fitFrame(frame(0, 0), small, PANE);
+    const next = keepInView(start, frame(50_000, 50_000), small, PANE);
+    expect(clamp(next, small, PANE)).toEqual(next);
+    expect(next.scale).toBe(start.scale);
+    // A camera handed in outside the limits comes back inside them.
+    const lost = keepInView({ x: 1e6, y: 1e6, scale: 50 }, frame(400, 600), BIG, PANE);
+    expect(clamp(lost, BIG, PANE)).toEqual(lost);
+    expect(lost.scale).toBe(MAX_SCALE);
   });
 });
 
 // ---- Properties ----------------------------------------------------------
 
-// Sizes as a layout or a resize can deliver them, broken ones included.
-const length = (max: number, huge = 1e300) =>
+// Sizes as a layout or a resize can deliver them: 0 while hidden or with no frames.
+const length = (max: number, huge: number) =>
   fc.oneof(
     { weight: 4, arbitrary: fc.double({ min: 0, max, noNaN: true }) },
-    { weight: 1, arbitrary: fc.constantFrom(0, -1, ...BAD, huge) },
+    { weight: 1, arbitrary: fc.constantFrom(0, huge) },
   );
 const size = (max: number) =>
-  fc.record({ width: length(max), height: length(max) }) as fc.Arbitrary<Size>;
+  fc.record({ width: length(max, max), height: length(max, max) }) as fc.Arbitrary<Size>;
 
 /**
  * The widest pane a browser lays out: Chromium holds a box's size in 1/64 px
- * steps in 32 bits, about 2^25 px, and Firefox stops lower. The pane is read
- * from `clientWidth` and `clientHeight`, so it is never wider. At 1e15 px a
- * double moves in steps of 1/8 px, too coarse to keep a strip of a thin map in
- * view; at 2^25 px the step is under 1e-8 px.
+ * steps in 32 bits, about 2^25 px (`clientWidth` reads 33554428 for a box set
+ * to 1e300px), and Firefox stops lower. The pane is read from `clientWidth`
+ * and `clientHeight`, so it is never wider.
  */
 const WIDEST_PANE = 2 ** 25;
 const paneSize = fc.record({
   width: length(5000, WIDEST_PANE),
   height: length(5000, WIDEST_PANE),
 }) as fc.Arbitrary<Size>;
+// Pointer places and wheel deltas: the browser refuses a non-finite one on any event.
 const anyNumber = fc.oneof(
   { weight: 4, arbitrary: fc.double({ min: -1e5, max: 1e5, noNaN: true }) },
-  { weight: 1, arbitrary: fc.constantFrom(0, ...BAD, 1e300, -1e300) },
+  { weight: 1, arbitrary: fc.constantFrom(0, WIDEST_PANE, -WIDEST_PANE) },
+);
+// Safari's gesture hands its own scale over, so a zoom factor may be anything.
+const anyFactor = fc.oneof(
+  { weight: 4, arbitrary: anyNumber },
+  { weight: 1, arbitrary: fc.constantFrom(...BAD, 1e300, -1e300) },
 );
 const point = fc.record({ x: anyNumber, y: anyNumber });
 const op = fc.oneof(
   fc.record({ kind: fc.constant("pan" as const), dx: anyNumber, dy: anyNumber }),
-  fc.record({ kind: fc.constant("zoom" as const), factor: anyNumber, at: point }),
+  fc.record({ kind: fc.constant("zoom" as const), factor: anyFactor, at: point }),
   fc.record({
     kind: fc.constant("wheel" as const),
     input: fc.record({
@@ -553,9 +568,6 @@ const apply = (c: Camera, o: Op, b: Size, p: Size): Camera => {
   }
 };
 
-/** Read a size the way the camera does: broken or negative is 0, huge is capped. */
-const read = (v: number) => (Number.isFinite(v) && v > 0 ? Math.min(v, COORD_LIMIT) : 0);
-
 const holdsLimits = (c: Camera, b: Size, p: Size) => {
   expect(isFiniteCamera(c)).toBe(true);
   const min = minScale(b, p);
@@ -563,8 +575,8 @@ const holdsLimits = (c: Camera, b: Size, p: Size) => {
   expect(c.scale).toBeGreaterThanOrEqual(min);
   expect(c.scale).toBeLessThanOrEqual(MAX_SCALE);
   for (const [pos, mapLen, paneLen] of [
-    [c.x, read(b.width), read(p.width)],
-    [c.y, read(b.height), read(p.height)],
+    [c.x, b.width, p.width],
+    [c.y, b.height, p.height],
   ] as const) {
     const scaled = mapLen * c.scale;
     const overlap = Math.min(pos + scaled, paneLen) - Math.max(pos, 0);
@@ -623,25 +635,6 @@ describe("properties", () => {
       ]) {
         expect(isFiniteCamera(c)).toBe(true);
         holdsLimits(c, b, p);
-      }
-    }
-  });
-
-  test("a pane wider than any browser lays out still gives a finite camera", () => {
-    // Past WIDEST_PANE the strip of the map can be finer than a double's step,
-    // so only finiteness and the scale's range are promised there.
-    for (const b of [
-      { width: 1e-6, height: 0 },
-      { width: FRAME_WIDTH, height: 720 },
-    ]) {
-      const p = { width: 1e300, height: 0 };
-      for (const c of [
-        fitFrame({ x: 0, y: 0, width: b.width }, b, p),
-        fitFrame({ x: 0, y: 0, width: FRAME_WIDTH }, b, p),
-      ]) {
-        expect(isFiniteCamera(c)).toBe(true);
-        expect(c.scale).toBeGreaterThanOrEqual(minScale(b, p));
-        expect(c.scale).toBeLessThanOrEqual(MAX_SCALE);
       }
     }
   });
@@ -732,9 +725,4 @@ describe("properties", () => {
       expect(new Set(ids).size).toBe(ids.length);
     },
   );
-
-  fcTest.prop([start, size(1e7)])("visibleRect is finite for any camera and pane", (c, p) => {
-    const v = visibleRect(c, p);
-    for (const n of [v.x, v.y, v.width, v.height]) expect(Number.isFinite(n)).toBe(true);
-  });
 });

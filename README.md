@@ -63,11 +63,17 @@ lists every settled design decision.
   fade out after three idle seconds; they lie over the slide, or, on the
   card, the slide grows into their room. Move the mouse, tap beside the
   slide or at the top of the screen, or press Tab to bring them back, or
-  keep them with More actions › Always show presenting controls. Safari on
+  keep them with More actions › Always show presenting controls. A mouse
+  cursor left on the slide goes too, until you move the mouse. Safari on
   iPhone cannot show a web page full screen: tap Share › Add to Home Screen
   and present from the home-screen icon for a full-screen deck.
-- Drawing: a pen (P), an arrow (A), a rectangle (R), an ellipse (C), an
-  eraser (E) and a laser (L). W opens a whiteboard, a blank page over the
+- More actions › Play a tone on each slide change: a soft tone while you
+  present, low on the first slide and higher towards the last, for a
+  presenter who cannot see the screen. It comes from the computer that shows
+  the slides. Off by default.
+- Drawing: a pen (P), a see-through highlighter (H), an arrow (A), a
+  straight line (S; Shift keeps it level, upright or at 45 degrees), a
+  rectangle (R), an ellipse (C), an eraser (E) and a laser (L). W opens a whiteboard, a blank page over the
   slide with marks of its own, one per section; changing slide closes it.
   Marks stay in this browser per document, and an export adds each
   whiteboard that has marks as a page after its section. With a stylus
@@ -78,7 +84,8 @@ lists every settled design decision.
   a pen or point with a laser.
 - Focus view for code blocks, tables and loaded images: click one, or focus
   it and press Enter, to see it full screen. Code and tables scroll and
-  zoom their type; in code, click a line to mark it, as many as you like,
+  zoom their type. Code has line numbers there, so you can say "line 14";
+  a copy leaves them out. Click a line to mark it, as many as you like,
   and press Clear to remove them. Marks last until you close the view and
   never touch the Markdown. A remote image that is still waiting for you to
   load it does not open.
@@ -99,8 +106,10 @@ lists every settled design decision.
   you open in focus, in the same place on its own screen size; the
   presenter window shows the laser and marks too. Nothing a follower does
   reaches you or other followers.
-- Export to PDF through the print view, to one self-contained HTML file, or
-  to a PNG per slide.
+- Export to PDF through the print view, to one self-contained HTML file, to
+  a PowerPoint file, or to a PNG per slide. A PowerPoint slide is a picture
+  with the slide's title; its text cannot be edited. Download PowerPoint
+  with speaker notes adds the notes.
 - GitHub alerts, footnotes on the slide that cites them, raw HTML filtered
   by GitHub's own sanitizer rules, and heading anchors that match GitHub's.
 - Code blocks coloured by language with GitHub's colours, on slides, in
@@ -123,7 +132,7 @@ lists every settled design decision.
   link and export to a `<name>.comments.json` sidecar.
 - Pen and arrow marks stay with the document in your browser. Reopen it and
   each slide shows its marks again, as long as its text has not changed.
-  The PDF, HTML and PNG exports draw them over the slides; untick Export ›
+  The PDF, HTML, PowerPoint and PNG exports draw them over the slides; untick Export ›
   Include marks for clean slides, or remove them with More actions › Delete
   saved marks.
 - A workspace of files and folders in the browser's private file system,
@@ -180,7 +189,7 @@ request job and the limits.
 
 ## Develop
 
-You need Node 24.22.2 and pnpm 12.16.1 (with [mise](https://mise.jdx.dev),
+You need Node 24.24.0 and pnpm 12.29.0 (with [mise](https://mise.jdx.dev),
 `mise install` reads both from `package.json`).
 
 ```bash
@@ -191,7 +200,7 @@ pnpm dev
 Open the address Vite prints. docwalk starts with a sample deck: paste your
 own Markdown into the editor, drop a `.md` file on the page, or open
 `/?src=<raw GitHub URL>`. Press **Present** to start. **Export** next to
-**Share** saves PDF, HTML or PNG; More actions opens the presenter window,
+**Share** saves PDF, HTML, PowerPoint or PNG; More actions opens the presenter window,
 the phone remote, the editor choice and the language.
 
 ## Self-hosting

@@ -20,6 +20,12 @@
   min-height: var(--dw-space-target);
 }
 
+.docwalk-export-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dw-space-xs);
+}
+
 .docwalk-export-status {
   color: var(--muted);
   font-size: var(--dw-type-caption-size);
@@ -35,7 +41,7 @@
   border: 0;
 }
 
-/* PNG capture: laid out at deck size, far outside the viewport. */
+/* PNG and PowerPoint capture: laid out at deck size, far outside the viewport. */
 .docwalk-export-capture {
   position: fixed;
   top: 0;
@@ -82,10 +88,17 @@
   fill: var(--docwalk-mark);
 }
 
+.docwalk-export-marks line[data-tool="line"],
 .docwalk-export-marks g[data-tool="arrow"] line {
   stroke: var(--docwalk-mark);
   stroke-width: 4;
   stroke-linecap: round;
+}
+
+/* Its width and opacity are on the element (markSvg.ts); plain opacity prints alike everywhere (205). */
+.docwalk-export-marks path[data-tool="highlighter"] {
+  fill: none;
+  stroke: var(--docwalk-mark);
 }
 
 .docwalk-export-marks rect[data-tool="rect"],

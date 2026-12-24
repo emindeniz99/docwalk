@@ -392,7 +392,7 @@ describe("ExportMenu", () => {
     expect(asked).toHaveBeenLastCalledWith(false, false);
   });
 
-  test("the trigger is a named 44px button and the menu offers the three exports by name", async () => {
+  test("the trigger is a named 44px button and the menu offers the exports by name", async () => {
     const el = render(() => null);
     const trigger = el.querySelector<HTMLElement>(".docwalk-export-trigger")!;
     expect(trigger.textContent).toBe("Export");
@@ -402,6 +402,7 @@ describe("ExportMenu", () => {
     expect(items.map((i) => i.textContent)).toEqual([
       "Print or save as PDF",
       "Download HTML",
+      "Download PowerPoint",
       "Download PNG images",
     ]);
     for (const item of items)
@@ -497,6 +498,38 @@ describe("saved marks in exports (decision 105)", () => {
     ]);
     expect(near(edge!, token("--dw-color-primary"))).toBe(true);
     expect(near(inside!, token("--dw-color-slide"))).toBe(true);
+  });
+
+  test("a highlighter stroke in the PNG tints the slide once, also where it crosses itself, and a line shows in its colour (decision 205)", async () => {
+    const strokes: SavedStroke[] = [
+      // A loop: right along y = 540, up, and back down across the first leg at x = 640.
+      {
+        tool: "highlighter",
+        color: "primary",
+        points: [640, 3072, 3200, 3072, 3200, 2400, 2048, 2400, 2048, 3700],
+      },
+      { tool: "line", color: "ink", points: [320, 2048, 3776, 2048] },
+    ];
+    const files = await exportPng(
+      { title: "T", slides: [{ ...slide("a", "Marked"), marks: strokes }], size: SIZE },
+      { save: () => undefined },
+    );
+    const at = (x: number, y: number) => pixel(files[0]!.blob, 2 * x, 2 * y);
+    const [leg, crossing, edge, outside, line] = await Promise.all([
+      at(400, 540),
+      at(640, 540),
+      // 12 px off the centre line: inside a 28 px stroke.
+      at(400, 552),
+      at(400, 560),
+      at(640, 360),
+    ]);
+    const [pen, paper] = [token("--dw-color-primary"), token("--dw-color-slide")];
+    const tint = pen.map((n, i) => (i === 3 ? 255 : n * 0.2 + paper[i]! * 0.8));
+    expect(near(leg!, tint), `${leg}`).toBe(true);
+    expect(near(crossing!, tint), `${crossing}`).toBe(true);
+    expect(near(edge!, tint), `${edge}`).toBe(true);
+    expect(near(outside!, paper), `${outside}`).toBe(true);
+    expect(near(line!, token("--dw-color-ink")), `${line}`).toBe(true);
   });
 
   test("a saved stroke shows in the PNG in its colour, where it was drawn", async () => {

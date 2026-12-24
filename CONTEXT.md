@@ -93,11 +93,26 @@ the frame inside it, only while the map shows (140, 145, 153). Code:
 **Full mode**: a deployment with the Worker, so `/api` exists: OAuth and
 remote control (37, 38). Opposite: **static mode**.
 
+**Layout**: where the reader put the map's frames by hand, while
+**arranging** them (the "Arrange frames" toggle or the palette, then a drag
+or the arrow keys). Only moved frames have a place; a moved frame leaves its
+slot in the column empty, and a frame that would cover an earlier one sits
+below it. It lives in this browser's IndexedDB (`docwalk-map`) under the
+document key comments use, and never reaches the Markdown, the link, the
+room or an export. Reset layout puts every frame back (158). Code:
+`placeFrames`, `src/map/savedLayout.ts`, `layoutStore.ts`.
+
 **Line mark**: the fill and bar on a code line that the viewer clicked in a
 code focus view. It belongs to the open view: it is never written to the
 Markdown or the address, and it is gone when the view closes (87). The
 presenter's line marks are mirrored to followers while the view is open
 (106). Code: `aria-pressed` on `.docwalk-code-line`.
+
+**Line number**: the number of a line in a code focus view, counted from 1
+and the same number its accessible name and the mirror use. The stylesheet
+draws it in the **gutter**, which stays at the start edge while the code
+scrolls sideways; a copy never holds it, and slides show none (204). Code:
+`data-line` on `.docwalk-code-line`.
 
 **Local folder**: a folder on disk the user opened through the File System
 Access API. Its files are saved only on Save or Ctrl/Cmd+S, and reload when
@@ -114,7 +129,8 @@ one wider than the slide gets a **diagnostic** (101). Code:
 `mathRebuild.ts`, `mathAllow.ts`.
 
 **Mirror**: what the presenter shows others as it happens: the laser, pen,
-arrow and shape marks, the whiteboard, and the focus view with its zoom, scroll and line marks.
+highlighter, line, arrow and shape marks, the whiteboard, and the focus view
+with its zoom, scroll and line marks.
 Followers get it as signed `mirror` messages in slide units, and the
 presenter window gets the laser and marks over the bridge. A focus view
 names its block by kind and place on the slide (106). It goes outward only,
@@ -150,9 +166,9 @@ Code: `usePresentChrome`, `data-chrome="hidden"`.
 **Revision**: 16 bytes of the SHA-256 of the document text. An agent's write
 that names an old revision is refused (67). Code: `revisionOf`.
 
-**Saved marks**: the pen and arrow marks on a document's slides, kept in
-this browser's IndexedDB under the document identity comments use and the
-slide address. A slide shows them again only while its text is the text
+**Saved marks**: the pen, highlighter, line, arrow and shape marks on a
+document's slides, kept in this browser's IndexedDB under the document
+identity comments use and the slide address. A slide shows them again only while its text is the text
 they were drawn on. Exports draw them unless the Export menu's Include
 marks is off; Delete saved marks, in More actions or the palette, removes
 them. They never reach the Markdown (105). Code: `src/annotate/savedMarks.ts`,
@@ -192,10 +208,16 @@ to and import from (55). The share link carries the same JSON.
 the grid button; Enter jumps to a slide. It replaces reveal.js's own
 overview. Code: `SlideOverview`.
 
+**Slide tone**: the soft tone on each slide change while presenting, higher
+the further the slide is in the deck. Off by default; the switch is this
+browser's (209). Code: `useSlideTone`, `toneHz`.
+
 **Speaker note**: an HTML comment in a section, shown in the presenter
 window under the current slide of that section. Tool directives such as
 `prettier-ignore` are not notes. It is plain text, and it stays out of the
-audience deck, document mode and exports (79). Code: `speakerNotes`.
+audience deck and document mode (79). Two export jobs carry it: Print with
+speaker notes (114) and Download PowerPoint with speaker notes (207). Code:
+`speakerNotes`.
 
 **Static mode**: a deployment without the Worker. Everything except OAuth
 and remote control works (37, 38).
@@ -264,9 +286,12 @@ Add a row here before introducing a new one.
 | section selection           | bölüm seçimi                | "Bölümler: tümü" when there is none        |
 | section progress            | bölüm ilerlemesi            | the mark reads "Bölüm 3 / 8"               |
 | slide overview              | slaytlara genel bakış       |                                            |
+| slide tone                  | slayt sesi                  | the switch says "ses çal"                  |
 | agenda (slide)              | gündem (slaydı)             | "slaydı", as "slayt" softens               |
 | map (the view)              | harita                      | not "kanvas" (sketch), "genel bakış"       |
 | frame (on the map)          | çerçeve                     | one section of the map; not "slayt"        |
+| arrange frames              | çerçeveleri yerleştir       | not "düzenle", which means edit            |
+| layout (of the map)         | yerleşim                    | "sıfırla" resets it                        |
 | task mark                   | görev işareti               | named "tamamlandı", "tamamlanmadı"         |
 | text hit                    | metin eşleşmesi             | the palette's "Slayt metninde" section     |
 | diagram, node               | diyagram, düğüm             |                                            |
@@ -275,12 +300,14 @@ Add a row here before introducing a new one.
 | diagram tour, step          | diyagram turu, adım         | "Tur" on the button                        |
 | focus view                  | odak görünümü               | "tam ekran" in the dialog's names          |
 | line mark                   | satır işareti               | the "Temizle" button removes them          |
-| mark, saved marks           | işaret, kayıtlı işaretler   | pen and arrow marks; "Sil" deletes them    |
+| line number                 | satır numarası              | in the code focus view                     |
+| mark, saved marks           | işaret, kayıtlı işaretler   | what the tools draw; "Sil" deletes them    |
 | mirror, mirrored            | yansıtma, yansıtılan        | the presenter's laser and marks on others  |
 | sketch                      | çizim                       |                                            |
 | laser                       | lazer                       |                                            |
 | whiteboard                  | beyaz tahta                 |                                            |
 | rectangle, ellipse          | dikdörtgen, elips           | drawing tools                              |
+| highlighter, line           | vurgulayıcı, çizgi          | drawing tools; "çizim" is a sketch         |
 | stylus                      | dokunmatik kalem            | the pen tool stays "Kalem"                 |
 | comment, resolved, orphaned | yorum, çözüldü, sahipsiz    |                                            |
 | workspace, local folder     | çalışma alanı, yerel klasör |                                            |

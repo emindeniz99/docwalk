@@ -1,12 +1,13 @@
 import type { Root } from "mdast";
 import { MessageSquare } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { DeckController, SlideInfo } from "../deck/controller";
 import type { LoadedDocument } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
 import type { SectionPlan } from "../sectioning/sectionize";
 import type { Command } from "../shell/CommandPalette";
 import type { MoreAction } from "../shell/MoreMenu";
+import { lazyPart } from "../shell/lazyPart";
 import type { Notice } from "../shell/useDocument";
 import { useMediaQuery } from "../shell/useMediaQuery";
 import { buildAnchorIndex, countBySection, type DiagramNodes } from "./anchors";
@@ -20,7 +21,7 @@ import type { Anchor } from "./types";
 import { useComments } from "./useComments";
 
 // The panel (forms, lists, the sidecar writer) loads on first open, outside the first-load bundle.
-const CommentsPanel = lazy(() =>
+const CommentsPanel = lazyPart(() =>
   import("./CommentsPanel").then((mod) => ({ default: mod.CommentsPanel })),
 );
 

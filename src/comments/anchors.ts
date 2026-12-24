@@ -155,10 +155,21 @@ export type Resolved =
   | { status: "attached"; sectionId: string | null; label: string; order: number }
   | { status: "orphaned"; label: string };
 
+/**
+ * GitHub's slug for a repeated heading with nothing a slug keeps (`## 🚀`):
+ * the number alone. Comments stored before decision 132 can hold one.
+ */
+const BARE_NUMBER = /^-\d+$/;
+
 /** How an anchor reads when its target is gone: what it pointed at, as written. */
 function describeAnchor(anchor: Anchor): string {
-  if (anchor.kind === "heading") return m.anchor_heading({ slug: anchor.slug });
+  if (anchor.kind === "heading")
+    return BARE_NUMBER.test(anchor.slug)
+      ? m.anchor_heading_unnamed()
+      : m.anchor_heading({ slug: anchor.slug });
   const number = anchor.diagram + 1;
+  if (BARE_NUMBER.test(anchor.heading))
+    return m.anchor_node_under_unnamed({ node: anchor.node, number });
   return anchor.heading
     ? m.anchor_node_under({ node: anchor.node, number, heading: anchor.heading })
     : m.anchor_node({ node: anchor.node, number });

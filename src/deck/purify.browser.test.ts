@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { prepareDiagramSource, renderDiagram } from "./mermaid";
-import { purifySvg } from "./purify";
+import { purifyHtml, purifySvg } from "./purify";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -83,5 +83,23 @@ describe("purifySvg drops CSS that can fetch", () => {
     const rules = host.querySelector("style")?.textContent ?? "";
     expect(rules).toMatch(/\.node rect/);
     expect(rules.length).toBeGreaterThan(1000);
+  });
+});
+
+describe("markup DOMPurify cannot read (sanitize() returns null)", () => {
+  // The parser drops <body> for a <frameset> that comes before any text, and
+  // DOMPurify then has nothing to walk. Appended as it is, that null shows as
+  // the word "null" where the content was.
+  const FRAMESET =
+    '<p id="a"></p><frameset onload="dwXssRan=1"><frame src="https://evil.invalid/">';
+
+  test("HTML shows as its own source: text only, and none of it missing", () => {
+    const fragment = purifyHtml(FRAMESET);
+    expect(fragment.textContent).toBe(FRAMESET);
+    expect(fragment.querySelectorAll("*")).toHaveLength(0);
+  });
+
+  test("a diagram is refused, so its error note and source show", () => {
+    expect(() => purifySvg(`<svg><rect/></svg>${FRAMESET}`)).toThrow("unknown error");
   });
 });

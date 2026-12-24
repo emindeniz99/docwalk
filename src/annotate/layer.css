@@ -41,6 +41,8 @@
 }
 
 .docwalk-annotate[data-mode="pen"] .docwalk-annotate-draw,
+.docwalk-annotate[data-mode="highlighter"] .docwalk-annotate-draw,
+.docwalk-annotate[data-mode="line"] .docwalk-annotate-draw,
 .docwalk-annotate[data-mode="arrow"] .docwalk-annotate-draw,
 .docwalk-annotate[data-mode="rect"] .docwalk-annotate-draw,
 .docwalk-annotate[data-mode="ellipse"] .docwalk-annotate-draw,
@@ -59,4 +61,11 @@
 .docwalk-annotate-laser path,
 .docwalk-annotate-laser circle {
   fill: var(--dw-color-primary);
+}
+
+/* Ink at 20% vanishes on a black canvas, so forced colours choose the tint (decision 205). */
+@media (forced-colors: active) {
+  .docwalk-annotate-draw [data-tool="highlighter"] {
+    stroke: Highlight;
+  }
 }

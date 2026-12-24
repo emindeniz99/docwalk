@@ -1,6 +1,6 @@
 /**
  * What the presenter mirrors to followers and to the presenter window
- * (decision 88): the laser, pen, arrow, rectangle and ellipse strokes, the
+ * (decision 88): the laser, pen, highlighter, line, arrow, rectangle and ellipse strokes, the
  * whiteboard that covers a page (decision 110), and the focus view of a
  * diagram, code block, table or image with its line marks (decision 106).
  * This file has no DOM types and no schema library, so the first-load bundle,
@@ -96,11 +96,23 @@ export function resyncGapMs(bytes: number): number {
 export const MARK_COLORS = ["primary", "focus", "ink"] as const;
 export type MarkColor = (typeof MARK_COLORS)[number];
 /**
- * Every tool but the pen is a shape of two corners: one chunk, four numbers
- * (decision 110). The schema holds a sender to it.
+ * The pen and the highlighter are freehand; every other tool is a shape of
+ * two corners: one chunk, four numbers (decisions 110 and 205). The schema
+ * holds a sender to it.
  */
-export const MARK_TOOLS = ["pen", "arrow", "rect", "ellipse"] as const;
+export const MARK_TOOLS = ["pen", "arrow", "rect", "ellipse", "highlighter", "line"] as const;
 export type MarkTool = (typeof MARK_TOOLS)[number];
+
+/** Whether a tool's strokes hold every point of the drag, and grow while they are drawn. */
+export const isFreehand = (tool: MarkTool): boolean => tool === "pen" || tool === "highlighter";
+
+/**
+ * The highlighter's look (decision 205), as wide as a line of body text.
+ * docwalk sets both; no record or message carries them. The contrast of the
+ * text under a stroke depends on the opacity (src/design/contrast.test.ts).
+ */
+export const HIGHLIGHT_WIDTH = 28;
+export const HIGHLIGHT_OPACITY = 0.2;
 
 /** One of the three pen colours' token names (`--dw-color-primary`), as a key; null for anything else. */
 export function markColorOf(variable: string): MarkColor | null {
@@ -189,8 +201,9 @@ export type MirrorOp =
    * A stroke, or a chunk of one. `points` is flat (x0, y0, x1, y1, ...) on
    * the grid; `from` is how many numbers the receiver must hold already (0
    * starts the stroke, or replaces one with the same id); `end` marks the
-   * last chunk. Only a pen stroke comes in chunks: an arrow, rectangle or
-   * ellipse is one chunk of four numbers, its two corners (decision 110).
+   * last chunk. Only a freehand stroke (pen, highlighter) comes in chunks: a
+   * line, arrow, rectangle or ellipse is one chunk of four numbers, its two
+   * corners (decision 110).
    */
   | {
       op: "stroke";
@@ -254,7 +267,7 @@ export interface MarkStroke {
 export type MarkEvent =
   | { kind: "laser"; x: number; y: number }
   | { kind: "laser-off" }
-  /** A pen stroke grew (`end` false), or any stroke was committed (`end` true). */
+  /** A freehand stroke grew (`end` false), or any stroke was committed (`end` true). */
   | ({ kind: "stroke"; slide: string; end: boolean } & MarkStroke)
   /** The stroke in progress was abandoned (a slide change, a too-short arrow). */
   | { kind: "cancel"; id: number }

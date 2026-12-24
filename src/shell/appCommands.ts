@@ -20,6 +20,7 @@ import {
   setAgendaSlide,
   setPresentFrame,
   setSectionProgress,
+  setSlideTone,
   type PresentFrame,
 } from "./presentChrome";
 import type { ThemeChoice } from "./theme";
@@ -55,10 +56,16 @@ export function appCommands({
   toggleBoard,
   mapLaser,
   toggleMapLaser,
+  mapArrange,
+  switchMapArrange,
+  mapMoved,
+  resetMapLayout,
   show,
   coarse,
   storedEditor,
   share,
+  exportDeck,
+  hasNotes,
   comments,
   saved,
   clearMarks,
@@ -72,6 +79,7 @@ export function appCommands({
   frame,
   agenda,
   sectionProgress,
+  slideTone,
   resolved,
   setLevel,
   locale,
@@ -89,10 +97,17 @@ export function appCommands({
   toggleBoard: () => void;
   mapLaser: boolean;
   toggleMapLaser: () => void;
+  mapArrange: boolean;
+  switchMapArrange: (on: boolean) => void;
+  /** Frames the map shows at a stored place (decision 158). */
+  mapMoved: number;
+  resetMapLayout: () => void;
   show: (next: View) => void;
   coarse: boolean;
   storedEditor: EditorKind;
   share: Opener;
+  exportDeck: ((job: "pptx" | "pptx-notes") => void) | null;
+  hasNotes: boolean;
   comments: { command: Command | null };
   saved: { count: number };
   clearMarks: Opener;
@@ -106,6 +121,7 @@ export function appCommands({
   frame: PresentFrame;
   agenda: boolean;
   sectionProgress: boolean;
+  slideTone: boolean;
   resolved: string;
   setLevel: (level: LevelOption) => void;
   locale: Locale;
@@ -116,7 +132,21 @@ export function appCommands({
     // Presenting the map (decision 154) is the presenter's own map: it exists only on the map,
     // and Exit and Escape leave it, so there is nothing to offer while it is presented.
     ...(view === "map" && !mapPresented
-      ? [{ id: "present-map", label: m.cmd_present_map(), run: () => void presentMap() }]
+      ? [
+          { id: "present-map", label: m.cmd_present_map(), run: () => void presentMap() },
+          // Arranging frames (decision 158): on the map, and never while it is presented.
+          mapArrange
+            ? {
+                id: "map-arrange-off",
+                label: m.cmd_map_arrange_off(),
+                run: () => switchMapArrange(false),
+              }
+            : { id: "map-arrange-on", label: m.map_arrange(), run: () => switchMapArrange(true) },
+        ]
+      : []),
+    // Not while the map is presented, where the bar and Arrange are hidden too.
+    ...(view === "map" && !mapPresented && mapMoved > 0
+      ? [{ id: "map-layout-reset", label: m.cmd_map_layout_reset(), run: resetMapLayout }]
       : []),
     { id: "presenter", label: m.cmd_presenter(), run: openPresenter },
     { id: "overview", label: m.cmd_overview(), hint: "O", run: overview.open },
@@ -157,6 +187,19 @@ export function appCommands({
               },
         ]),
     { id: "share", label: m.cmd_share(), run: share.open },
+    // The Export menu's two PowerPoint jobs (decision 207), with the menu's settings.
+    ...(exportDeck
+      ? [{ id: "export-pptx", label: m.export_pptx(), run: () => exportDeck("pptx") }]
+      : []),
+    ...(exportDeck && hasNotes
+      ? [
+          {
+            id: "export-pptx-notes",
+            label: m.export_pptx_notes(),
+            run: () => exportDeck("pptx-notes"),
+          },
+        ]
+      : []),
     ...(comments.command ? [comments.command] : []),
     ...(saved.count > 0
       ? [{ id: "delete-marks", label: m.marks_clear_command(), run: clearMarks.open }]
@@ -179,6 +222,10 @@ export function appCommands({
     sectionProgress
       ? { id: "progress-off", label: m.cmd_progress_off(), run: () => setSectionProgress(false) }
       : { id: "progress-on", label: m.cmd_progress_on(), run: () => setSectionProgress(true) },
+    // Here too, so a presenter can switch it during the talk (decision 209).
+    slideTone
+      ? { id: "tone-off", label: m.cmd_tone_off(), run: () => setSlideTone(false) }
+      : { id: "tone-on", label: m.cmd_tone_on(), run: () => setSlideTone(true) },
     {
       id: "level-auto",
       label: m.level_command({ level: m.level_auto_resolved({ resolved }) }),
