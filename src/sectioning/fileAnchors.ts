@@ -1,4 +1,4 @@
-import type { RootContent } from "mdast";
+import type { Root, RootContent } from "mdast";
 
 /**
  * The file a heading comes from, in the text of a folder deck (decision 215).
@@ -8,7 +8,7 @@ import type { RootContent } from "mdast";
  */
 
 /** Between the file's name and the heading's anchor. No GitHub anchor holds it. */
-export const FILE_SEPARATOR = "~";
+const SEPARATOR = "~";
 
 /** Longest name that stands in an address whole: 200 code points must fit the anchor too. */
 const MAX_NAME = 60;
@@ -27,6 +27,24 @@ export function markedFile(node: RootContent): string | null {
   return node.type === "html" ? (MARK.exec(node.value)?.[1] ?? null) : null;
 }
 
+interface FileNodes {
+  /** What stands before the file's anchors; empty for text no mark comes before. */
+  before: string;
+  nodes: RootContent[];
+}
+
+/** The top-level nodes of `root` by the file they are from, without the marks. */
+export function filesOf(root: Root): FileNodes[] {
+  let last: FileNodes = { before: "", nodes: [] };
+  const files = [last];
+  for (const node of root.children) {
+    const file = markedFile(node);
+    if (file === null) last.nodes.push(node);
+    else files.push((last = { before: `${file}${SEPARATOR}`, nodes: [] }));
+  }
+  return files;
+}
+
 /**
  * How addresses spell the file `name`: without its `.md`, when that is an
  * anchor as it stands. Any other name keeps what an anchor may hold and gets a
@@ -39,7 +57,7 @@ export function fileAnchor(name: string): string {
   const stem = composed.replace(/\.md$/, "");
   if (stem !== composed && WHOLE.test(stem)) return stem;
   const kept = [...stem.replace(OTHERS, "-")].slice(0, MAX_NAME).join("");
-  return `${kept}${FILE_SEPARATOR}${hash(composed)}`;
+  return `${kept}${SEPARATOR}${hash(composed)}`;
 }
 
 /** 32-bit FNV-1a, as src/annotate/markKeys.ts: it tells names apart and guards nothing. */

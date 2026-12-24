@@ -1,4 +1,4 @@
-import type { Heading, Html, Root, RootContent } from "mdast";
+import type { Heading, Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
 import { fileAnchor, fileMark, markedFile } from "./fileAnchors";
 import { onlyComments } from "./notes";
@@ -265,22 +265,12 @@ const ENDS: [RegExp, (opener: string) => string][] = [
 
 /** The text that closes what a file leaves open, so the next file is not part of it. */
 function closing(text: string, root: Root): string {
-  let out = "";
   const last = root.children.at(-1);
-  if (last && runsOn(text, last)) {
-    // An HTML block starts at its indentation, a fence after it.
-    const source = text.slice(last.position!.start.offset).trimStart();
-    const [start, end] = ENDS.find(([opens]) => opens.test(source))!;
-    out = `${/[\r\n]$/.test(text) ? "" : "\n"}${end(start.exec(source)![0])}`;
-  }
-  // Slides render one by one, but the document view renders the deck whole, and an open
-  // `<details>` there would fold away every file after it.
-  let open = 0;
-  visit(root, "html", ({ value }: Html) => {
-    open +=
-      (value.match(/<details\b/gi)?.length ?? 0) - (value.match(/<\/details\b/gi)?.length ?? 0);
-  });
-  return out + (open > 0 ? `\n\n${"</details>".repeat(open)}` : "");
+  if (!last || !runsOn(text, last)) return "";
+  // An HTML block starts at its indentation, a fence after it.
+  const source = text.slice(last.position!.start.offset).trimStart();
+  const [start, end] = ENDS.find(([opens]) => opens.test(source))!;
+  return `${/[\r\n]$/.test(text) ? "" : "\n"}${end(start.exec(source)![0])}`;
 }
 
 /** Whether a file's last block would take in the text after it: only these three can. */

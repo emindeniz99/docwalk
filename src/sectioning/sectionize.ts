@@ -2,7 +2,7 @@ import GithubSlugger, { slug } from "github-slugger";
 import type { Heading, Root, RootContent } from "mdast";
 import { toString } from "mdast-util-to-string";
 import { SKIP, visit } from "unist-util-visit";
-import { FILE_SEPARATOR, markedFile } from "./fileAnchors";
+import { filesOf } from "./fileAnchors";
 import { settleInlineMath } from "./math";
 import { onlyComments, onlyCommentsOrSpace } from "./notes";
 import { markdownReader } from "./syntax";
@@ -168,16 +168,12 @@ export function anchoredHeadings(root: Root): Heading[] {
  * alone and carry its name (decision 215).
  */
 export function headingIds(root: Root): Map<Heading, string> {
-  const files = new Map<string, RootContent[]>([["", []]]);
-  let nodes = files.get("")!;
-  for (const node of root.children) {
-    const file = markedFile(node);
-    if (file !== null) {
-      const before = `${file}${FILE_SEPARATOR}`;
-      nodes = files.get(before) ?? [];
-      files.set(before, nodes);
-    }
-    nodes.push(node);
+  const files = new Map<string, RootContent[]>();
+  for (const { before, nodes } of filesOf(root)) {
+    // A file named twice is one file: its anchors go on counting.
+    const all = files.get(before);
+    if (all) for (const node of nodes) all.push(node);
+    else files.set(before, nodes);
   }
   const ids = new Map<Heading, string>();
   for (const [before, children] of files) {

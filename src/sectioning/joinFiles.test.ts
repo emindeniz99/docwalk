@@ -3,7 +3,7 @@ import type { Nodes, Root, RootContent } from "mdast";
 import { toString } from "mdast-util-to-string";
 import { visit } from "unist-util-visit";
 import { describe, expect, test } from "vitest";
-import { nodesToHtml } from "../render/toHtml";
+import { documentHtml, nodesToHtml } from "../render/toHtml";
 import { formatViewerUrl, parseViewerUrl } from "../url/state";
 import { fileAnchor, markedFile } from "./fileAnchors";
 import { joinFiles, type SourceFile } from "./joinFiles";
@@ -320,6 +320,11 @@ describe("an unfinished file ends where it ends", () => {
     "character data": "<![CDATA[\n\nx",
     "an open details": "<details>\n<summary>More</summary>\n\nhidden",
     "a comment inside a block": "<div><!-- x\n\ntext",
+    "an open template": "<template>\n\nhidden",
+    "an open select": "<select>\n\nx",
+    "plain text to the end of the page": "<plaintext>\n\nx",
+    "a text area the parser takes for a block": "<div>\n<textarea>\nx\n\ny",
+    "an open table cell": "<table><tr><td>\n\nx",
     "a list": "- a\n- b",
     "a paragraph": "text",
     "a footnote": "x[^1]\n\n[^1]: note\n    more",
@@ -332,13 +337,10 @@ describe("an unfinished file ends where it ends", () => {
     const d = deck(file("a.md", `# A\n\n${ending}`), file("b.md", "# B\n\nafter\n"));
     const last = d.plan.sections.at(-1)!;
     expect([last.title, toString({ type: "root", children: last.nodes })]).toEqual(["B", "after"]);
-    // The document view renders the whole deck at once: the next file must be in plain sight.
-    const html = nodesToHtml(d.root.children);
-    const at = html.indexOf(">B</h1>");
-    expect(at).toBeGreaterThan(-1);
-    const before = html.slice(0, at);
-    const count = (tag: string) => before.split(tag).length - 1;
-    expect(count("<details")).toBe(count("</details>"));
+    // The document view shows every file of the deck, one below the other.
+    const alone = documentHtml(parseMarkdown(joinFiles([file("b.md", "# B\n\nafter\n")]).markdown));
+    const html = documentHtml(d.root);
+    expect(html.slice(html.indexOf('<h1 id="user-content-b~b">'))).toBe(alone);
   });
 });
 

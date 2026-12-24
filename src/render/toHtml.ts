@@ -17,6 +17,8 @@ import remarkRehype, { defaultHandlers, type Options as RehypeOptions } from "re
 import { unified } from "unified";
 import { SKIP, visit } from "unist-util-visit";
 import { m } from "../paraglide/messages.js";
+import { filesOf } from "../sectioning/fileAnchors";
+import { headingIds } from "../sectioning/sectionize";
 
 /** Class on an image whose remote `src` was moved to `data-docwalk-src` until the viewer allows it. */
 export const BLOCKED_IMAGE_CLASS = "docwalk-blocked-image";
@@ -375,6 +377,21 @@ export function nodesToHtml(nodes: RootContent[], options: RenderContext = {}): 
     // render keeps the Markdown and drops the raw HTML.
     return render(rehypeDropRaw);
   }
+}
+
+/**
+ * The whole document for the document view. A folder deck's files are
+ * rendered one by one: an HTML tag one of them leaves open (`<template>`,
+ * `<select>`, `<plaintext>`) would otherwise take in every file after it.
+ */
+export function documentHtml(root: Root, options: HtmlOptions = {}): string {
+  const ids = headingIds(root);
+  return filesOf(root)
+    .filter(({ nodes }) => nodes.length > 0)
+    .map(({ before, nodes }) =>
+      nodesToHtml(nodes, { ...options, headingIds: ids, footnotePrefix: before }),
+    )
+    .join("");
 }
 
 /** The alert titles rehype-github-alert writes in English, in the UI language. */
