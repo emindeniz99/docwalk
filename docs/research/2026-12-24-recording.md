@@ -87,3 +87,17 @@ does not seek. Nobody has tried a file with the fields filled in there.
 A redraw once a second had no use: Chromium's capture sends a picture of a
 still slide about once a second by itself. 25 s of one slide gave 88 and 91
 pictures with the redraw and 61 and 66 without it, to the end both times.
+
+## The last moment
+
+A change of slide reaches the file about a quarter of a second after the key.
+Stopped 100 ms after the change, 1 of 6 files ended on the new slide; after
+200 ms 3 of 6, after 300 ms 6 of 6. On 2 cores shared with two spinning
+processes it was 0 of 6 after 250 ms and 6 of 6 after 500 ms. A last slide
+that stands still stays on show to the end of the voice.
+
+A test that reads a picture from a file must wait for that picture. Chromium
+can fire `seeked` before the new picture is on show, and `drawImage` then gives
+the one before: 5 of 600 seeks on an idle machine, and one CI run, whose file
+held the right pictures. `requestVideoFrameCallback` says which one is on show;
+waiting for it as well gave 0 of 600.
