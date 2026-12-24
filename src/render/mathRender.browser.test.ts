@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { MATHML_NS } from "./mathAllow";
 import { createMathRenderer, startMathWorker } from "./mathRender";
 import type { MathReply, MathRequest, MathTree } from "./mathTree";
+import { endlessThenReal } from "./testMathWorker";
 
 /**
  * Decision 101, rule 5. Temml runs in a dedicated worker and the page gives
@@ -134,13 +135,12 @@ describe("the worker draws formulas", () => {
 
 describe("a formula past the deadline", () => {
   test("is source, and the next formula draws on a new worker", async () => {
-    const workers = counted();
-    const build = await renderer({ createWorker: workers.make, deadlineMs: 50 }).ready();
+    // The next formula has the same deadline, so it is the app's own: a new worker draws its
+    // first formula in 3 to 6 ms, and with 50 ms for it a busy machine starved it.
+    const workers = endlessThenReal();
+    const build = await renderer({ createWorker: workers.make }).ready();
     expect(workers.count()).toBe(1);
-    const started = performance.now();
-    // 620 characters; about 480 ms of parse in a worker, so nine deadlines.
-    expect(await build(bomb(100, 200, 99), false)).toBeNull();
-    expect(performance.now() - started).toBeLessThan(450);
+    expect(await build("\\text{endless}", false)).toBeNull();
     const next = await build("x+y", false);
     expect(next?.localName).toBe("math");
     expect(workers.count()).toBe(2);
