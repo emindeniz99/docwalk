@@ -1,5 +1,5 @@
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -318,7 +318,7 @@ test("an agent reads the comments once the presenter allows its code, and its ow
     const questions = dialogOf(page).getByRole("region", {
       name: "“e2e-agent” asks to read your comments",
     });
-    await expect(questions).toHaveCount(2);
+    await expect(questions).toHaveCount(1);
     await expect(notice).toHaveCount(0);
     const results = await new AxeBuilder({ page })
       .include(".docwalk-join")
@@ -327,8 +327,10 @@ test("an agent reads the comments once the presenter allows its code, and its ow
     expect(
       results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(" | ")}`),
     ).toEqual([]);
-    await questions.filter({ hasText: strange }).getByRole("button", { name: "Refuse" }).click();
-    await questions.filter({ hasText: code }).getByRole("button", { name: "Allow" }).click();
+    await expect(questions).toContainText(code);
+    await questions.getByRole("button", { name: "Allow" }).click();
+    await expect(questions).toContainText(strange);
+    await questions.getByRole("button", { name: "Refuse" }).click();
     await expect(questions).toHaveCount(0);
     await dialogOf(page).getByRole("button", { name: "Close" }).click();
     await expect(chipOf(page)).toHaveText("1 agent can read your comments");
@@ -386,6 +388,72 @@ test("an agent reads the comments once the presenter allows its code, and its ow
     relay.close();
   }
 });
+
+/** Two presses at one place, as a double click or a press repeated because nothing seemed to happen. */
+async function pressTwice(page: Page, button: Locator) {
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  // Near the edge the two buttons of a row have in common, whatever their labels.
+  await page.mouse.move(box.x + Math.min(box.width / 2, 30), box.y + box.height / 2);
+  for (const clickCount of [1, 2]) {
+    await page.mouse.down({ clickCount });
+    await page.mouse.up({ clickCount });
+    // As long as a hand takes, and what a second press after a redraw needs to land on the new page.
+    await page.waitForTimeout(150);
+  }
+}
+
+for (const [size, viewport] of [
+  ["a phone", { width: 390, height: 800 }],
+  ["a laptop", { width: 1280, height: 720 }],
+  ["a large screen", { width: 2560, height: 1300 }],
+] as const) {
+  test(`a second press answers no second question and takes back no Stop, on ${size} (decision 212)`, async ({
+    context,
+  }) => {
+    // Two agents ask under one name. The question that moves up lands where the first one was,
+    // and a stranger's was let in unread by the second press of a double click.
+    const relay = await startRelay();
+    await fullMode(context, relay.port);
+    const page = await context.newPage();
+    await ready(page, docLink(TALK));
+    const link = await agentLink(page, relay.port);
+    const mine = await startAgent(link, "claude-code");
+    const stranger = await startAgent(link, "claude-code");
+    try {
+      const code = codeIn(await mine.call("list_comments"));
+      const strange = codeIn(await stranger.call("list_comments"));
+      await page.setViewportSize(viewport);
+      const question = dialogOf(page).locator(".docwalk-join-ask");
+      const allow = question.getByRole("button", { name: "Allow" });
+      await expect(question).toHaveCount(1);
+      await expect(question).toContainText(code);
+      await expect(question).toContainText("Another question waits after this one.");
+      await expect(allow).toBeEnabled();
+      await pressTwice(page, allow);
+      expect((await mine.call("list_comments")).text).toBe("There are no open comments.");
+      expect(codeIn(await stranger.call("list_comments"))).toBe(strange);
+      await expect(question).toContainText(strange);
+
+      const readers = dialogOf(page).locator(".docwalk-join-readers");
+      await pressTwice(page, readers.getByRole("button", { name: "Stop sharing" }));
+      expect((await mine.call("list_comments")).text).toContain("does not let you");
+      // Nothing beside a stopped agent lets it in: its question comes back to be read.
+      await expect(readers.getByRole("button", { name: "Allow" })).toHaveCount(0);
+      await question.getByRole("button", { name: "Refuse" }).click();
+      await expect(question).toHaveCount(0);
+      await readers.getByRole("listitem").filter({ hasText: code }).getByRole("button").click();
+      await expect(question).toContainText(code);
+      await expect(question.getByRole("heading")).toBeFocused();
+      await allow.click();
+      expect((await mine.call("list_comments")).isError).toBeFalsy();
+    } finally {
+      mine.stop();
+      stranger.stop();
+      relay.close();
+    }
+  });
+}
 
 test("what an agent calls itself stays off a presented slide and a presented map (decision 212)", async ({
   context,

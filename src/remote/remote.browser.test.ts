@@ -1387,7 +1387,7 @@ describe("presenter host and agents (decision 59)", () => {
   const answerFor = (host: { current: RemoteHost | null }, code: string, allow: boolean) =>
     act(() => {
       const question = host.current!.consents.find((c) => c.code === code)!;
-      host.current!.answerConsent(question.id, allow);
+      host.current!.answerConsent(question.id, allow ? "allowed" : "refused");
     });
   const about = (key: string) => ({ type: "comments", comments: [{ text: `About ${key}` }] });
   const off = { type: "result", ok: false, error: "comments-off" };
@@ -1513,7 +1513,7 @@ describe("presenter host and agents (decision 59)", () => {
     expect((await agent.ask()).reply).toMatchObject({ state: "waiting" });
     for (let i = 0; i < MAX_ASKED + 5; i++) {
       for (const c of host.current!.consents) {
-        if (c.state === "waiting") act(() => host.current!.answerConsent(c.id, false));
+        if (c.state === "waiting") act(() => host.current!.answerConsent(c.id, "refused"));
       }
       await agent.ask("loop", await key());
     }
@@ -2376,7 +2376,7 @@ describe("join dialog", () => {
     allowAgentEdits: false,
     setAllowAgentEdits: () => {},
     consents: [] as AgentConsent[],
-    answerConsent: vi.fn<(id: string, allow: boolean) => void>(),
+    answerConsent: vi.fn<RemoteHost["answerConsent"]>(),
     lastAgentEdit: null,
   };
 
@@ -2456,7 +2456,7 @@ describe("join dialog: agents", () => {
     allowAgentEdits: false,
     setAllowAgentEdits: vi.fn<(allow: boolean) => void>(),
     consents: [] as AgentConsent[],
-    answerConsent: vi.fn<(id: string, allow: boolean) => void>(),
+    answerConsent: vi.fn<RemoteHost["answerConsent"]>(),
     lastAgentEdit: null,
   };
 
@@ -2525,10 +2525,10 @@ describe("join dialog: agents", () => {
     }
     await expect.poll(() => named("Allow")[0]!.disabled, { timeout: 5000 }).toBe(false);
     await userEvent.click(named("Allow")[0]!);
-    expect(host.answerConsent).toHaveBeenLastCalledWith("q1", true);
+    expect(host.answerConsent).toHaveBeenLastCalledWith("q1", "allowed");
     expect(document.activeElement?.textContent).toBe("Agents");
     await userEvent.click(named("Refuse")[0]!);
-    expect(host.answerConsent).toHaveBeenLastCalledWith("q1", false);
+    expect(host.answerConsent).toHaveBeenLastCalledWith("q1", "refused");
   });
 
   test("a question that lands under the pointer takes no press meant for something else", () => {
@@ -2545,9 +2545,45 @@ describe("join dialog: agents", () => {
     show([consent({ id: "a", state: "allowed" }), consent({ id: "r", state: "refused" })]);
     expect(dialog().querySelector(".docwalk-join-ask")).toBeNull();
     await userEvent.click(named("Stop sharing")[0]!);
-    expect(host.answerConsent).toHaveBeenLastCalledWith("a", false);
-    await userEvent.click(named("Allow")[0]!);
-    expect(host.answerConsent).toHaveBeenLastCalledWith("r", true);
+    expect(host.answerConsent).toHaveBeenLastCalledWith("a", "refused");
+    // The way back for a refused agent is its question, to be read again, and no Allow beside it.
+    expect(named("Allow")).toEqual([]);
+    await expect.poll(() => named("Ask again")[0]!.disabled, { timeout: 5000 }).toBe(false);
+    await userEvent.click(named("Ask again")[0]!);
+    expect(host.answerConsent).toHaveBeenLastCalledWith("r", "waiting");
+  });
+
+  test("one question shows at a time, and nothing that lets an agent in is awake right after a change", async () => {
+    // Two questions under one name look alike, and the second lands where the first was.
+    const [mine, stranger] = [consent(), consent({ id: "q2", code: "111 222" })];
+    const awake = () => ["Allow", "Ask again"].flatMap(named).filter((b) => !b.disabled).length;
+    show([mine, stranger]);
+    expect(dialog().querySelectorAll(".docwalk-join-ask")).toHaveLength(1);
+    expect(dialog().querySelector(".docwalk-join-ask")!.textContent).toContain(mine.code);
+    await expect.poll(awake, { timeout: 5000 }).toBe(1);
+    show([{ ...mine, state: "allowed" }, stranger]);
+    expect(dialog().querySelector(".docwalk-join-ask")!.textContent).toContain(stranger.code);
+    expect(awake()).toBe(0);
+    await expect.poll(awake, { timeout: 5000 }).toBe(1);
+    show([{ ...mine, state: "refused" }, stranger]);
+    expect(awake()).toBe(0);
+    await expect.poll(awake, { timeout: 5000 }).toBe(2);
+    // One more agent that asks changes the list too.
+    show([{ ...mine, state: "refused" }, stranger, consent({ id: "q3" })]);
+    expect(awake()).toBe(0);
+  });
+
+  test("a question that arrives while the dialog is open is said, the next one under the same name too", () => {
+    show([]);
+    const said = () =>
+      [...dialog().querySelectorAll('[role="status"]')].map((s) => s.textContent).filter(Boolean);
+    expect(said()).toEqual([]);
+    show([consent()]);
+    expect(said()).toEqual(["“claude-code” asks to read your comments. Code 482 913"]);
+    show([consent({ state: "refused" }), consent({ id: "q2", code: "111 222" })]);
+    expect(said()).toEqual(["“claude-code” asks to read your comments. Code 111 222"]);
+    show([consent()], true);
+    expect(said()).toEqual([]);
   });
 
   test("while presenting, the dialog shows no agent's name or question: the audience sees it (decision 212)", () => {

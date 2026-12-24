@@ -14,9 +14,10 @@ import {
 } from "react-aria-components";
 import { ariaLocale, getAppLocale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
-import { AgentQuestion, AnsweredAgents } from "./AgentConsents";
+import { AgentQuestion, AnsweredAgents, useAwake } from "./AgentConsents";
 import type { RemoteStatus } from "./client";
 import type { RemoteHost } from "./host";
+import type { ConsentState } from "./types";
 import "./remote.css";
 
 // Message functions, so each render reads the current UI language.
@@ -168,10 +169,17 @@ export function JoinDialog({ isOpen, onOpenChange, host, presenting = false }: J
   const { consents, answerConsent } = host;
   const agentsId = useId();
   const agentsTitle = useRef<HTMLHeadingElement>(null);
-  const answer = (id: string, allow: boolean) => {
-    answerConsent(id, allow);
+  // During a talk the audience would read them.
+  const waiting = presenting ? [] : consents.filter((agent) => agent.state === "waiting");
+  const [question] = waiting;
+  const awake = useAwake([isOpen, presenting, ...consents.map((c) => `${c.id} ${c.state}`)].join());
+  /** The question the presenter asked for again. */
+  const [again, setAgain] = useState<string | null>(null);
+  const answer = (id: string, state: ConsentState) => {
+    answerConsent(id, state);
+    setAgain(state === "waiting" ? id : null);
     // The button goes with the question: focus moves to where the answer now shows.
-    agentsTitle.current?.focus();
+    if (state !== "waiting") agentsTitle.current?.focus();
   };
   return (
     <ModalOverlay
@@ -205,10 +213,19 @@ export function JoinDialog({ isOpen, onOpenChange, host, presenting = false }: J
                   ` · ${m.join_agents_connected({ agents: participants.agents })}`}
               </p>
               {/* First, and with the code in view: someone waits for the answer (decision 212). */}
-              {!presenting &&
-                consents
-                  .filter((agent) => agent.state === "waiting")
-                  .map((agent) => <AgentQuestion key={agent.id} agent={agent} onAnswer={answer} />)}
+              <p role="status" className="docwalk-remote-sr">
+                {question && m.consent_said({ name: question.name, code: question.code })}
+              </p>
+              {question && (
+                <AgentQuestion
+                  key={question.id}
+                  agent={question}
+                  more={waiting.length - 1}
+                  awake={awake}
+                  focus={again === question.id}
+                  onAnswer={answer}
+                />
+              )}
               {/* No link before the presenter's socket is open: a joiner must not reach the relay first (decision 74). */}
               {joinUrls ? (
                 <div className="docwalk-join-cards">
@@ -256,6 +273,7 @@ export function JoinDialog({ isOpen, onOpenChange, host, presenting = false }: J
                 ) : (
                   <AnsweredAgents
                     agents={consents.filter((agent) => agent.state !== "waiting")}
+                    awake={awake}
                     onAnswer={answer}
                   />
                 )}

@@ -111,11 +111,9 @@ export class CommentConsents {
     return { type: "consent", request, to: from, agent, presenter, consent, epoch, state };
   }
 
-  /** The presenter's Allow, Refuse or Stop sharing. */
-  answer(id: string, allow: boolean) {
-    this.questions = this.questions.map((q) =>
-      q.id === id ? { ...q, state: allow ? "allowed" : "refused" } : q,
-    );
+  /** The presenter's Allow, Refuse, Stop sharing or Ask again. */
+  answer(id: string, state: ConsentState) {
+    this.questions = this.questions.map((q) => (q.id === id ? { ...q, state } : q));
     this.changed(this.questions);
   }
 

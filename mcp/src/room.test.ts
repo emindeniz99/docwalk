@@ -158,7 +158,8 @@ function presenter(
     conn,
     ask: (request: Parameters<AgentHostContext["ask"]>[0]) => consents.ask(request, 1),
     questions: () => asked,
-    answer: (allow: boolean) => asked.forEach((q) => consents.answer(q.id, allow)),
+    answer: (allow: boolean) =>
+      asked.forEach((q) => consents.answer(q.id, allow ? "allowed" : "refused")),
   };
 }
 

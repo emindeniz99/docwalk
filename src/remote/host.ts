@@ -18,7 +18,7 @@ import {
   type PresenterCredentials,
 } from "./crypto";
 import { MAX_EPOCH } from "./replay";
-import type { RemoteMessage } from "./types";
+import type { ConsentState, RemoteMessage } from "./types";
 
 /**
  * The presenter's side of remote control (decision 8). The presenter's deck
@@ -167,7 +167,7 @@ export interface RemoteHost {
   setAllowAgentEdits: (allow: boolean) => void;
   /** The agents that asked for this document's comments, and where each question stands (decision 212). */
   consents: readonly AgentConsent[];
-  answerConsent: (id: string, allow: boolean) => void;
+  answerConsent: (id: string, state: ConsentState) => void;
   /** The last write an agent made in this room, for "changed by". */
   lastAgentEdit: { name: string; at: number } | null;
 }
@@ -713,7 +713,7 @@ export function useRemoteHost({
   );
 
   const answerConsent = useCallback(
-    (id: string, allow: boolean) => consentsRef.current?.answer(id, allow),
+    (id: string, state: ConsentState) => consentsRef.current?.answer(id, state),
     [],
   );
 
