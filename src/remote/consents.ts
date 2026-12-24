@@ -71,11 +71,9 @@ export class CommentConsents {
     const asked = () => this.questions.filter((q) => q.document === document);
     let question = asked().find((q) => q.terms.agent === key && q.name === name);
     if (!question) {
-      if (
-        asked().length >= MAX_ASKED ||
-        asked().filter((q) => q.state === "waiting").length >= MAX_WAITING
-      ) {
-        return refuse("too-many");
+      if (asked().length >= MAX_ASKED) return refuse("questions-spent");
+      if (asked().filter((q) => q.state === "waiting").length >= MAX_WAITING) {
+        return refuse("questions-waiting");
       }
       // Made now that the agent's key is known: the code could be searched for otherwise.
       const { publicKey, privateKey } = await createConsentKeys();

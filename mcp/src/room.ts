@@ -59,7 +59,11 @@ const ERROR_TEXT: Record<AgentError, string> = {
   "not-shown":
     "The presenter is not showing the slide now: the map, the document view, a whiteboard or a zoomed-in block is up. Nothing was pointed at.",
   "too-many":
-    "Too many at once. Pointing works once a second; at most ten comments a minute can be proposed and twenty can wait for the presenter; and docwalk puts at most three agents' questions about the comments to the presenter at a time.",
+    "Too many at once. Pointing works once a second; at most ten comments a minute can be proposed and twenty can wait for the presenter.",
+  "questions-waiting":
+    "docwalk did not ask the presenter: three questions about the comments wait already, which is as many as may. Some can be from earlier runs of this agent, since each run asks anew. Ask the presenter to open Remote control in docwalk and to press Refuse on every question whose code no agent of theirs shows. Then call this tool again.",
+  "questions-spent":
+    "docwalk did not ask the presenter: twenty questions about the comments of this document were put already, and it takes no more, also after they are refused. Ask the presenter to open the document again, or to reload the page and open Remote control again: that starts over, and ends every yes given so far. If strangers used the questions up, a new tab has a new room and a new phone remote link, which you then need.",
   declined: "The presenter dropped this comment before. Do not propose it again.",
 };
 
@@ -83,10 +87,11 @@ const UNSIGNED_TEXT =
 
 /** What the agent passes on to its user: who is asking, the code, and what each answer means. */
 const waitingText = (name: string, code: string) =>
-  `The presenter has not allowed this yet, so nothing was read or sent. Show your user this, with the code exactly as it is here:
+  `Code: ${code}
 
-docwalk asks whether “${name}” may read the comments of the open document. Code: ${code}
-Press Allow in docwalk only if it shows this same code. If docwalk shows another code for this name, someone else who has the phone remote link is asking: press Refuse.
+The presenter has not allowed this yet, so nothing was read or sent. Show your user the code exactly as it is here, and this:
+
+docwalk asks whether “${name}” may read the comments of the open document. Press Allow in docwalk only if it shows this same code. If it shows another code for this name, press Refuse: an earlier run of this agent is asking, or someone else who has the phone remote link.
 docwalk asks in its Remote control dialog, and not while slides are presented.
 
 Call this tool again once your user has answered.`;

@@ -292,7 +292,7 @@ export function createServer(room: Room, options: ServerOptions = {}): McpServer
     {
       title: "Propose comment",
       description:
-        "Offers the presenter a comment on a heading or a diagram node. It waits in their comments panel under your name until they add or drop it, and you are not told which. The presenter allows this agent first, as for list_comments.",
+        "Offers the presenter a comment on a heading or a diagram node. It waits in their comments panel under your name until they add or drop it, and you are not told which; the same comment offered again after a drop is refused. The presenter allows this agent first, as for list_comments.",
       inputSchema: {
         heading: HEADING,
         node: NODE,

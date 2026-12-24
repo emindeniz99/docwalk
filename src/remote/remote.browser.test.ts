@@ -1508,7 +1508,9 @@ describe("presenter host and agents (decision 59)", () => {
     const same = await agent.ask();
     expect((await agent.ask()).code).toBe(same.code);
     for (let i = 0; i < MAX_WAITING - 1; i++) await agent.ask("loop", await key());
-    expect((await agent.ask("loop", await key())).reply).toMatchObject({ error: "too-many" });
+    expect((await agent.ask("loop", await key())).reply).toMatchObject({
+      error: "questions-waiting",
+    });
     expect(host.current!.consents).toHaveLength(MAX_WAITING);
     expect((await agent.ask()).reply).toMatchObject({ state: "waiting" });
     for (let i = 0; i < MAX_ASKED + 5; i++) {

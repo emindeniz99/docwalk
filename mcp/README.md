@@ -33,17 +33,26 @@ one ("Last changed by claude-code at 14:03").
 `list_comments` and `propose_comment` need the presenter's yes for this very
 agent, which they ask for by themselves:
 
-1. The first call reads nothing. Its result tells your user what docwalk asks
-   and shows a code of six digits, such as `482 913`.
-2. docwalk names the agent, shows the code it has for it, and offers **Allow**
-   and **Refuse** in the Remote control dialog. A notice leads there; while
-   slides or the map are presented the question waits.
+1. The first call reads nothing. Its result starts with a code of six digits,
+   such as `Code: 482 913`, and tells your user what docwalk asks.
+2. docwalk names the agent and shows the code it has for it in the Remote
+   control dialog, one question at a time, with **Allow** and **Refuse**. A
+   notice leads there; while slides or the map are presented the question waits.
 3. Press **Allow** if both codes are the same, then call the tool again.
 
 Only the agent you allowed can then read the comments. Another code under your
-agent's name means that someone else who has the phone remote link is asking:
-press **Refuse**. Compare with the tool's result as your client shows it, not
-with what the model says about it.
+agent's name means that an earlier run of it is asking, or someone else who has
+the phone remote link: press **Refuse**. Compare with the result of
+`list_comments` or `propose_comment` as your client shows it, not with what the
+model says about it.
+
+Each run of docwalk-mcp asks for itself, and at most three questions wait at
+once. An agent you restarted three times without an answer is told that three
+wait: refuse the old ones, and it can ask again. docwalk puts at most twenty
+questions about one opened document, refused ones included. After that, open
+the document again or reload the page, which starts the count and ends every
+yes. If strangers used the questions up, open docwalk in a new tab: it has a new
+room and a new phone remote link.
 
 An allowed agent reads the text of the open comments on the document that is
 open now, the place each is on and the words it is about, and it may send them

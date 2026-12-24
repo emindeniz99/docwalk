@@ -94,7 +94,8 @@ protects:
   direction and a code of six digits. The presenter allows the agent whose
   own output shows the same code (decision 212). Another holder of the
   control link who listens cannot read the comments or the requests about
-  them, and one who asks shows another code, whatever name it uses: its key is
+  them, and one who asks shows another code, whatever name it uses, also with a
+  copy of the agent's public key: the name is in the code, and its key is
   fixed before the presenter's is made, so it cannot search for one that gives
   a matching code. Each question is one chance in a million, at most 3 wait
   and at most 20 agents can ask about one opened document. A yes ends when the
@@ -107,14 +108,19 @@ Known limits, by design:
   password.
 - The code protects a presenter who compares it. An agent the presenter allowed
   without looking, or on the word of a model that a document told to show
-  another code, reads the comments: compare with the tool's own result.
+  another code, reads the comments: compare with the result of `list_comments`
+  or `propose_comment`, which starts with the code.
 - An allowed agent has the comments. It may send them to its AI service, and
   taking the yes back does not take back what it read.
 - A phone still trusts a slide state that another holder of the control link
   forged (decision 73). An agent does not: the presenter signs everything it
   sends, and an agent whose link carries the public key drops the rest.
-- A holder of the control link can fill the three questions that wait and so
-  keep the presenter's agent from asking until the presenter refuses them.
+- A holder of the control link can keep the presenter's agent from asking. Three
+  questions that wait block it until the presenter refuses them. Twenty
+  questions about one opened document block it for that document, refused or
+  not; opening the document again or reloading the page starts the count and
+  ends every yes. A stranger who goes on is out with a new tab, which has a new
+  room and a new link.
 - An agent reads text that others wrote. The tools tell it to treat the
   document and the comments as data, and a model can fail to do so.
 - Followers share one view key, but they take state only when the

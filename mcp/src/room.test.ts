@@ -12,7 +12,12 @@ import {
   type SocketHandlers,
 } from "../../src/remote/client.ts";
 import { createConsentKeys } from "../../src/remote/consent.ts";
-import { CommentConsents, type AgentConsent } from "../../src/remote/consents.ts";
+import {
+  CommentConsents,
+  MAX_ASKED,
+  MAX_WAITING,
+  type AgentConsent,
+} from "../../src/remote/consents.ts";
 import {
   createPresenterCredentials,
   createRoomCredentials,
@@ -463,7 +468,8 @@ describe("comments and pointing (decision 212)", () => {
     const waiting = await failed(room.listComments("codex"));
     expect(waiting.code).toBe("waiting");
     expect(host.questions()).toMatchObject([{ name: "codex", state: "waiting" }]);
-    expect(waiting.message).toContain(`Code: ${host.questions()[0]!.code}`);
+    // First, and on a line of its own: some clients show only the start of a result.
+    expect(waiting.message.split("\n")[0]).toBe(`Code: ${host.questions()[0]!.code}`);
     expect(waiting.message).toContain("“codex”");
     // A model that calls again at once asks nothing new and gets the same code.
     expect((await failed(room.listComments("codex"))).message).toBe(waiting.message);
@@ -491,6 +497,28 @@ describe("comments and pointing (decision 212)", () => {
     host.answer(true);
     expect(await room.listComments("codex")).toEqual(many);
     expect(recorded.frames.every((frame) => frame.length <= 16 * 1024)).toBe(true);
+  });
+
+  test("an agent restarted too often hears how that ends, and so does one that finds the questions spent", async () => {
+    // Every run has a key of its own, so the questions of earlier runs wait beside the new one.
+    const factory = relay();
+    const host = presenter(factory, "# Deck\n", () => false, await signing());
+    const run = () => failed(agent(factory, host.link).listComments("codex"));
+    for (let i = 0; i < MAX_WAITING; i++) expect((await run()).code).toBe("waiting");
+    const blocked = await run();
+    expect(blocked.code).toBe("questions-waiting");
+    expect(blocked.message).toContain("earlier runs");
+    expect(blocked.message).toContain("Refuse");
+    for (let i = MAX_WAITING; i < MAX_ASKED; i++) {
+      host.answer(false);
+      expect((await run()).code).toBe("waiting");
+    }
+    host.answer(false);
+    const spent = await run();
+    expect(spent.code).toBe("questions-spent");
+    expect(spent.message).toContain("open the document again");
+    expect(spent.message).toContain("new tab");
+    expect(spent.message).not.toContain("at a time");
   });
 
   test("two tools at once share one question, and both get their answers", async () => {

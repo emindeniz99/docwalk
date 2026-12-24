@@ -220,7 +220,9 @@ export interface AgentComment {
  * - `no-place`: the document has no such place, or a comment cannot attach to it.
  * - `elsewhere`: the place is on another slide than the one showing.
  * - `not-shown`: no slide is showing (the map, the document view, a whiteboard, a focus view).
- * - `too-many`: over a limit: points, proposals, or agents that ask about the comments.
+ * - `too-many`: over the rate limit, or too many proposals wait already.
+ * - `questions-waiting`: as many agents ask about the comments as may at once; an answer to one makes room.
+ * - `questions-spent`: as many asked about this opened document as ever may.
  * - `declined`: the presenter dropped this proposal before.
  */
 export const AGENT_ERRORS = [
@@ -233,6 +235,8 @@ export const AGENT_ERRORS = [
   "elsewhere",
   "not-shown",
   "too-many",
+  "questions-waiting",
+  "questions-spent",
   "declined",
 ] as const;
 export type AgentError = (typeof AGENT_ERRORS)[number];
