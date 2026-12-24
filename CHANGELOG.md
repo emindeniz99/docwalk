@@ -215,3 +215,5 @@ The first release.
   key was pressed.
 - With forced colours (Windows high contrast) the three pen colours show
   again.
+- Exported files keep İ and the vowel signs of scripts such as Hindi and
+  Thai in their names: "İstanbul" is `istanbul`, and was `i-stanbul`.
