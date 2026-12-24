@@ -55,7 +55,7 @@ export function fileAnchor(name: string): string {
   // macOS keeps names decomposed (`e` and an accent), Git and links composed.
   const composed = name.normalize("NFC");
   const stem = composed.replace(/\.md$/, "");
-  if (stem !== composed && WHOLE.test(stem)) return stem;
+  if (WHOLE.test(stem)) return stem;
   const kept = [...stem.replace(OTHERS, "-")].slice(0, MAX_NAME).join("");
   return `${kept}${SEPARATOR}${hash(composed)}`;
 }

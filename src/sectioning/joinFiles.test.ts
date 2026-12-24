@@ -85,6 +85,12 @@ describe("slides of a joined folder", () => {
     // A tie takes the deeper level, which loses no file's slide starts.
     expect(joinFiles([file("a", odd), file("b", h2)]).levels).toEqual([1, 3]);
     expect(joinFiles([file("a", note), file("b", "no heading")]).levels).toEqual([1]);
+    // Whichever comes first.
+    expect(joinFiles([file("a", odd), file("b", h2), file("c", h2)]).levels).toEqual([1, 2]);
+    expect(joinFiles([file("a", h2), file("b", odd)]).levels).toEqual([1, 3]);
+    // Two H1s: neither is the title, so both start slides, and H1 stands in the list once.
+    const parts = "# One\n\ntext\n\n# Two\n\n## S\n\ntext\n";
+    expect(joinFiles([file("a", parts), file("b", note)]).levels).toEqual([1]);
   });
 
   test("a file that opens with no H1 gets its name, so its text never continues the file before it", () => {
@@ -93,6 +99,7 @@ describe("slides of a joined folder", () => {
       file("rollout-plan.md", "First, a pilot.\n\n## Pilot\n\np\n"),
     );
     expect(titles(d)).toEqual(["A", "A one", "rollout-plan", "Pilot"]);
+    expect(titles(deck(file("v1.2.md", "x"), file(".md", "x")))).toEqual(["v1.2", ".md"]);
     expect(d.plan.sections.at(-1)!.breadcrumb).toEqual(["rollout-plan"]);
   });
 
@@ -155,6 +162,18 @@ describe("what one file defines stays in it", () => {
     );
     expect(links(d.root)).toHaveLength(200);
     expect(d.markdown.length).toBeLessThan(20_000);
+  });
+
+  test("a text that holds labels like the deck's keeps them as text", () => {
+    const taken = Array.from({ length: 10 }, (_, i) => `[doc${i + 1}-2-1]`).join(" ");
+    const d = deck(file("a.md", `# A\n\n${taken}\n`), file("b.md", "# B\n\n[x]\n\n[x]: /x\n"));
+    expect(links(d.root)).toEqual([["x", "/x"]]);
+  });
+
+  test("a link and a footnote may share a label", () => {
+    const d = deck(file("a.md", "# A\n\n[1] and[^1]\n\n[1]: /one\n[^1]: note\n"));
+    expect(links(d.root)).toEqual([["1", "/one"]]);
+    expect(documentHtml(d.root)).toContain("note");
   });
 
   test("a file that opens with a lower heading gets its name too", () => {
@@ -250,20 +269,33 @@ describe("links the deck must follow or leave alone", () => {
 
   test("a slide address goes to the same page of the same section", () => {
     const d = deck(
-      file("a.md", "# A\n\n[own](#a/2) [other](why.md#context/3) [odd](why.md#context/x)\n"),
+      file("a.md", "# A\n\n[own](#a/2) [other](why.md#context/13) [odd](why.md#context/x)\n"),
       target,
     );
     expect(links(d.root)).toEqual([
       ["own", "#a~a/2"],
-      ["other", "#why~context/3"],
+      ["other", "#why~context/13"],
       // No page of that name: the file at its top, as for any anchor it lacks.
       ["odd", "#why~why"],
     ]);
   });
 
+  test("a link without text, and a title on two lines, keep their form", () => {
+    const d = deck(file("a.md", "# A\n\n[](why.md) [t](why.md 'one\n  two')\n"), target);
+    expect(links(d.root)).toEqual([
+      ["", "#why~why"],
+      ["t", "#why~why"],
+    ]);
+    const given: (string | null | undefined)[] = [];
+    visit(d.root, "link", (n) => void given.push(n.title));
+    expect(given).toEqual([null, "one two"]);
+  });
+
   test("a percent-encoded anchor finds its heading", () => {
-    const d = deck(file("a.md", "# Größe\n\n[1](#gr%C3%B6%C3%9Fe) [2](#größe) [3](#%)\n"));
-    expect(links(d.root).map(([, url]) => url)).toEqual(["#a~größe", "#a~größe", "#%"]);
+    const d = deck(
+      file("a.md", "# Größe\n\n[1](#gr%C3%B6%C3%9Fe) [2](#größe) [3](#%) [4](%.md)\n"),
+    );
+    expect(links(d.root).map(([, url]) => url)).toEqual(["#a~größe", "#a~größe", "#%", "%.md"]);
   });
 
   test("a link between two dollar signs is a link here as in the file", () => {
@@ -365,6 +397,15 @@ describe("addresses while the folder changes", () => {
     }
   });
 
+  test("a file name stands in an address whole when it can, else cut and with a hash", () => {
+    expect(fileAnchor("0003-Read_replica.md")).toBe("0003-Read_replica");
+    expect(fileAnchor("My  plan (v1.2).md")).toMatch(/^My-plan-v1-2-~[0-9a-z]+$/);
+    expect(fileAnchor("x.markdown")).toMatch(/^x-markdown~[0-9a-z]+$/);
+    expect(fileAnchor("x.md.md")).toMatch(/^x-md~[0-9a-z]+$/);
+    expect(fileAnchor(`${"a".repeat(60)}.md`)).toBe("a".repeat(60));
+    expect(fileAnchor(`${"a".repeat(61)}.md`)).toMatch(/^a{60}~[0-9a-z]+$/);
+  });
+
   test("a file saved from a deck's text keeps to its own place in the next deck", () => {
     // Its comments name the files it was joined from, `b` among them.
     const saved = joinFiles([file("b.md", "# Old\n\n## Context\n\n[up](#old)\n")]).markdown;
@@ -372,6 +413,9 @@ describe("addresses while the folder changes", () => {
     const d = deck(file("a.md", saved), b);
     expect(d.plan.sections.map((s) => s.id)).toEqual(["a~old", "a~context", "b~new", "b~context"]);
     expect(links(d.root)).toEqual([["up", "#a~old"]]);
+    // A mark still parts the two lists it stood between.
+    const lists = deck(file("a.md", "# A\n\n- a\n<!-- docwalk:file b -->\n- b\n")).root.children;
+    expect(lists.map((n) => n.type)).toEqual(["html", "heading", "list", "html", "list"]);
   });
 });
 
@@ -408,6 +452,12 @@ describe("an unfinished file ends where it ends", () => {
     "a footnote": "x[^1]\n\n[^1]: note\n    more",
     "an open link": "[a](b",
     "a backslash": "text\\",
+    "a fence after more text": "x\n\ny\n\n```js\nz",
+    "a script that holds a fence": "<script>\n```\nx",
+    "a preformatted block that holds a comment": "<pre>\n<!-- x",
+    "a preformatted block that holds an instruction": "<pre>\n<?x",
+    "a preformatted block that holds character data": "<pre>\n<![CDATA[x",
+    "a preformatted block that holds a declaration": "<pre>\n<!X",
     "a table": "| a |\n| - |\n| b |",
   };
 

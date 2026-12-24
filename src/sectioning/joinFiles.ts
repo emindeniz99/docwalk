@@ -1,4 +1,4 @@
-import type { Heading, Root, RootContent } from "mdast";
+import type { Definition, FootnoteDefinition, Heading, Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
 import { fileAnchor, fileMark, markedFile } from "./fileAnchors";
 import { onlyComments } from "./notes";
@@ -74,7 +74,7 @@ export function joinFiles(files: readonly SourceFile[]): JoinedFiles {
     const to = path === "" ? from : byName.get(decoded(path.replace(/^\.\//, "")).normalize("NFC"));
     if (to === undefined) return null;
     // `#why/2` is a slide's address, as the deck writes it: the second page of `why` (rule 7).
-    const [, name, page = ""] = /^([^]*?)(\/[1-9]\d*)?$/.exec(decoded(anchor ?? ""))!;
+    const [, name, page = ""] = /([^]*?)(\/[1-9]\d*)?$/.exec(decoded(anchor ?? ""))!;
     const heading = anchors[to]!.get(name!);
     // GitHub opens a file at its top when the anchor is missing; within one file it stays put.
     const target = heading ?? (path === "" ? null : parts[to]!.top);
@@ -136,7 +136,7 @@ function slideLevels(parts: readonly Part[]): HeadingDepth[] {
   const votes = new Map<HeadingDepth, number>();
   for (const { root, top } of parts) {
     const h1s = root.children.filter((n) => n.type === "heading" && n.depth === 1);
-    const level = autoSlideLevel(root, h1s.length === 1 && h1s[0] === top ? top : null);
+    const level = autoSlideLevel(root, h1s.length === 1 ? top : null);
     if (level !== null) votes.set(level, (votes.get(level) ?? 0) + 1);
   }
   const [most] = [...votes].toSorted(([a, x], [b, y]) => y - x || b - a);
@@ -168,20 +168,18 @@ function edits(
   const out: Edit[] = [];
   const renamed = new Map<string, string>();
   visit(root, ["definition", "footnoteDefinition"], (node) => {
-    const key = keyOf(node);
-    if (key !== null && !renamed.has(key)) renamed.set(key, label(renamed.size + 1));
+    const { identifier } = node as Definition | FootnoteDefinition;
+    if (!renamed.has(identifier)) renamed.set(identifier, label(renamed.size + 1));
   });
   visit(root, (node) => {
-    const start = node.position?.start.offset;
-    const end = node.position?.end.offset;
-    // An address GFM finds in the text (`a@b.example`) has no place in it, and names no file.
-    if (start === undefined || end === undefined) return;
+    // Only an address GFM finds in the text (`a@b.example`) has no place, and it names no file.
+    const start = node.position?.start.offset ?? 0;
+    const end = node.position?.end.offset ?? 0;
     if (node.type === "link") {
       const url = inDeck(node.url);
-      const last = node.children.at(-1);
-      const tail = last ? last.position?.end.offset : start + 1;
-      // `[text](url "title")`; an autolink has no such tail and names no file.
-      if (url === null || tail === undefined || !text.startsWith("](", tail)) return;
+      if (url === null) return;
+      // `[text](url "title")`: a link to a file has no other form.
+      const tail = node.children.at(-1)?.position?.end.offset ?? start + 1;
       out.push({ start: tail, end, text: `](${url}${titleOf(node.title)})` });
       return;
     }
@@ -190,9 +188,9 @@ function edits(
       out.push({ start, end, text: "<!-- -->" });
       return;
     }
-    const key = keyOf(node);
-    const name = key === null ? undefined : renamed.get(key);
-    if (name === undefined) return;
+    if (!("identifier" in node)) return;
+    // Markdown reads a reference only where the file defines its label.
+    const name = renamed.get(node.identifier)!;
     switch (node.type) {
       case "definition": {
         const url = inDeck(node.url);
@@ -218,12 +216,6 @@ function edits(
     }
   });
   return out;
-}
-
-/** What a definition and its references share; footnotes and links have separate labels. */
-function keyOf(node: { type: string; identifier?: unknown }): string | null {
-  if (typeof node.identifier !== "string") return null;
-  return `${node.type.startsWith("footnote") ? "^" : ""}${node.identifier}`;
 }
 
 /** The offset of the first or last `which` in `text` from `start` to `end` that no backslash escapes. */
