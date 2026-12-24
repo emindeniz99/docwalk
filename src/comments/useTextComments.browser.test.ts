@@ -154,6 +154,8 @@ const clickOn = (words: string) => {
 };
 const button = () => document.querySelector<HTMLElement>(".docwalk-selection-comment");
 const settled = () => new Promise((resolve) => setTimeout(resolve, 300));
+const press = (init: KeyboardEventInit, target: Element = document.body) =>
+  target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 
 describe("the selection", () => {
   test("goes with its slide: the words are still selected, out of sight", async () => {
@@ -178,6 +180,21 @@ describe("the selection", () => {
     getSelection()!.removeAllRanges();
     await settled();
     expect(picked).not.toBeNull();
+  });
+
+  test("takes the shortcut by the key's place or by its letter", async () => {
+    // M sits elsewhere on AZERTY and Turkish F, and Option+M types µ on a Mac.
+    await show();
+    select("every entry");
+    const keys = { ctrlKey: true, altKey: true };
+    press({ ...keys, code: "KeyM", key: "µ" });
+    press({ ...keys, code: "Semicolon", key: "m" });
+    press({ ...keys, code: "Semicolon", key: "M" });
+    expect(onPick).toHaveBeenCalledTimes(3);
+    press({ ...keys, code: "KeyN", key: "n" });
+    press({ ctrlKey: true, code: "KeyM", key: "m" });
+    press({ altKey: true, code: "KeyM", key: "m" });
+    expect(onPick).toHaveBeenCalledTimes(3);
   });
 });
 

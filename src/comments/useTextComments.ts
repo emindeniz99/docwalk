@@ -160,9 +160,11 @@ export function useTextComments({
     onPick(picked.anchor);
   }, [picked, onPick]);
 
-  // Ctrl/⌘+Alt+M, as document editors have it. By key position: Option+M types µ on a Mac.
+  // Ctrl/⌘+Alt+M, as document editors have it. By key position, because Option+M types µ on a
+  // Mac, or by letter, because M sits elsewhere on AZERTY and Turkish F.
   const onKey = useEffectEvent((event: KeyboardEvent) => {
-    if (!(event.ctrlKey || event.metaKey) || !event.altKey || event.code !== "KeyM") return;
+    if (!(event.ctrlKey || event.metaKey) || !event.altKey) return;
+    if (event.code !== "KeyM" && event.key.toLowerCase() !== "m") return;
     // The selection may be younger than the wait above.
     const words = can ? read() : null;
     if (!words) return;
