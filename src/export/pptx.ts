@@ -48,6 +48,10 @@ export async function exportPptx(
   const add = (path: string, bytes: Uint8Array, level: 1 | 6) => {
     const entry = new ZipDeflate(path, { level });
     entry.mtime = NO_DATE;
+    // fflate puts the "sizes follow the data" bit in the entry's own header and not in the zip's
+    // directory; LibreOffice compares the two and refuses the file. 4 is that bit here: fflate
+    // shifts `flag` by one (decision 240).
+    Object.assign(entry, { flag: entry.flag | 4 });
     zip.add(entry);
     entry.push(bytes, true);
   };

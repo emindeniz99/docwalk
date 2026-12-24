@@ -155,6 +155,30 @@ describe("the package", () => {
     expect(bytes.getUint32(0, true)).toBe(0x04034b50);
     expect(bytes.getUint32(10, true)).toBe(0x00210000);
   });
+
+  test("an entry's flags say the same in its own header and in the directory, or LibreOffice refuses the file (decision 240)", async () => {
+    const bytes = new DataView(
+      await (await exportPptx(deck(slide("a/1", "A", ["n"])))).arrayBuffer(),
+    );
+    // The end record, 22 bytes with no comment, holds the entry count and the directory's offset.
+    const end = bytes.byteLength - 22;
+    expect(bytes.getUint32(end, true)).toBe(0x06054b50);
+    let at = bytes.getUint32(end + 16, true);
+    const flags = Array.from({ length: bytes.getUint16(end + 10, true) }, () => {
+      const pair = [
+        bytes.getUint16(bytes.getUint32(at + 42, true) + 6, true),
+        bytes.getUint16(at + 8, true),
+      ];
+      at += 46 + [28, 30, 32].reduce((sum, field) => sum + bytes.getUint16(at + field, true), 0);
+      return pair;
+    });
+    expect(flags.length).toBeGreaterThan(10);
+    for (const [own, listed] of flags) {
+      // Bit 3: the sizes follow the data, as they do in a streamed zip.
+      expect(own! & 8).toBe(8);
+      expect(listed).toBe(own);
+    }
+  });
 });
 
 describe("slides", () => {
@@ -263,6 +287,12 @@ describe("speaker notes", () => {
     );
     expect(titleOf(pkg, pkg.slides[0]!)).toBe("AB");
     expect(notesOf(pkg, pkg.slides[0]!)).toEqual(["xy\tz 🚀 ğüş 設計"]);
+  });
+
+  test("Turkish letters, joined emoji and a long note arrive whole: a speaker reads them out", async () => {
+    const lines = Array.from({ length: 500 }, (_, i) => `${i + 1}. Işık, İğde, ÇĞŞ 👩‍👩‍👧‍👦 🇹🇷 👍🏽`);
+    const pkg = await open(await exportPptx(deck(slide("a/1", "A", [lines.join("\n")]))));
+    expect(notesOf(pkg, pkg.slides[0]!)).toEqual(lines);
   });
 });
 

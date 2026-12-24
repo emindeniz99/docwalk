@@ -213,6 +213,10 @@ export function editorExtensions({ label, onUpdate }: SetupOptions): Extension[]
     // checkers see that the scrolling editor is keyboard-reachable (axe
     // does not count contenteditable as tabbable).
     EditorView.contentAttributes.of({ spellcheck: "false", tabindex: "0" }),
+    // A dropped file opens (App). CodeMirror would also type its text into the one on screen.
+    EditorView.domEventHandlers({
+      drop: (event) => (event.dataTransfer?.files.length ?? 0) > 0,
+    }),
     label,
     onUpdate,
   ];

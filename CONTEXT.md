@@ -201,6 +201,11 @@ slug and is stable across viewports (21); a heading with an empty slug
 gets a **fallback address**, `heading-<hex code points>` (62). Code:
 `headingIds`.
 
+**Loop**: with it on, going forward from the last slide shows the first;
+going back from the first stays there. Viewer state in the link as
+`?loop=on` (241). Never "cycle" or "repeat". Code: `loop` in `Deck` and
+`ViewerUrlState`.
+
 **Section progress mark**: "Section 3 of 8" in the presenting bar, numbered
 as on the agenda: it counts the chosen sections, never pages, and hides with
 the bar. On by default; the switch is this browser's (183). On a landscape
@@ -277,6 +282,12 @@ edit one of them cannot write (the file is gone, or other text is on disk) is
 **persistent** (91). Code: `src/workspace/`, document source
 `{ kind: "workspace" }`.
 
+**Draft**: a text that exists only in this browser, saved while you type: a
+pasted text, an edited file or an edited link. Each has a record of its own
+in `localStorage` (237). The Drafts section of the sidebar lists the ones
+other than the open one. An opened file that nobody edited has a draft too,
+until its page opens another document; its text is on the disk.
+
 ## Turkish UI terms
 
 The Turkish catalogue (`messages/tr.json`, decision 56) uses one word per
@@ -327,6 +338,7 @@ Add a row here before introducing a new one.
 | mirror, mirrored            | yansıtma, yansıtılan        | the presenter's laser and marks on others  |
 | sketch                      | çizim                       |                                            |
 | laser                       | lazer                       |                                            |
+| loop                        | döngü                       | "sunum döngüsü" for the switch (241)       |
 | whiteboard                  | beyaz tahta                 |                                            |
 | rectangle, ellipse          | dikdörtgen, elips           | drawing tools                              |
 | highlighter, line           | vurgulayıcı, çizgi          | drawing tools; "çizim" is a sketch         |

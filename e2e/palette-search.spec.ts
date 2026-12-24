@@ -295,7 +295,7 @@ opfsTest(
 
     await page.bringToFront();
     await openPalette(page);
-    await page.keyboard.type("Thr");
+    await page.keyboard.type("Three");
     await expect(results(page)).toHaveCount(1);
     const deck = await page.locator(".reveal").elementHandle();
     await replaceSource(other, text("after"));
@@ -309,3 +309,23 @@ opfsTest(
     await expect.poll(() => hash(page)).toBe("#three/1");
   },
 );
+
+test("Enter runs the marked command when the mouse rests where the list opens", async ({
+  page,
+}) => {
+  // The item under the mouse is marked as the list opens. If the query kept that same item, the
+  // list drew it anew and Enter went to the old one: the palette stayed open and did nothing.
+  await ready(page, docLink("# T\n\n## One\n\nAlpha.\n"));
+  const item = palette(page).getByRole("menuitem", { name: "Show map" });
+  await openPalette(page);
+  const at = (await item.boundingBox())!;
+  await page.keyboard.press("Escape");
+  await expect(palette(page)).toBeHidden();
+  await page.mouse.move(at.x + 40, at.y + at.height / 2);
+  await openPalette(page);
+  await page.keyboard.type("map", { delay: 60 });
+  await expect(results(page)).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(palette(page)).toBeHidden();
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "map");
+});

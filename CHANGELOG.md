@@ -75,6 +75,7 @@ The first release.
   title for PowerPoint's outline and screen readers. The text on a slide
   cannot be edited. While the document has notes, Download PowerPoint with
   speaker notes puts them in the notes pane. Cancel export stops a long one.
+  LibreOffice opens the file too; it used to refuse it.
 - A diagram tour: in a diagram's focus view, press T or Tour to step
   through a flowchart, class, state or ER diagram node by node along its
   edges. Nodes and edges off the path fade, and a status line names what the
@@ -96,6 +97,11 @@ The first release.
   a tone on each slide change, or Slide tone in the palette, each slide you
   move to while presenting plays a soft tone that rises through the deck.
   Off by default; followers hear it only if they turn it on themselves.
+- Loop the deck, for a screen in a lobby: with More actions › Loop the deck,
+  or Loop the deck in the palette, going forward from the last slide shows
+  the first. Off by default, and kept in the address as `?loop=on`. Going
+  back from the first slide stays there. The presenter window offers the
+  first slide after the last.
 - While you present slides or the map, a mouse cursor that stays still for
   three seconds disappears, on follow screens too; move the mouse and it is
   back.
@@ -202,9 +208,14 @@ The first release.
 - What you type into a file of the browser workspace in the last half second
   before a reload or a closed tab is kept. It comes back in the file, or in
   a new file beside it when another tab changed the file in between.
-- When two tabs share the saved draft, the tab whose text was replaced says
-  so and can save its text again. It used to say "saved in this browser"
-  until a reload lost the text.
+- Each text you paste and each file or link you edit is kept as a draft of
+  its own. Drafts in the sidebar lists them with title and time, opens one and
+  deletes one. There used to be one place for all of them: while it held an
+  earlier draft, or another tab's text, what you typed was saved nowhere.
+- Pasting over a whole draft starts a new one and keeps the old text.
+- The header says "saved in this browser" only while that is true. When the
+  browser's storage is full or blocked, docwalk says so and asks before the
+  text would be lost.
 - Undo still works after a look at the document view, the map or the slides,
   in both editors.
 - A long address or identifier breaks at the end of the line on slides, on
@@ -227,7 +238,7 @@ The first release.
   typed next was lost.
 - Opening a file keeps an earlier file that you had edited in docwalk. The
   next file used to take its place in the saved draft, and the edits, which
-  the file on disk never had, were gone. "Open draft" brings them back.
+  the file on disk never had, were gone. The list of drafts brings them back.
 - Edits of a document you opened from a link are there after a reload. The
   header said they were saved, but the address still named the link, and the
   link's own text came back.
@@ -244,6 +255,63 @@ The first release.
   Only a swipe beside the slide did. Code and tables too wide for the slide
   scroll under the finger as before.
 - Pointing with the laser by finger no longer turns the slide.
+- On a laptop-sized window Present no longer stands alone on a second row of the
+  header. At 1440 px everything fits one row, in Turkish too.
+- A setting that is on shows one tick in the More and Export menus, not two,
+  and keeps its own icon.
 - A web page that opened docwalk can no longer steer the slides or make them
   load an image from its own server. The slide library took such commands from
   any page.
+- A link to a file beside the document (`[notes](notes.md)`) no longer ends
+  the talk. A click opened docwalk again on the sample; now the link shows its
+  words, with the address in a tooltip.
+- A follow screen stays on the presenter's slide. Its arrows, the arrow keys, a
+  swipe beside the slide, the progress line and links between sections moved
+  that screen alone.
+- The full-screen view of a diagram on a follow screen has no Sketch button.
+  It closed the view and did nothing.
+- In a window 641 to 768 px wide the header shows all of its actions: the
+  Map choice was cut off, in Turkish and in English, and the last buttons
+  stood past the window's edge, as they did at 320 px.
+- An SVG that has a shape but no size, as many drawing tools write it, no
+  longer hides the text below it. It fills the slide's width and was measured
+  at 300 by 150 pixels, so the rest ran off the slide with no note.
+- The document view scales a picture wider than its column to the column, as
+  GitHub does. A large screenshot used to widen the page.
+- PNG images and PowerPoint slides show the alt text of a picture that is
+  not there. A remote picture you had not loaded left an empty box, a broken
+  one left nothing.
+- Arabic and Hebrew paragraphs, headings and lists run from right to left,
+  as on GitHub. A sentence with an English word, a number or code in it
+  showed its parts in the wrong order. Code stays left to right.
+- Undoing an agent's change takes back the agent's change alone. In Monaco
+  it took what you had typed before it as well, and in CodeMirror when the
+  change came within half a second, in the same place.
+- A file dropped on the source editor opens and leaves the text there alone.
+  The editor typed the file's contents, a picture's included, into the
+  document on screen before the file opened.
+- Printing the document view with the browser (Ctrl+P) gives the whole
+  document in the light colours. It printed the window: one page, cut off
+  where the screen ended.
+- A file dropped on a sketch stays in the sketch. A picture also raised
+  "Choose a .md…" on the page behind it, and a Markdown file replaced the
+  document there.
+- "Back to top" and other links to no heading leave the address alone in the
+  document view and on the map. They replaced a shared document in it, so a
+  reload showed the sample.
+- A slide says so when a picture you load pushes text off it. The pages are
+  cut around the small placeholder, and the text below the picture went out
+  of sight without a note.
+- Loading a remote picture with the keyboard keeps the keyboard's place on
+  it. Focus used to fall back to the page.
+- A remote picture with an `http:` address shows its alt text and no "Load
+  image" button. The button did nothing, since docwalk loads pictures over
+  https alone.
+- Monaco's right-click menu has a background and the theme's colours. It was
+  black words over the text, unreadable in the dark theme.
+- Ctrl+K (⌘K) opens the command palette from Monaco. Monaco waited for a
+  second key and swallowed the next letter you typed.
+- On a phone a swipe that starts on the slide's arrow turns one slide. It
+  turned two, so a thumb at the corner skipped one.
+- Enter in the command palette works when the mouse rests over the list. For
+  "map" from the editor, say, it did nothing in Chromium and Firefox.

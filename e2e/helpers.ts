@@ -63,6 +63,17 @@ export async function replaceSource(page: Page, markdown: string) {
   await page.keyboard.insertText(markdown);
 }
 
+/** The texts of the saved drafts (decision 237) in one string, the one edited last first. */
+export const storedDrafts = (page: Page) =>
+  page.evaluate(() =>
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith("docwalk.draft"))
+      .map((key) => JSON.parse(localStorage.getItem(key)!) as { markdown: string; edited?: number })
+      .toSorted((a, b) => (b.edited ?? 0) - (a.edited ?? 0))
+      .map((draft) => draft.markdown)
+      .join("\n\n"),
+  );
+
 /** The document title the header shows. */
 export const docTitle = (page: Page) => page.locator(".docwalk-doc-title > strong");
 

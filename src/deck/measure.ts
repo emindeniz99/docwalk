@@ -269,6 +269,27 @@ export async function settled(root: ParentNode & Node, onLate?: () => void): Pro
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 }
 
+/**
+ * Whether a loaded image has a shape but no size, as an SVG with only a `viewBox` has: it is as
+ * wide as its container. Its natural size then reads as the largest that fits 300 by 150
+ * (Firefox: 300 wide), and only a layout tells, so the image itself is laid out for a moment.
+ */
+function fillsWidth(img: HTMLImageElement): boolean {
+  const { naturalWidth: width, naturalHeight: height } = img;
+  // Leaving a <picture> would make the browser choose and load the source again.
+  if ((width !== 300 && height !== 150) || img.closest("picture")) return false;
+  // On a slide that shows, it is laid out where it stands, and moving it would take its focus.
+  if (img.offsetWidth > 0) return img.offsetWidth > width;
+  const place = document.createComment("");
+  img.replaceWith(place);
+  const [fills] = withOffscreenBox({ width: 1000, height: 1000 }, (box) => {
+    box.append(img);
+    return [img.offsetWidth > width];
+  });
+  place.replaceWith(img);
+  return fills === true;
+}
+
 /** What `pinSize` set on an image: "ratio", or "size" for the ratio and both attributes. */
 const PINNED = "data-docwalk-pinned";
 
@@ -278,20 +299,26 @@ const PINNED = "data-docwalk-pinned";
  * not answer. Until then the copy has no size, so a page could take the
  * blocks that the image pushes off it. A loaded image therefore keeps its size
  * where a copy reads it before loading: its ratio, and its width and height
- * when the author set neither. `releaseImageSizes` takes the pin off again.
+ * (or the whole width, `fillsWidth`) when the author set neither. `releaseImageSizes` takes the pin off again.
  * `loaded` is the image itself, or an earlier one from the same address while
  * this one is still loading.
  */
 function pinSize(img: HTMLImageElement, loaded: HTMLImageElement): void {
   const { naturalWidth: width, naturalHeight: height } = loaded;
   if (width === 0 || height === 0) return;
+  // Before the ratio: one without a shape of its own (no `viewBox` either) would then fill it too.
+  const fills = fillsWidth(loaded);
   img.style.aspectRatio = `auto ${width} / ${height}`;
   if (img.hasAttribute("width") || img.hasAttribute("height")) {
     img.setAttribute(PINNED, "ratio");
     return;
   }
-  img.setAttribute("width", String(width));
-  img.setAttribute("height", String(height));
+  if (fills) {
+    img.setAttribute("width", "100%");
+  } else {
+    img.setAttribute("width", String(width));
+    img.setAttribute("height", String(height));
+  }
   img.setAttribute(PINNED, "size");
 }
 

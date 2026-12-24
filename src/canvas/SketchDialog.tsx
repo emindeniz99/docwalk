@@ -464,7 +464,15 @@ function SketchBody({ source, index, documentSource, documentTitle, onClose }: S
     .join(" · ");
 
   return (
-    <div ref={root} className="docwalk-sketch-body">
+    <div
+      ref={root}
+      className="docwalk-sketch-body"
+      // React hands a portal's events to the page behind it: the app would open the file as well.
+      onDrop={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
       {/* Escape closes from the header; in the canvas it belongs to Excalidraw. */}
       <div
         className="docwalk-sketch-header"
