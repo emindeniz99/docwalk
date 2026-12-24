@@ -304,7 +304,7 @@ opfsTest(
   async ({ context }) => {
     // Agent writes take the editor's path, so a workspace file stays the
     // document: the browser workspace saves the write like a typed edit
-    // (decision 66), and nothing lands in the draft slot.
+    // (decision 66), and nothing is saved as a draft.
     const relay = await startRelay();
     await fullMode(context, relay.port);
     const page = await context.newPage();

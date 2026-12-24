@@ -8,6 +8,7 @@ import {
   REMOTE_DOC,
   replaceSource,
   SHORT_DOC,
+  storedDrafts,
 } from "./helpers";
 
 /**
@@ -59,9 +60,7 @@ test("a pasted document survives a reload as a draft, but never replaces a linke
 }) => {
   await ready(page);
   await replaceSource(page, "# Draft that survives\n\n## Kept\n\nStill here.\n");
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem("docwalk.draft")))
-    .toContain("Draft that survives");
+  await expect.poll(() => storedDrafts(page)).toContain("Draft that survives");
 
   await ready(page, "/");
   await expect(docTitle(page)).toHaveText("Draft that survives");
@@ -75,37 +74,7 @@ test("a pasted document survives a reload as a draft, but never replaces a linke
   await ready(page, `/?src=${encodeURIComponent(raw)}`);
   await expect(docTitle(page)).toHaveText("Remote design doc");
   // ...and loading it did not overwrite the draft either.
-  expect(await page.evaluate(() => localStorage.getItem("docwalk.draft"))).toContain(
-    "Draft that survives",
-  );
-});
-
-test("the tab whose draft another tab replaced says so, and can save its text again", async ({
-  page,
-  context,
-}) => {
-  // Decision 230: there is one draft slot. The first tab went on saying "saved in this
-  // browser", and a reload showed the second tab's text in place of its own.
-  await ready(page);
-  await replaceSource(page, "# First tab\n\n## One\n\nFirst text.\n");
-  const saved = () => page.evaluate(() => localStorage.getItem("docwalk.draft"));
-  await expect.poll(saved).toContain("First text");
-  const other = await context.newPage();
-  await ready(other);
-  await replaceSource(other, "# Second tab\n\n## Two\n\nSecond text.\n");
-  await expect.poll(saved).toContain("Second text");
-
-  const title = page.locator(".docwalk-doc-title");
-  await expect(title).toContainText("Pasted · not saved in this browser");
-  const notice = page.locator(".docwalk-notice-region");
-  await expect(notice).toContainText("Another tab saved its text as the draft");
-  await notice.getByRole("button", { name: "Replace my draft" }).click();
-  await expect(title).toContainText("Pasted · saved in this browser");
-  expect(await saved()).toContain("First text");
-  // Now the second tab is the one that must know.
-  await expect(other.locator(".docwalk-doc-title")).toContainText("not saved in this browser");
-  await ready(page);
-  await expect(docTitle(page)).toHaveText("First tab");
+  expect(await storedDrafts(page)).toContain("Draft that survives");
 });
 
 test("edits of a shared document are still there after a reload", async ({ page }) => {

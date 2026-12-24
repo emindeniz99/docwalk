@@ -14,6 +14,7 @@ import { releaseDraft, useDraftAutosave } from "../share/draft";
 import { DRAFT_STORAGE_KEY } from "../share/types";
 import { useDocument } from "../shell/useDocument";
 import { workspaceCommands } from "./commands";
+import { DraftsPanel } from "./DraftsPanel";
 import { FilesPanel } from "./FilesPanel";
 import { kindAt, writeText } from "./fs";
 import { folderId, opfsRoot, rememberedFile, rememberFile, saveFolderHandle } from "./store";
@@ -35,7 +36,13 @@ function Harness({ report }: { report: (wired: Wired) => void }) {
   useDraftAutosave(inputs.doc?.markdown ?? "", inputs.doc?.source ?? { kind: "sample" });
   const workspace = useWorkspace({ inputs, enabled: true });
   report({ inputs, workspace });
-  return h(Fragment, null, h(FilesPanel, { workspace }), h(WorkspaceDialogs, { workspace }));
+  return h(
+    Fragment,
+    null,
+    h(DraftsPanel, { workspace }),
+    h(FilesPanel, { workspace }),
+    h(WorkspaceDialogs, { workspace }),
+  );
 }
 
 let root: Root | null = null;
@@ -284,14 +291,14 @@ describe("comments and sketches follow the file (review finding 13)", () => {
 });
 
 describe("the draft stays reachable (review finding 15)", () => {
-  test("with a workspace file open, Files and the palette offer the draft, and it opens", async () => {
+  test("with a workspace file open, the sidebar and the palette offer the draft, and it opens", async () => {
     // A plain visit reopens the workspace file ahead of the draft (decision
     // 66), so without this entry the draft could not be reached at all.
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
     await writeText(await opfsRoot(), `${dir}/other.md`, "# Other\n");
     const wired = await mount();
     expect(wired.current!.inputs.doc).toEqual(PASTED);
-    expect(document.querySelector(".docwalk-files-draft")).toBeNull();
+    expect(document.querySelector(".docwalk-drafts")).toBeNull();
 
     act(() =>
       wired.current!.inputs.openDocument({
@@ -299,18 +306,16 @@ describe("the draft stays reachable (review finding 15)", () => {
         source: { kind: "workspace", root: "opfs", path: `${dir}/other.md` },
       }),
     );
-    expect(workspaceCommands(wired.current!.workspace).map((c) => c.id)).toContain("open-draft");
-    const entry = await vi.waitFor(() => {
-      const button = document.querySelector<HTMLElement>(".docwalk-files-draft");
-      expect(button?.textContent).toBe("Open draft");
-      return button!;
-    });
-    await userEvent.click(entry);
+    const offered = () =>
+      workspaceCommands(wired.current!.workspace)
+        .map((c) => c.label)
+        .filter((label) => label.startsWith("Open draft"));
+    expect(offered()).toEqual(["Open draft: My own draft"]);
+    await userEvent.click(document.querySelector(".docwalk-drafts .docwalk-files-trigger")!);
+    await userEvent.click(document.querySelector(".docwalk-drafts-open")!);
     await vi.waitFor(() => expect(wired.current!.inputs.doc).toEqual(PASTED));
-    expect(document.querySelector(".docwalk-files-draft")).toBeNull();
-    expect(workspaceCommands(wired.current!.workspace).map((c) => c.id)).not.toContain(
-      "open-draft",
-    );
+    expect(document.querySelector(".docwalk-drafts")).toBeNull();
+    expect(offered()).toEqual([]);
   });
 });
 

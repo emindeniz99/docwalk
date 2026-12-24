@@ -337,6 +337,65 @@ export function WorkspaceDialogs({ workspace: w }: { workspace: Workspace }) {
         </Shell>
       );
     }
+    case "delete-draft":
+      return (
+        <Shell role="alertdialog" onClose={dismiss}>
+          {(close) => (
+            <Confirm
+              title={m.ws_delete_title({ name: d.draft.title })}
+              actions={
+                <>
+                  <Button
+                    data-variant="primary"
+                    className="docwalk-button"
+                    onPress={() => {
+                      w.deleteDraft(d.draft.id);
+                      close();
+                    }}
+                  >
+                    <Trash size={16} aria-hidden="true" />
+                    {m.ws_delete()}
+                  </Button>
+                  <Button slot="close" className="docwalk-button" autoFocus>
+                    {m.cancel()}
+                  </Button>
+                </>
+              }
+            >
+              <p>{m.drafts_delete_body()}</p>
+            </Confirm>
+          )}
+        </Shell>
+      );
+    case "discard-draft":
+      return (
+        <Shell role="alertdialog" onClose={dismiss}>
+          {(close) => (
+            <Confirm
+              title={m.drafts_discard_title()}
+              actions={
+                <>
+                  <Button
+                    data-variant="primary"
+                    className="docwalk-button"
+                    onPress={() => {
+                      close();
+                      d.proceed();
+                    }}
+                  >
+                    {m.drafts_discard()}
+                  </Button>
+                  <Button slot="close" className="docwalk-button" autoFocus>
+                    {m.cancel()}
+                  </Button>
+                </>
+              }
+            >
+              <p>{m.drafts_discard_body()}</p>
+            </Confirm>
+          )}
+        </Shell>
+      );
     case "discard":
       return (
         <Shell role="alertdialog" onClose={dismiss}>

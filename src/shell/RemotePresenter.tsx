@@ -87,7 +87,7 @@ export function RemotePresenter({
 
   const onAgentEdit = useCallback(
     (markdown: string, name: string) => {
-      // First, so the draft warning an edit can raise replaces it: that one asks for a decision.
+      // First, so the notice that the edit finds no room in the browser (238) replaces it.
       setNotice({ message: m.agent_changed({ name }), tone: "info" });
       edit(markdown);
     },
