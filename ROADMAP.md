@@ -1071,8 +1071,10 @@ smallest first; each needs a failing test before code:
   To try by hand in real Chrome and Edge:
   - The prompts: this tab comes first; another tab, a window and a screen are
     refused; Stop sharing in the browser's bar, before the start and during
-    the talk, saves or says so; the sharing bar does not cover the slide in
-    full screen.
+    the talk, saves or says so; Cancel while the microphone prompt is open ends
+    the sharing at once; the sharing bar does not cover the slide in full screen.
+  - Saving: with "Ask where to save each file" on, cancel the browser's dialog,
+    then press Download again.
   - A real microphone: the voice is clear and in step with the slides at the
     end of a talk of half an hour; unplugging a headset ends and saves; the
     message when macOS keeps the microphone from Chrome.
