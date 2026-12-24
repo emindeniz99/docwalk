@@ -201,3 +201,6 @@ The first release.
 - Opening a file keeps an earlier file that you had edited in docwalk. The
   next file used to take its place in the saved draft, and the edits, which
   the file on disk never had, were gone. "Open draft" brings them back.
+- Edits of a document you opened from a link are there after a reload. The
+  header said they were saved, but the address still named the link, and the
+  link's own text came back.

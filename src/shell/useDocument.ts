@@ -132,7 +132,22 @@ export function useDocument({ follow }: { follow: boolean }) {
   useLayoutEffect(() => {
     docRef.current = doc;
   });
+  /** The open text was edited from a link's document, and the address still names that link. */
+  const linkEdited = useRef(false);
+  /**
+   * Saves an edited linked document at once, and only then takes the link out of the address: a
+   * reload loads a link before the draft, so with the link in place it showed the text without
+   * the edits, and with neither saved it would show nothing of the document at all.
+   */
+  const saveOverLink = useCallback((markdown: string) => {
+    // An empty text is no draft.
+    if (!linkEdited.current || !draftHeld() || markdown.trim() === "") return;
+    if (!saveDraft(markdown, { kind: "paste" })) return;
+    linkEdited.current = false;
+    leaveLink();
+  }, []);
   const show = useCallback((next: LoadedDocument) => {
+    linkEdited.current = false;
     setDocId((n) => n + 1);
     if (!sameWorkspaceFile(docRef.current?.source, next.source)) setOpenedId((n) => n + 1);
     setDoc(next);
@@ -156,10 +171,11 @@ export function useDocument({ follow }: { follow: boolean }) {
     holdDraft();
     if (current && (current.source.kind === "paste" || current.source.kind === "file")) {
       saveDraft(current.markdown, current.source);
+      saveOverLink(current.markdown);
     }
     setDraftChoices((n) => n + 1);
     setNotice(null);
-  }, []);
+  }, [saveOverLink]);
 
   const applyResult = useCallback(
     (result: LoadResult, repo: RepoRequest | null = null) => {
@@ -391,19 +407,24 @@ export function useDocument({ follow }: { follow: boolean }) {
         return;
       }
       const own = before === "paste" || before === "file";
-      if (!own && draftWouldBeReplaced()) {
-        setNotice({
-          message: DRAFT_KEPT(),
-          tone: "info",
-          action: { label: m.doc_replace_draft(), run: replaceDraft },
-        });
+      if (!own) {
+        // The sample also stands in for a link that waits for an answer or did not load.
+        linkEdited.current = before !== "sample";
+        if (draftWouldBeReplaced()) {
+          setNotice({
+            message: DRAFT_KEPT(),
+            tone: "info",
+            action: { label: m.doc_replace_draft(), run: replaceDraft },
+          });
+        } else holdDraft();
       }
+      saveOverLink(markdown);
       setDoc((prev) => ({
         markdown,
         source: prev ? editedSource(prev.source) : { kind: "paste" },
       }));
     },
-    [replaceDraft],
+    [replaceDraft, saveOverLink],
   );
 
   /** After "Save token" in the dialog: retry the repository load that was refused. */
