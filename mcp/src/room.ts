@@ -9,6 +9,7 @@ import type {
   RemoteMessage,
   RoomCredentials,
 } from "../../src/remote/types.ts";
+import { SECTION_ID } from "../../src/url/sectionId.ts";
 
 /**
  * The agent's seat in a docwalk room (decision 59). It joins with the phone
@@ -399,9 +400,21 @@ export class RoomAgent {
   }
 }
 
+/** `<section id>/<page>`, as list_slides writes it. */
+function isSlideAddress(at: string | undefined): at is string {
+  const [section, page, ...rest] = (at ?? "").split("/");
+  return rest.length === 0 && SECTION_ID.test(section ?? "") && /^\d{1,5}$/.test(page ?? "");
+}
+
 function failure(reply: RemoteMessage): RoomError {
   if (reply.type === "result" && !reply.ok) {
-    const go = reply.at === undefined ? "" : ` Call goto_slide with "${reply.at}" first.`;
+    // Any holder of the link can send this answer, so only an address goes on to the model.
+    const go =
+      reply.error !== "elsewhere"
+        ? ""
+        : isSlideAddress(reply.at)
+          ? ` Call goto_slide with "${reply.at}" first.`
+          : " Find it with list_slides and call goto_slide first.";
     return new RoomError(ERROR_TEXT[reply.error] + go, reply.error);
   }
   return new RoomError("The presenter sent an unexpected answer.", "timeout");
