@@ -196,7 +196,7 @@ export function useCommentsUi({
     markDiagramNodes(article.el, index, api.comments);
   }, [article, index, api.comments, show]);
 
-  // What an agent in the room gets and may propose (decision 212); the presenter's switch is host.ts's.
+  // What an agent in the room gets and may propose (decision 212); consents.ts says which agent may.
   const proposals = useProposals({ document: documentId, add: api.add });
   const { items: proposed, propose } = proposals;
   const agents: AgentComments = useMemo(

@@ -101,10 +101,10 @@ pnpm build            # builds the app and mcp/dist/docwalk-mcp.js
 Then run `node <path>/mcp/dist/docwalk-mcp.js "<join link>"`, or set the link
 in `DOCWALK_JOIN`. Node 22 or newer.
 
-| Variable             | Meaning                                                         |
-| -------------------- | --------------------------------------------------------------- |
-| `DOCWALK_JOIN`       | The join link, when it is not the first argument.               |
-| `DOCWALK_AGENT_NAME` | The name the presenter sees on edits. Default: the client name. |
+| Variable             | Meaning                                                |
+| -------------------- | ------------------------------------------------------ |
+| `DOCWALK_JOIN`       | The join link, when it is not the first argument.      |
+| `DOCWALK_AGENT_NAME` | The name the presenter sees. Default: the client name. |
 
 ### Claude Code
 
