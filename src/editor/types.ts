@@ -11,6 +11,18 @@ export interface EditorDiagnostic {
   severity: "info" | "warning";
 }
 
+/**
+ * What a closed editor leaves for the next one on the same document: its text
+ * and undo history, in that editor's own form.
+ */
+export interface UndoMemory {
+  documentId: number | undefined;
+  editor: "codemirror" | "monaco";
+  state: unknown;
+  /** Frees the state when no editor will take it. */
+  drop?: () => void;
+}
+
 export interface SourceEditorProps {
   /** Markdown text. The editor is controlled: it reports edits and accepts replacements. */
   value: string;
@@ -36,4 +48,10 @@ export interface SourceEditorProps {
    * write) stays undoable.
    */
   documentId?: number;
+  /**
+   * Where the undo history waits while no editor is on screen (decision 231):
+   * the shell takes the editor down for the document view, the map and the
+   * presentation. It holds one document's history, that of the last editor.
+   */
+  undoMemory?: { current: UndoMemory | null };
 }

@@ -203,3 +203,5 @@ The first release.
 - When two tabs share the saved draft, the tab whose text was replaced says
   so and can save its text again. It used to say "saved in this browser"
   until a reload lost the text.
+- Undo still works after a look at the document view, the map or the slides,
+  in both editors.
