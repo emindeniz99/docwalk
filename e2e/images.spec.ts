@@ -59,6 +59,15 @@ test("a picture that the reader loads says when it pushes text off the slide", a
   await expect(slide.locator("img")).not.toHaveAttribute("width", /./);
 });
 
+test("a picture that can never load offers no button that does nothing", async ({ page }) => {
+  // The page may load pictures over https alone, so a click on one from http did nothing.
+  await ready(page, docLink("# T\n\n## Old\n\n![Old chart](http://pictures.example/a.png)\n"));
+  await page.locator(".docwalk-outline-item").nth(1).click();
+  const slide = page.locator(".reveal .slides > section.present");
+  await expect(slide.getByRole("img", { name: "Old chart" })).toBeVisible();
+  await expect(slide.getByRole("button")).toHaveCount(0);
+});
+
 test("a picture wider than the document view's column is scaled to it, as on GitHub", async ({
   page,
 }) => {

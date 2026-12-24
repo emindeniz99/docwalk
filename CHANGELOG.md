@@ -287,3 +287,6 @@ The first release.
   of sight without a note.
 - Loading a remote picture with the keyboard keeps the keyboard's place on
   it. Focus used to fall back to the page.
+- A remote picture with an `http:` address shows its alt text and no "Load
+  image" button. The button did nothing, since docwalk loads pictures over
+  https alone.

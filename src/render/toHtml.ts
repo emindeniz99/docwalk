@@ -209,6 +209,8 @@ function rehypeBlockRemoteImages(options: HtmlOptions = {}) {
         ? node.properties["className"]
         : [];
       node.properties["className"] = [...classes, BLOCKED_IMAGE_CLASS];
+      // The page loads images over https alone (decision 33), so a button here would do nothing.
+      if (!/^https:/i.test(remote)) return;
       const alt = typeof node.properties["alt"] === "string" ? node.properties["alt"] : "";
       const host = URL.canParse(remote) ? new URL(remote).host : m.render_another_site();
       const label = alt ? m.render_load_image_alt({ alt, host }) : m.render_load_image({ host });
