@@ -512,6 +512,20 @@ Later rounds:
   DOMPurify 3.5.2, Shiki 4.8, TypeScript 7.1, fast-check 5, Stryker 10.2 and
   @codemirror/view 6.44.4 were younger than 7 days.
 
+- Left open by the bug hunt of 2026-12-24 (`fix/bug-hunt`):
+  - Text typed while an earlier draft is being kept is saved nowhere, and a
+    notice says so once. The next document that replaces it (a file, a drop,
+    a link, a workspace file, a folder deck, "Open draft"), a reload or a
+    closed tab drops it with no question. Unsaved edits of a local folder's
+    file already ask first; this text could go through the same question.
+  - "Pasted · saved in this browser" shows in the header even when browser
+    storage is blocked or full, or an earlier draft is being kept.
+  - On a follow screen the arrows on the slide, the arrow keys and a swipe
+    beside the slide move that screen alone until the presenter's next slide,
+    against decision 113.
+  - Not verified: swipes on a real phone, iOS Safari first. The tests drive
+    Chromium's touch input; Playwright cannot swipe in WebKit or Firefox.
+
 ## Next up
 
 ### 1. Map mode: the whole document on one zoomable canvas (decision 136)
