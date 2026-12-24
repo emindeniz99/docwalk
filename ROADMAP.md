@@ -1062,15 +1062,26 @@ smallest first; each needs a failing test before code:
   focus views with the presenter's voice in one 1080p file, saved on the
   device, in desktop Chrome and Edge. Tests:
   `src/record/RecordPart.browser.test.ts` (the browser's capture stood in
-  for) and `e2e/record.spec.ts` (a real capture in full Chromium, the file
-  played back and compared). Left for later: a camera overlay, pause, a
-  microphone level before the start, recording the presented map, a total
-  length written into the MP4 (Windows 11's Media Player is reported to need
-  one to seek), and other browsers once they have Element Capture. Not
-  checked by hand: Chrome's and Edge's real prompts, a real microphone, the
-  mouse cursor in the picture, H.264 with AAC on Windows and macOS, the file
-  in QuickTime, Media Player and a chat app, a talk of half an hour, a
-  screen reader during a recording.
+  for), `src/record/mp4Length.test.ts` and `e2e/record.spec.ts` (a real
+  capture in full Chromium, the file played back and compared). Left for
+  later: a camera overlay, pause, a microphone level before the start,
+  recording the presented map, an index at the start of the MP4 (Playwright's
+  WebKit seeks an hour-long file in 6 s and more), and other browsers once they
+  have Element Capture.
+  To try by hand in real Chrome and Edge:
+  - The prompts: this tab comes first; another tab, a window and a screen are
+    refused; Stop sharing in the browser's bar, before the start and during
+    the talk, saves or says so; the sharing bar does not cover the slide in
+    full screen.
+  - A real microphone: the voice is clear and in step with the slides at the
+    end of a talk of half an hour; unplugging a headset ends and saves; the
+    message when macOS keeps the microphone from Chrome.
+  - The picture: the mouse cursor over the slide, a second screen with the
+    presenter window on it, a Retina display, another tab opened for a minute,
+    the laptop's lid closed and opened.
+  - The file on Windows and macOS (H.264 with AAC there): length and seeking
+    in QuickTime, Safari, Media Player and a phone, and a preview in a chat app.
+  - A screen reader during a recording.
 - Slide tone and idle cursor, built 2026-12-23 on `feat/presenter-polish`
   (decisions 209 and 210, merged; the rows wait for the owner): an
   opt-in tone on each slide change while presenting, from C4 on the first

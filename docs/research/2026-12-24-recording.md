@@ -56,12 +56,34 @@ not change. So docwalk draws each picture into a 1920x1080 canvas and records
 that. In a 70 s test with the default key frames, Chrome held everything back
 for 68 s.
 
-A minute of the sample document with a slide every 10 s came to 2.6 MB, near
-160 MB for an hour. The ceiling at 4 Mbit/s is 1.8 GB for an hour of constant
+A minute of the sample document with a slide every 10 s came to 2.6 MB, and an
+hour with fewer changes to 117 MB. The ceiling at 4 Mbit/s is 1.8 GB for an hour of constant
 motion.
 
-Chrome writes a length into the MP4's header when it holds one fragment (under
-5 s) and 0 otherwise. Chromium and ffmpeg give the right length for such a file.
+## The length
+
+Chrome writes the header before it knows the length: 0 for the film when the
+file has more than one fragment (over 5 s), and the first fragment's for each
+track. What the engines of Playwright 1.66 make of it:
+
+| File                                  | Chromium | Firefox  | WebKit   |
+| ------------------------------------- | -------- | -------- | -------- |
+| An hour, as Chrome wrote it           | 3604.5 s | 0.14 s   | 4.94 s   |
+| The same, length fields filled in     | 3604.5 s | 3604.3 s | 3604.3 s |
+| 91 s from the build, fields filled in | 91.0 s   | 91.0 s   | 91.0 s   |
+
+With the fields filled in, all three seek to the middle and to near the end.
+In the hour-long file WebKit took 6 s to reach the middle and over 8 s to reach
+57 minutes: the file has no index at its start. `src/record/mp4Length.ts` changes
+`mvhd`, `tkhd` and `mdhd` in place, 17 bytes in the hour-long file, in 2 ms and
+without reading the rest of its 117 MB.
+
 [A test by Pipe](https://blog.addpipe.com/duration-in-mp4-files-produced-by-chrome-safari/)
-found that VLC does too and that Windows 11's Media Player shows no length and
-does not seek. Nobody has checked that here.
+found that Windows 11's Media Player shows no length for Chrome's MP4 files and
+does not seek. Nobody has tried a file with the fields filled in there.
+
+## Still slides
+
+A redraw once a second had no use: Chromium's capture sends a picture of a
+still slide about once a second by itself. 25 s of one slide gave 88 and 91
+pictures with the redraw and 61 and 66 without it, to the end both times.

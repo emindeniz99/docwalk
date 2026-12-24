@@ -53,6 +53,11 @@ protects:
   screen before it asks for the microphone. The file is built in memory and
   saved as a download. The deployed site's `Permissions-Policy` allows the
   microphone to docwalk's own origin (`microphone=(self)`) and no camera.
+  GitHub Pages sends no such header, so nothing but docwalk's own code and
+  its content policy limits the page there. The browser remembers the
+  microphone permission per origin, and all project sites of one GitHub
+  account share `https://<user>.github.io`: another project of that account
+  can use a permission given to docwalk without asking again.
 - **GitHub credentials.** A pasted token lives in `sessionStorage` for one
   tab. Sign-in uses a GitHub App with read access to the repositories the
   user picks, PKCE and a fixed redirect URI. The Worker exchanges codes,
