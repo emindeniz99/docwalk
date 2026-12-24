@@ -236,6 +236,7 @@ export function App() {
     };
   }, []);
   const deckRef = useRef<HTMLDivElement>(null);
+  const sourceRef = useRef<HTMLElement>(null);
   // What this tab mirrors: the laser, pen marks and diagram focus view. Followers (through
   // RemotePresenter) and the presenter window (through the bridge) subscribe (decision 88).
   const [mirrorFeed] = useState(() => new MirrorFeed());
@@ -938,6 +939,9 @@ export function App() {
         )}
         {view === "edit" && !follow && (
           <section
+            ref={sourceRef}
+            // Takes focus when the file button that had it is replaced by the editor.
+            tabIndex={-1}
             className="docwalk-source"
             aria-label={folderDeck ? m.ws_deck_files() : m.app_markdown_source()}
           >
@@ -945,7 +949,11 @@ export function App() {
               <DeckFiles
                 deck={folderDeck}
                 line={current ? sectionLines.get(current.sectionId) : undefined}
-                onOpen={workspace.openDeckFile}
+                onOpen={(path) =>
+                  void workspace.openDeckFile(path).then((opened) => {
+                    if (opened) requestAnimationFrame(() => sourceRef.current?.focus());
+                  })
+                }
               />
             ) : doc ? (
               <Suspense fallback={<p className="docwalk-loading">{m.app_loading_editor()}</p>}>

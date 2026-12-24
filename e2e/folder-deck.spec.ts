@@ -96,9 +96,12 @@ test("a folder opens as one deck, links go to slides, and a press opens the file
   await expect(page).toHaveURL(/#0002-use-postgres~why\/1$/);
   await expect(files(page).locator('[aria-current="true"]')).toHaveText("0002-use-postgres.md");
 
-  await files(page).getByRole("button", { name: "0010-drop-redis.md" }).click();
+  await files(page).getByRole("button", { name: "0010-drop-redis.md" }).focus();
+  await page.keyboard.press("Enter");
   await expect(page.locator(".docwalk-ws-banner")).toContainText("adr/0010-drop-redis.md");
   await expect(page.locator(".cm-content")).toContainText("One store is enough.");
+  // The button is gone with its pane: focus stays where the file now is, one Tab from its text.
+  await expect(page.getByRole("region", { name: "Markdown source" })).toBeFocused();
 });
 
 test("a file that cannot be read is named beside the files of the deck", async ({ page }) => {
