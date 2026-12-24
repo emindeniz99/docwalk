@@ -7,6 +7,7 @@ import {
   Music,
   PanelTopDashed,
   PenLine,
+  Repeat,
   Signpost,
   type LucideIcon,
 } from "lucide-react";
@@ -53,9 +54,19 @@ const STYLUS_DRAWS = "stylus-draws";
 const AGENDA_SLIDE = "agenda-slide";
 const SECTION_PROGRESS = "section-progress";
 const SLIDE_TONE = "slide-tone";
+const LOOP = "loop";
 
 /** Secondary header actions in one React Aria menu, so the header fits a phone. */
-export function MoreMenu({ actions }: { actions: MoreAction[] }) {
+export function MoreMenu({
+  actions,
+  loop,
+  onLoopChange,
+}: {
+  actions: MoreAction[];
+  /** Loop the deck (decision 241): the link's state, so the app holds it. */
+  loop: boolean;
+  onLoopChange: (on: boolean) => void;
+}) {
   const loadRemoteImages = useLoadRemoteImages();
   const keepControls = useKeepChromeVisible();
   const fillScreen = usePresentFrame() === "fill";
@@ -87,7 +98,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
           </MenuSection>
           {/* Checkbox items (decision 33's "always load" setting, decision 75's
               presenting controls, decision 77's frame, decision 183's agenda and
-              progress mark, decision 209's tone), so their state is announced. */}
+              progress mark, decision 209's tone, decision 241's loop), so their state is announced. */}
           <MenuSection
             selectionMode="multiple"
             selectedKeys={[
@@ -98,6 +109,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
               ...(agendaSlide ? [AGENDA_SLIDE] : []),
               ...(sectionProgress ? [SECTION_PROGRESS] : []),
               ...(slideTone ? [SLIDE_TONE] : []),
+              ...(loop ? [LOOP] : []),
             ]}
             onSelectionChange={(keys) => {
               const on = (key: string) => keys === "all" || keys.has(key);
@@ -111,6 +123,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
               if (on(SECTION_PROGRESS) !== sectionProgress)
                 setSectionProgress(on(SECTION_PROGRESS));
               if (on(SLIDE_TONE) !== slideTone) setSlideTone(on(SLIDE_TONE));
+              if (on(LOOP) !== loop) onLoopChange(on(LOOP));
             }}
           >
             <MenuItem
@@ -211,6 +224,18 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
                     <Music size={16} aria-hidden="true" />
                   )}
                   {m.more_tone()}
+                </>
+              )}
+            </MenuItem>
+            <MenuItem id={LOOP} textValue={m.more_loop()} className="docwalk-menu-item">
+              {({ isSelected }) => (
+                <>
+                  {isSelected ? (
+                    <Check size={16} aria-hidden="true" />
+                  ) : (
+                    <Repeat size={16} aria-hidden="true" />
+                  )}
+                  {m.more_loop()}
                 </>
               )}
             </MenuItem>

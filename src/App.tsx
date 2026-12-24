@@ -67,7 +67,12 @@ import { useAgendaSlide, useSectionProgress, useSlideToneOn } from "./shell/pres
 import { usePresenting } from "./shell/usePresenting";
 import { useSlideTone } from "./shell/slideTone";
 import type { View } from "./shell/view";
-import { readInitialSection, readInitialSections, useUrlSync } from "./url/useUrlSync";
+import {
+  readInitialLoop,
+  readInitialSection,
+  readInitialSections,
+  useUrlSync,
+} from "./url/useUrlSync";
 import { m } from "./paraglide/messages.js";
 import { DeckBanner, DeckFiles } from "./workspace/DeckFiles";
 import { FilesPanel } from "./workspace/FilesPanel";
@@ -259,6 +264,8 @@ export function App() {
   const [sections, setSections] = useState<string[] | null>(() =>
     follow ? null : readInitialSections(),
   );
+  // Forward from the last slide shows the first (decision 241). A follower shows its presenter's slide.
+  const [loop, setLoop] = useState(() => !follow && readInitialLoop());
   // Another document than the page's first one starts without a choice: ids such as `summary` repeat.
   const [shownDocument, setShownDocument] = useState({ id: inputs.openedId, loaded: doc !== null });
   if (shownDocument.id !== inputs.openedId) {
@@ -436,6 +443,7 @@ export function App() {
     level,
     view,
     sections: follow ? undefined : sections,
+    loop: follow ? undefined : loop,
     // Written only for a frame the address alone would not open; left alone until the map reports one.
     frame: follow || mapFrame === null ? undefined : mapFrame.head ? null : mapFrame.frame,
     onFrame: setLinkFrame,
@@ -450,6 +458,7 @@ export function App() {
     controller,
     markdown,
     level: slideLevel,
+    loop,
     mirrorFeed,
     setNotice,
   });
@@ -688,6 +697,8 @@ export function App() {
     agenda: agendaOn,
     sectionProgress: progressOn,
     slideTone,
+    loop,
+    setLoop,
     resolved,
     setLevel,
     locale,
@@ -851,7 +862,7 @@ export function App() {
               />
             </Suspense>
             {comments.toggle}
-            <MoreMenu actions={moreActions} />
+            <MoreMenu actions={moreActions} loop={loop} onLoopChange={setLoop} />
             {!phone && (
               <IconButton
                 label={m.theme_button({ theme, next: NEXT_THEME[theme] })}
@@ -1139,6 +1150,7 @@ export function App() {
               onReady={onReady}
               fill={fill}
               agenda={follow ? followAgenda : agendaOn}
+              loop={loop}
             />
           ) : (
             <p className="docwalk-stage-wait">
