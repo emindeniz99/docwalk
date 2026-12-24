@@ -32,17 +32,20 @@ const TITLES = [
 ];
 
 /** Puts `files` into the browser workspace's folder `adr`, past the app. */
-async function write(page: Page, files: Record<string, string>) {
-  await page.evaluate(async (entries) => {
-    const top = await navigator.storage.getDirectory();
-    const root = await top.getDirectoryHandle("docwalk-workspace", { create: true });
-    const adr = await root.getDirectoryHandle("adr", { create: true });
-    for (const [name, text] of entries) {
-      const stream = await (await adr.getFileHandle(name, { create: true })).createWritable();
-      await stream.write(text);
-      await stream.close();
-    }
-  }, Object.entries(files));
+async function write(page: Page, files: Record<string, string>, folder = "adr") {
+  await page.evaluate(
+    async ([into, entries]) => {
+      const top = await navigator.storage.getDirectory();
+      const root = await top.getDirectoryHandle("docwalk-workspace", { create: true });
+      const adr = await root.getDirectoryHandle(into, { create: true });
+      for (const [name, text] of entries) {
+        const stream = await (await adr.getFileHandle(name, { create: true })).createWritable();
+        await stream.write(text);
+        await stream.close();
+      }
+    },
+    [folder, Object.entries(files)] as const,
+  );
 }
 
 async function openDeck(page: Page) {
@@ -133,6 +136,53 @@ test("the document view shows every file, though one leaves its fence open", asy
     "0010-drop-redis",
   ]);
   await expect(article.locator(".footnotes li, [data-footnotes] li")).toHaveCount(2);
+});
+
+test("marks and a whiteboard of one deck never show on another", async ({ page }) => {
+  await ready(page);
+  // Two folders made from one template: the same headings, the same text.
+  const template = "# Title\n\n## Context\n\nTBD\n";
+  await write(page, { "a.md": template, "b.md": "# End of one\n" }, "one");
+  await write(page, { "a.md": template, "b.md": "# End of two\n" }, "two");
+  await page.reload();
+  const marks = page.locator(".docwalk-annotate-draw > *").filter({ visible: true });
+  const openContext = async (folder: string) => {
+    await page.getByRole("treegrid").getByRole("row", { name: folder, exact: true }).hover();
+    await page.getByRole("button", { name: `Actions for ${folder}` }).click();
+    await page.getByRole("menuitem", { name: "Open files as one deck" }).click();
+    // The title changes before the deck does: go by the outline, once its slides are up.
+    await expect(page.getByRole("option", { name: `End of ${folder}` })).toBeVisible();
+    await expect(page.locator(".reveal.ready")).toHaveCount(1);
+    await page.getByRole("option", { name: /^Context/ }).click();
+    await expect(page).toHaveURL(/#context\/1$/);
+    await expect(slide(page)).toContainText("TBD");
+  };
+  const draw = async () => {
+    const r = (await page.locator(".docwalk-annotate").boundingBox())!;
+    await page.mouse.move(r.x + r.width * 0.3, r.y + r.height * 0.6);
+    await page.mouse.down();
+    await page.mouse.move(r.x + r.width * 0.6, r.y + r.height * 0.6, { steps: 12 });
+    await page.mouse.up();
+    await expect(marks).toHaveCount(1);
+  };
+  const board = async (open: number) => {
+    await page.locator(".reveal").focus();
+    await page.keyboard.press("w");
+    await expect(page.locator(".docwalk-annotate[data-board]")).toHaveCount(open);
+  };
+
+  await openContext("one");
+  await page.getByRole("radio", { name: "Pen" }).click();
+  await draw();
+  await page.getByRole("radio", { name: "Pen" }).click();
+  await board(1);
+  await draw();
+  await board(0);
+
+  await openContext("two");
+  await expect(marks).toHaveCount(0);
+  await board(1);
+  await expect(marks).toHaveCount(0);
 });
 
 test("a shared link and the HTML export hold the same slides as the deck", async ({

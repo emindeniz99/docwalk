@@ -595,6 +595,7 @@ export function App() {
   // Saved marks (decision 105) and the annotation layer that draws them.
   const { saved, savedMarks, clearMarks, deleteSavedMarks } = useSavedMarksLayer({
     comments,
+    documentId: inputs.openedId,
     follow,
     controller,
     mirrorFeed,
