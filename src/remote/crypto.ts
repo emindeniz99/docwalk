@@ -62,6 +62,8 @@ export const MAX_PROPOSAL_CHARS = 2000;
 const MAX_HEADING_CHARS = 512;
 const MAX_NODE_CHARS = 200;
 const MAX_QUOTE_CHARS = 300;
+/** One more than an anchor's highest diagram, which counts from 0. */
+const MAX_DIAGRAM_NUMBER = 10_001;
 
 /**
  * Parts (parts.ts): a message larger than a relay frame is deflated and cut
@@ -243,18 +245,18 @@ const AgentSlideSchema = v.object({
   note: v.nullable(v.pipe(v.string(), v.maxLength(MAX_NOTE_CHARS))),
 });
 
-const BlockNumber = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_FOCUS_BLOCKS));
+const NumberUpTo = (max: number) => v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(max));
 /** An id from the document: no control characters. */
 const NAME = /^[^\p{Cc}]*$/u;
 /** A place an agent names, or is told a comment is on (decision 212). It is looked up and never drawn. */
 const Place = v.object({
   heading: v.pipe(v.string(), v.maxLength(MAX_HEADING_CHARS), v.regex(NAME)),
-  diagram: v.exactOptional(BlockNumber),
+  diagram: v.exactOptional(NumberUpTo(MAX_DIAGRAM_NUMBER)),
   node: v.exactOptional(
     v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_NODE_CHARS), v.regex(NAME)),
   ),
-  code: v.exactOptional(BlockNumber),
-  line: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_CODE_LINES))),
+  code: v.exactOptional(NumberUpTo(MAX_FOCUS_BLOCKS)),
+  line: v.exactOptional(NumberUpTo(MAX_CODE_LINES)),
   quote: v.exactOptional(v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_QUOTE_CHARS))),
 });
 const AgentCommentSchema = v.object({

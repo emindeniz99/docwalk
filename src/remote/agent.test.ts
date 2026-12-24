@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
   agentLimits,
@@ -8,6 +9,8 @@ import {
   revisionOf,
   type AgentHostContext,
 } from "./agent";
+import { commentsForAgent } from "../comments/forAgents";
+import { CommentSchema } from "../comments/schema";
 import { decrypt, encrypt, importKey, createRoomCredentials } from "./crypto";
 import type { AgentComment, AgentSlide, RemoteMessage } from "./types";
 
@@ -310,6 +313,35 @@ describe("agent messages on the wire", () => {
       }) as RemoteMessage;
     const opened = await decrypt(key, await encrypt(key, answer({ later: 1 }), SEAL));
     expect(opened?.message).toEqual(answer({}));
+  });
+
+  test("every comment a document can hold reaches the agent: one odd anchor must not void the whole answer", async () => {
+    // A comments file may name any diagram up to 10,000 (src/comments/schema.ts). A tighter
+    // limit here would drop the answer at the agent, and the tool would time out.
+    const key = await importKey(createRoomCredentials().key);
+    const [comment] = v.parse(v.array(CommentSchema), [
+      {
+        id: "c",
+        anchor: {
+          kind: "node",
+          heading: "h".repeat(512),
+          diagram: 10_000,
+          node: "n".repeat(200),
+        },
+        text: "x".repeat(4000),
+        created: 1,
+        updated: 1,
+        resolved: false,
+      },
+    ]);
+    const index = { headings: [], bySlug: new Map(), diagrams: [] };
+    const answer: RemoteMessage = {
+      type: "comments",
+      request: "ListListList",
+      to: FROM,
+      comments: commentsForAgent([comment!], index, new Map()),
+    };
+    expect((await decrypt(key, await encrypt(key, answer, SEAL)))?.message).toEqual(answer);
   });
 
   test("a place is a heading and numbers from 1, and a proposal is short and says something", async () => {

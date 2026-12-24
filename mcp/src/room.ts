@@ -41,7 +41,7 @@ const ERROR_TEXT: Record<AgentError, string> = {
   conflict:
     "The document changed since you read it. Call get_document again and make your edit on the new text.",
   "no-document": "The presenter's document is still loading. Try again in a moment.",
-  "too-large": "The document is over docwalk's 2 MB limit.",
+  "too-large": "The document is over docwalk's 2 MB limit, or the comments are too long to send.",
   "comments-off":
     'The presenter does not share the comments. Ask them to switch on "Share comments with agents" in docwalk\'s Remote control dialog, then try again. It covers the document that was open when they switched it on.',
   "no-place":

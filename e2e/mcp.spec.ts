@@ -328,7 +328,8 @@ test("an agent reads the comments only while they are shared, and its own waits 
     expect(proposed.isError).toBeFalsy();
     expect(proposed.text).toContain("waits for the presenter");
     await expect(notice).toHaveCount(0);
-    await page.getByRole("button", { name: "Exit" }).click();
+    // The bar with Exit steps aside after a few still seconds; the key always works.
+    await page.keyboard.press("Escape");
     await expect(notice).toContainText("e2e-agent proposes a comment");
     await notice.getByRole("button", { name: "Show comments" }).click();
     const proposal = panel.getByRole("region", { name: "1 comment proposed by an agent" });
