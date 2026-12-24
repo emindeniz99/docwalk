@@ -66,6 +66,38 @@ describe("finding the words again", () => {
     expect(findQuote(`One. ${line} ${line}`, quote)).toBeNull();
   });
 
+  test("long words that stood twice are not taken for the other copy when theirs goes", () => {
+    const line = "See the security guide before you continue.";
+    const first = `Install the server with root rights now. ${line} Then open port 443 to the internet. `;
+    const text = `Setup ${first}The client needs nothing special. ${line} Then sign in.`;
+    const quote = select(text, line);
+    expect(text.replace(first, "")).toContain(line);
+    expect(findQuote(text.replace(first, ""), quote)).toBeNull();
+    // Words that stood once are the same words wherever their sentence went.
+    const once = select(TEXT, "Backups run at night and are kept for thirty days.");
+    expect(found(`Backups run at night and are kept for thirty days.`, once)).not.toBeNull();
+  });
+
+  test("a side too common to name the place is no answer when the words go", () => {
+    // Two steps that read the same for more than 64 characters before the words.
+    const step = (name: string) =>
+      `Run the migration script against the replica and wait until it has finished. Restart ${name}.`;
+    const quote = select(`First: ${step("alpha")} Second: ${step("beta")}`, "finished");
+    expect(findQuote(`Second: ${step("beta")}`, quote)).toBeNull();
+    // The same with a side cut short by the end of the text.
+    const restart = (n: string) => `${n} box: wait until it has finished. Restart it at once.`;
+    const last = select(`${restart("First")} ${restart("Second")}`, "finished", 1);
+    expect(findQuote(restart("First"), last)).toBeNull();
+  });
+
+  test("each side alone names the place, so an edit on the other keeps the words", () => {
+    const rows = ["alpha", "beta", "gamma"].map((n) => `${n} is on, off or paused today`);
+    const text = rows.join(". ");
+    const quote = select(text, "off", 1);
+    const edited = text.replace("beta is on, off or paused", "beta is on, off or asleep");
+    expect(findQuote(edited, quote)?.start).toBe(text.indexOf("off", text.indexOf("beta")));
+  });
+
   test("one side that holds at two places is no answer", () => {
     const quote = select(TEXT, "primary");
     const copied = TEXT.replace("the primary, reads", "the primary; all reads").concat(

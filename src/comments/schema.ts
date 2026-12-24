@@ -15,6 +15,7 @@ import {
   MAX_CONTEXT_CHARS,
   MAX_QUOTE_CHARS,
   MAX_TOMBSTONES,
+  REPEATED,
   SIDECAR_FORMAT,
   SIDECAR_VERSION,
   type CommentSet,
@@ -44,6 +45,7 @@ const AnchorSchema = v.variant("kind", [
         ),
         before: ContextSchema,
         after: ContextSchema,
+        repeated: v.optional(v.picklist(REPEATED)),
       }),
     ),
   }),
@@ -241,6 +243,9 @@ export function commentsFile(
                       text: c.anchor.quote.text,
                       before: c.anchor.quote.before,
                       after: c.anchor.quote.after,
+                      ...(c.anchor.quote.repeated === undefined
+                        ? {}
+                        : { repeated: c.anchor.quote.repeated }),
                     },
                   }),
             }

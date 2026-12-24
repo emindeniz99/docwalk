@@ -3,11 +3,19 @@
  * under a heading on one line (`quoteText.ts`); this module stays free of the DOM.
  *
  * A quote is found where both its sides match, else at the only place where one
- * side does, else at the only place its words stand when they are long. Two
- * places, or short words with other text on both sides, are no answer: a
- * comment is orphaned before it points at the wrong words (decision 96's rule).
+ * side does, else at the only place its words stand when they are long. Words
+ * that had a copy when they were taken are found by what told them from it: by
+ * a side only when it did so alone, and never by themselves. Two places, or
+ * short words with other text on both sides, are no answer: a comment is
+ * orphaned before it points at the wrong words (decision 96's rule).
  */
-import { MAX_CONTEXT_CHARS, MAX_QUOTE_CHARS, MIN_CONTEXT_CHARS, type Quote } from "./types";
+import {
+  MAX_CONTEXT_CHARS,
+  MAX_QUOTE_CHARS,
+  MIN_CONTEXT_CHARS,
+  type Quote,
+  type Repeated,
+} from "./types";
 
 /** Words this long that stand in a section once are the same words, whatever is around them. */
 const LONG_QUOTE_CHARS = 32;
@@ -103,7 +111,7 @@ export function findQuote(text: string, quote: Quote, budget = searchBudget()): 
 /** `findQuote` for a page's text: not remembered, so it does not push out the document's answer. */
 export function search(
   text: string,
-  { text: words, before, after }: Quote,
+  { text: words, before, after, repeated }: Quote,
   budget: SearchBudget,
 ): Span | null {
   budget.left -= text.length;
@@ -112,12 +120,13 @@ export function search(
   const both = placesWith(text, words, before, after);
   if (both.length > 0) return only(both);
   budget.left -= 3 * text.length;
+  const alone = (side: Repeated) => [undefined, "either", side].includes(repeated);
   const either = new Set([
-    ...placesWith(text, words, before, undefined),
-    ...placesWith(text, words, undefined, after),
+    ...(alone("before") ? placesWith(text, words, before, undefined) : []),
+    ...(alone("after") ? placesWith(text, words, undefined, after) : []),
   ]);
   if (either.size > 0) return only([...either]);
-  return words.length < LONG_QUOTE_CHARS ? null : only(places(text, words));
+  return repeated || words.length < LONG_QUOTE_CHARS ? null : only(places(text, words));
 }
 
 /** Cuts words that are too long at the last space that fits, or between two characters when there is none. */
@@ -141,24 +150,31 @@ export function quoteAt(text: string, start: number, end: number): Quote | null 
   if (words === "") return null;
   const from = start + picked.length - picked.trimStart().length;
   const to = from + words.length;
-  const grow = (side: (size: number) => string, found: (context: string) => number[]): string => {
+  const grow = (side: (size: number) => string, found: (context: string) => number[]) => {
     let context = "";
     for (let size = MIN_CONTEXT_CHARS; size <= MAX_CONTEXT_CHARS; size += MIN_CONTEXT_CHARS) {
       context = side(size);
-      if (found(context).length === 1) break;
+      if (found(context).length === 1) return { context, alone: true };
     }
-    return context;
+    return { context, alone: false };
   };
-  const quote: Quote = {
-    text: words,
-    before: grow(
-      (size) => text.slice(Math.max(0, from - size), from),
-      (context) => placesWith(text, words, context, undefined),
-    ),
-    after: grow(
-      (size) => text.slice(to, to + size),
-      (context) => placesWith(text, words, undefined, context),
-    ),
-  };
+  const before = grow(
+    (size) => text.slice(Math.max(0, from - size), from),
+    (context) => placesWith(text, words, context, undefined),
+  );
+  const after = grow(
+    (size) => text.slice(to, to + size),
+    (context) => placesWith(text, words, undefined, context),
+  );
+  const quote: Quote = { text: words, before: before.context, after: after.context };
+  if (places(text, words).length > 1)
+    quote.repeated =
+      before.alone && after.alone
+        ? "either"
+        : before.alone
+          ? "before"
+          : after.alone
+            ? "after"
+            : "neither";
   return findQuote(text, quote)?.start === from ? quote : null;
 }

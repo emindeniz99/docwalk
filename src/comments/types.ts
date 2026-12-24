@@ -34,7 +34,15 @@ export interface Quote {
   text: string;
   before: string;
   after: string;
+  /**
+   * Set when the words stood at several places in that text: which side named this one without
+   * the other. The rest names a copy as well, so it is no reason to find the words there.
+   */
+  repeated?: Repeated | undefined;
 }
+
+export const REPEATED = ["before", "after", "either", "neither"] as const;
+export type Repeated = (typeof REPEATED)[number];
 
 export interface DocComment {
   id: string;

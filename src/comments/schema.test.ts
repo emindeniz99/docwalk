@@ -466,6 +466,13 @@ describe("a comment on selected words (decision 208)", () => {
     expect(parseCommentsText(text)).toEqual({ ok: true, comments: [onWords()], deleted: [] });
   });
 
+  test("words that stood twice say so in the file, so a reader's copy is as careful (decision 208)", () => {
+    const twice = onWords({
+      anchor: { kind: "heading", slug: "storage", quote: { ...quote, repeated: "after" } },
+    });
+    expect(parseCommentsText(serializeComments([twice]))).toMatchObject({ comments: [twice] });
+  });
+
   test("a build without this decision reads the file as a comment on the heading", () => {
     // Its schema for a heading anchor, as shipped before 208. A new anchor `kind`
     // would fail it, and with it every comment of the link or the file.
@@ -489,6 +496,7 @@ describe("a comment on selected words (decision 208)", () => {
     ["too much around them", { ...quote, before: "x".repeat(MAX_CONTEXT_CHARS + 1) }],
     ["a control character", { ...quote, after: "a\u0000b" }],
     ["a side missing", { text: "one table", before: "" }],
+    ["a side it does not have", { ...quote, repeated: "both" }],
     ["not an object", "one table"],
   ])("a quote with %s refuses the file, like any bad anchor", (_name, bad) => {
     const anchor = { kind: "heading", slug: "storage", quote: bad };
