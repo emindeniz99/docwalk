@@ -426,6 +426,15 @@ export function useDocument({ follow }: { follow: boolean }) {
     [show],
   );
 
+  /**
+   * For a reader's choice that takes time to read: whether it is still the newest one when the
+   * read ends. A later load, file or draft overtakes it, as `loadRequest` is overtaken.
+   */
+  const startOpening = useCallback(() => {
+    const gen = ++generation.current;
+    return () => gen === generation.current;
+  }, []);
+
   /** The open workspace file was deleted: show the draft or the sample, as a plain visit would. */
   const closeDocument = useCallback(() => {
     generation.current++;
@@ -475,6 +484,7 @@ export function useDocument({ follow }: { follow: boolean }) {
     reopenDraft,
     setReplaceGuard,
     openDocument,
+    startOpening,
     closeDocument,
     retarget,
     confirm,

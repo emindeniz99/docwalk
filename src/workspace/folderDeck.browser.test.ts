@@ -160,6 +160,28 @@ describe("opening a folder as one deck", () => {
     expect(app.doc()).toBe(before);
   });
 
+  test("a file opened while the deck is still read stays open: the newest choice wins", async () => {
+    await fill();
+    const app = await mount();
+    const getFile = FileSystemFileHandle.prototype.getFile;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(FileSystemFileHandle.prototype, "getFile").mockImplementation(async function (
+      this: FileSystemFileHandle,
+    ) {
+      if (this.name === "10-later.md") await held;
+      return getFile.call(this);
+    });
+    act(() => app.workspace().openDeck(dir));
+    act(() => app.workspace().openFile(`${dir}/2-sooner.md`));
+    await vi.waitFor(() => expect(app.doc().markdown).toBe(TEXTS["2-sooner.md"]));
+    act(() => app.inputs().edit("# Sooner\n\ntyped meanwhile\n"));
+    release();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(app.doc().markdown).toContain("typed meanwhile");
+    expect(app.doc().source.kind).toBe("workspace");
+  });
+
   test("files larger together than one document may be open nothing", async () => {
     const half = `# H\n\n${"x".repeat(MAX_DOCUMENT_BYTES / 2)}\n`;
     await fill({ "a.md": half, "b.md": half });

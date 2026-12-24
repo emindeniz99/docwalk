@@ -71,6 +71,8 @@ const LIST_POLL_MS = 3000;
 interface WorkspaceInputs {
   doc: LoadedDocument | null;
   openDocument: (doc: LoadedDocument) => void;
+  /** Starts a slow open; the returned function says whether nothing newer was opened since. */
+  startOpening: () => () => boolean;
   closeDocument: () => void;
   retarget: (source: WorkspaceSource) => void;
   setNotice: (notice: Notice | null) => void;
@@ -215,8 +217,16 @@ async function diskChange(
  * viewer it was.
  */
 export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; enabled: boolean }) {
-  const { doc, openDocument, closeDocument, retarget, setNotice, reopenDraft, setReplaceGuard } =
-    inputs;
+  const {
+    doc,
+    openDocument,
+    startOpening,
+    closeDocument,
+    retarget,
+    setNotice,
+    reopenDraft,
+    setReplaceGuard,
+  } = inputs;
   const supported = useMemo(() => ({ opfs: opfsSupported(), folder: folderSupported() }), []);
   const [opfs, setOpfs] = useState<FileSystemDirectoryHandle | null>(null);
   // The API can exist and still refuse: Safari's private windows (and
@@ -866,7 +876,9 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       try {
         // Edits held back for a question are not dropped for another file.
         if ((await flush()) === "held") return false;
+        const newest = startOpening();
         const { text, lastModified: lm } = await readText(handle, path);
+        if (!newest()) return false;
         setBaseline({ key: keyOf(next), text, lastModified: lm });
         setHeldKey(null);
         setFailed(false);
@@ -877,7 +889,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
         return false;
       }
     },
-    [sourceFor, handleOf, flush, openDocument, setBaseline, setNotice],
+    [sourceFor, handleOf, flush, startOpening, openDocument, setBaseline, setNotice],
   );
 
   const openFile = useCallback(
@@ -899,8 +911,10 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
         };
         if (!active || (await flush()) === "held") return;
         try {
+          const newest = startOpening();
           const { deckDocument, readDeckFiles } = await import("./folderDeck");
           const files = await readDeckFiles(active, path);
+          if (!newest()) return;
           const next = deckDocument(files, active, where);
           deckFiles.current = { key: keyOfDeck(where), files };
           deckLost.current = null;
@@ -911,7 +925,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
           setNotice({ message: message(error, m.ws_deck_failed()), tone: "error" });
         }
       }),
-    [guard, root, folder, active, flush, openDocument, setNotice],
+    [guard, root, folder, active, flush, startOpening, openDocument, setNotice],
   );
   /** Opens a file of the deck on screen, which may not be of the tree on screen. */
   const openDeckFile = useCallback(
@@ -1225,7 +1239,11 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     // Reopen the file this folder had open on the last visit, unless something else is open now.
     const last = initialFile.current;
     initialFile.current = null;
-    if (last?.root === "folder" && !workspaceSource(docRef.current)) {
+    if (
+      last?.root === "folder" &&
+      !workspaceSource(docRef.current) &&
+      !deckSource(docRef.current)
+    ) {
       try {
         if (last.deck) {
           const { deckDocument, readDeckFiles } = await import("./folderDeck");
