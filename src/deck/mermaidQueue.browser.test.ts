@@ -179,15 +179,21 @@ describe("diagrams of several callers at once", () => {
     // such a diagram for ever, and with it every later diagram of the page.
     await draw("flowchart LR\n  warm --> up");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // The parse loads the code of the diagram's type, here on a connection that stalls.
     let arrive = () => {};
-    const decode = vi
-      .spyOn(HTMLImageElement.prototype, "decode")
-      .mockReturnValue(new Promise<void>((resolve) => (arrive = resolve)));
+    const code = new Promise<void>((resolve) => (arrive = resolve));
+    const api = mermaid.mermaidAPI;
+    const parse = vi.fn<typeof api.getDiagramFromText>(api.getDiagramFromText);
+    parse.mockImplementationOnce(async (...args) => {
+      await code;
+      return api.getDiagramFromText(...args);
+    });
+    vi.spyOn(mermaid, "mermaidAPI", "get").mockReturnValue({ ...api, getDiagramFromText: parse });
     const stuck = newHost();
-    const first = renderDiagram(stuck, 'flowchart LR\n  a@{ img: "/icon.png", label: "Never" }');
+    const first = renderDiagram(stuck, "flowchart LR\n  a[Never]");
     const next = newHost();
     const second = renderDiagram(next, "flowchart LR\n  next --> one");
-    await vi.waitFor(() => expect(decode).toHaveBeenCalled());
+    await vi.waitFor(() => expect(parse).toHaveBeenCalled());
     expect(next.childElementCount).toBe(0);
     await vi.advanceTimersByTimeAsync(DRAW_LIMIT_MS);
     expect((await first).ok).toBe(false);
@@ -195,7 +201,7 @@ describe("diagrams of several callers at once", () => {
     const note = m.diagram_error({ reason: m.diagram_too_slow() });
     expect(stuck.querySelector(".docwalk-diagnostic")?.textContent).toBe(note);
     expect(stuck.querySelector("pre")?.textContent).toContain("Never");
-    // Its picture may still arrive. The note stays: the pages were measured with it.
+    // The code may still arrive. The note stays: the pages were measured with it.
     arrive();
     await microtasks(50);
     expect(stuck.querySelector(".docwalk-diagnostic")?.textContent).toBe(note);

@@ -2,6 +2,7 @@ import DOMPurify, { type Config } from "dompurify";
 import { isBoardAddress } from "../annotate/board";
 import { marksOverlay } from "../annotate/markSvg";
 import { unmarkFocusTargets } from "../deck/focusTargets";
+import { inTime } from "../deck/measure";
 import { rewriteCssUrls } from "./cssText";
 import { m } from "../paraglide/messages.js";
 import {
@@ -338,10 +339,19 @@ export function writeHead(doc: Document, title: string, css: string, csp?: strin
   doc.documentElement.dataset["theme"] = "light";
 }
 
-/** Wait until fonts and images in `root` are ready to be printed or captured. */
-export async function settled(root: HTMLElement): Promise<void> {
-  // Reading layout makes the browser request the fonts the content uses.
-  void root.getBoundingClientRect();
-  await root.ownerDocument.fonts.ready;
-  await Promise.allSettled([...root.querySelectorAll("img")].map((img) => img.decode()));
+/**
+ * Waits until the images in `root` can be printed or captured. One that does
+ * not come in time becomes a placeholder with its alt text, as a blocked image
+ * is, and the answer is false (decision 221).
+ */
+export async function imagesReady(root: HTMLElement): Promise<boolean> {
+  const came = await Promise.all(
+    [...root.querySelectorAll("img")].map(async (img) => {
+      if (await inTime(img.decode())) return true;
+      img.removeAttribute("src");
+      img.classList.add("docwalk-blocked-image");
+      return false;
+    }),
+  );
+  return !came.includes(false);
 }
