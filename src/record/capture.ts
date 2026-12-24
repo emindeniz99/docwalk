@@ -1,3 +1,5 @@
+import { withLength } from "./mp4Length";
+
 /**
  * The capture behind a recorded walkthrough (decision 219): this tab, narrowed
  * to one element, and the microphone, drawn and encoded into one file in memory.
@@ -215,15 +217,18 @@ export async function openCapture(
       });
     });
     recorder.start(KEY_FRAME_MS);
+    const began = performance.now();
     end = async () => {
       // A recorder the browser stopped itself has fired its event already.
       if (recorder.state !== "inactive") recorder.stop();
+      const seconds = (performance.now() - began) / 1000;
       await stopped;
       clearInterval(still);
       screen.cancelVideoFrameCallback(frame);
       const blob = new Blob(pieces, { type: recorder.mimeType });
       const extension = recorder.mimeType.startsWith("video/mp4") ? "mp4" : "webm";
-      return blob.size > 0 ? { blob, extension } : null;
+      if (blob.size === 0) return null;
+      return { blob: extension === "mp4" ? await withLength(blob, seconds) : blob, extension };
     };
   };
 

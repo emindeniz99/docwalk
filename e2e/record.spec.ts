@@ -275,6 +275,14 @@ test("the file plays, with the voice, the slides in turn and a focus view, and n
     const talk = seen.at(-1)!.at + 0.7;
     expect(played.seconds).toBeGreaterThan(talk);
     expect(played.heard).toBeGreaterThan(talk);
+    // Firefox and Safari's engine take the length from the file's own header and seek no further.
+    if (download.suggestedFilename().endsWith("mp4"))
+      for (const box of ["mvhd", "mdhd"]) {
+        const at = file.indexOf(box) + 4;
+        expect(file[at], "Chrome writes 64-bit times").toBe(1);
+        const length = Number(file.readBigUInt64BE(at + 24)) / file.readUInt32BE(at + 20);
+        expect(Math.abs(length - played.heard), `${box} says ${length} s`).toBeLessThan(0.5);
+      }
     expect(played.peak, "the microphone's beeps are in the file").toBeGreaterThan(0.01);
 
     /** Which of the presenter's screens a picture in the file is, with the black one left out. */
