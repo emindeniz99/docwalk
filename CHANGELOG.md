@@ -270,3 +270,6 @@ The first release.
 - Undoing an agent's change takes back the agent's change alone. In Monaco
   it took what you had typed before it as well, and in CodeMirror when the
   change came within half a second, in the same place.
+- A file dropped on the source editor opens and leaves the text there alone.
+  The editor typed the file's contents, a picture's included, into the
+  document on screen before the file opened.
