@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { m } from "../paraglide/messages.js";
+import { svgOnly } from "./svgOnly";
 
 /**
  * Second sanitizer pass in the browser, after rehype-sanitize. Two passes
@@ -26,12 +27,14 @@ export function purifyHtml(html: string): DocumentFragment {
 }
 
 /**
- * Mermaid output: SVG only. `htmlLabels` is off, so no HTML inside the SVG is
- * expected or allowed. Throws where DOMPurify returns null (see `purifyHtml`),
- * and `renderDiagram` then shows its error note beside the source.
+ * Mermaid output: SVG only. `htmlLabels` is off, but some types write HTML
+ * labels all the same. `svgOnly` turns those into SVG text first, and no HTML
+ * inside the SVG is allowed (decision 218). Throws where DOMPurify returns null
+ * (see `purifyHtml`), and `renderDiagram` then shows its error note beside the
+ * source.
  */
 export function purifySvg(svg: string): DocumentFragment {
-  const fragment = DOMPurify.sanitize(svg, {
+  const fragment = DOMPurify.sanitize(svgOnly(svg), {
     RETURN_DOM_FRAGMENT: true,
     USE_PROFILES: { svg: true, svgFilters: true },
     // Mermaid styles its diagram through one scoped <style> element.
