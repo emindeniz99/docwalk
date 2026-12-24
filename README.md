@@ -51,6 +51,8 @@ lists every settled design decision.
   its sub-headings, then at paragraphs, list items and table rows, with
   "· continued" titles and repeated table headers. A code block, diagram or
   image taller than a slide gets a visible note.
+- YAML front matter, as in an ADR or a docs site page, is a table above the
+  text in the document view and on the map, as on GitHub. It makes no slide.
 - Three views: an editor with a live slide preview and an outline, a
   document view that renders the file as GitHub would, and presentation
   mode. ⌘K or Ctrl+K opens a command palette that finds a slide by its title

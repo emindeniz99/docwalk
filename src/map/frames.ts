@@ -6,6 +6,7 @@ import { renderEmoji } from "../render/emoji";
 import { anchorTarget, focusTarget, fragmentTarget } from "../render/fragments";
 import { highlightCode } from "../render/highlight";
 import { renderMath } from "../render/math";
+import { frontMatterTable } from "../render/frontMatterTable";
 import { enableClickToLoad } from "../render/remoteImages";
 import { nodesToHtml } from "../render/toHtml";
 import type { Section, SectionPlan } from "../sectioning/sectionize";
@@ -139,6 +140,10 @@ export function renderFrames(
   for (const section of plan.sections) {
     frames.set(section.id, buildFrame(section, plan, loadRemoteImages));
   }
+  // Above the document's first text, as on GitHub (decision 217).
+  const [first] = frames.values();
+  if (plan.frontMatter.length > 0)
+    first?.querySelector(".docwalk-slide-body")?.prepend(frontMatterTable(plan.frontMatter));
   host.replaceChildren(...frames.values());
   let live = true;
   const stop = () => !live;

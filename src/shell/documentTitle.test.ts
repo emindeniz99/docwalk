@@ -33,4 +33,14 @@ describe("documentTitle", () => {
     expect(titleOf("Just a paragraph.\n\n## Later\n\nMore.\n")).toBe("");
     expect(titleOf("")).toBe("");
   });
+
+  // Decision 217. The author names the document there, and the first `##` is only its first part.
+  test("front matter's title names a document that has no H1 of its own", () => {
+    expect(titleOf("---\ntitle: Release notes\n---\n\n## Fixes\n\nMany.\n")).toBe("Release notes");
+    expect(titleOf("---\ntitle: >\n  Release\n  notes\n---\n\nText.\n")).toBe("Release notes");
+    expect(titleOf("---\ntitle: Short\n---\n\n# The long name\n\n## A\n\nx\n")).toBe(
+      "The long name",
+    );
+    expect(titleOf("---\ntitle:\nstatus: x\n---\n\n## Fixes\n\nMany.\n")).toBe("Fixes");
+  });
 });
