@@ -273,6 +273,18 @@ describe("taking and showing the words", () => {
     expect(anchor).toMatchObject({ slug: "one", quote: { text: "words." } });
   });
 
+  test("so it offers nothing when that part cannot be found again, not the part under the next", async () => {
+    // The reader began the selection there; a comment on what follows would be about other words.
+    const { article, index } = await render(
+      `## One\n\n${"yes ".repeat(200)}end\n\n## Two\n\nSecond words.\n`,
+    );
+    const range = select(article, "Second");
+    const same = article.querySelector("p")!.firstChild as Text;
+    // Cut at 300 characters, it is "yes" in the middle of "yes".
+    range.setStart(same, 400);
+    expect(quoteOf(range, article, index)).toBeNull();
+  });
+
   test("words in a heading and above the first one take a comment", async () => {
     const { article, index } = await render(DOC);
     expect(quoteOf(select(article, "Storage"), article, index)).toMatchObject({

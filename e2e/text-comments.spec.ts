@@ -30,14 +30,19 @@ const button = (page: Page) => page.getByRole("button", { name: "Comment on the 
 const outlineItem = (page: Page, text: string) =>
   page.locator(".docwalk-outline-item", { hasText: text });
 
-/** Opens DOC on the slide of `section`. */
-async function openAt(page: Page, section: string, path = docLink(DOC)) {
-  await ready(page, path);
+/** Goes to the slide of `section` and waits for it. */
+async function goTo(page: Page, section: string) {
   await outlineItem(page, section).click();
   await expect(page.locator(".reveal .slides > section.present")).toHaveAttribute(
     "data-title",
     section,
   );
+}
+
+/** Opens DOC on the slide of `section`. */
+async function openAt(page: Page, section: string, path = docLink(DOC)) {
+  await ready(page, path);
+  await goTo(page, section);
 }
 
 /** The part of the page a reader selects in: the slide on screen, or the document view. */
@@ -47,6 +52,8 @@ const ARTICLE = ".docwalk-document";
 /** Selects `words`, which stand in one text node, as a drag over them would leave them. */
 async function select(page: Page, words: string, within = SLIDE) {
   await page.locator(within).evaluate((root, text) => {
+    // A press on the page takes the focus from a text box.
+    (document.activeElement as HTMLElement | null)?.blur();
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text) {
       const at = node.data.indexOf(text);
@@ -215,7 +222,7 @@ test("words edited away while a comment is written stay with it; another documen
   await expect(panel(page).getByRole("heading", { name: "Orphaned (1)" })).toBeVisible();
   await expect(panel(page).getByText("“one table” under #storage")).toBeVisible();
 
-  await outlineItem(page, "Storage").click();
+  await goTo(page, "Storage");
   await select(page, "every entry");
   await button(page).click();
   await expect(form).toContainText("“every entry”");
@@ -309,7 +316,7 @@ test("no button while a pen tool is on or presenting, and no tint for the audien
   await expect(button(page)).toHaveCount(0);
 });
 
-test("the button and the quote pass axe, and the tint survives forced colours", async ({
+test("the button and the quote pass axe, and the tint survives forced colours and is not printed", async ({
   page,
 }) => {
   await openAt(page, "Storage");
@@ -344,6 +351,17 @@ test("the button and the quote pass axe, and the tint survives forced colours", 
     });
   // Playwright's WebKit has no forced colours to turn on.
   if (forced) expect(tint).toBe(mark);
+
+  const colour = () =>
+    page
+      .locator(SLIDE)
+      .locator("p")
+      .first()
+      .evaluate((p) => getComputedStyle(p, "::highlight(docwalk-comment-words)").backgroundColor);
+  await page.emulateMedia({ forcedColors: "none" });
+  await expect.poll(colour).not.toBe("rgba(0, 0, 0, 0)");
+  await page.emulateMedia({ media: "print" });
+  await expect.poll(colour).toBe("rgba(0, 0, 0, 0)");
 });
 
 test.describe("on a 390 px touch screen", () => {

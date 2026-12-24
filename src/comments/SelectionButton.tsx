@@ -22,11 +22,11 @@ const TOUCH_ABOVE = 64;
 export function SelectionButton({ range, onPress }: { range: Range; onPress: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    const start = range.startContainer;
+    const from = start instanceof Element ? start : start.parentElement;
+    const pane = from?.closest(".docwalk-deck-pane, .docwalk-document-pane");
     const place = () => {
       const el = box.current;
-      const start = range.startContainer;
-      const from = start instanceof Element ? start : start.parentElement;
-      const pane = from?.closest(".docwalk-deck-pane, .docwalk-document-pane");
       if (!el || !pane) return;
       const words = range.getBoundingClientRect();
       const room = pane.getBoundingClientRect();
@@ -45,9 +45,6 @@ export function SelectionButton({ range, onPress }: { range: Range; onPress: () 
     // The deck scales after a resize, and its pane changes size without one.
     const later = () => requestAnimationFrame(place);
     const observer = new ResizeObserver(later);
-    observer.observe(document.documentElement);
-    const start = range.startContainer;
-    const pane = (start instanceof Element ? start : start.parentElement)?.closest("section, main");
     if (pane) observer.observe(pane);
     document.addEventListener("scroll", place, true);
     window.addEventListener("resize", later);
