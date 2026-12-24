@@ -30,10 +30,19 @@ test("F brings back the full screen that Present started, with the palette in it
   // Leaving full screen with a whiteboard open keeps the talk, in the window (decision 110).
   await page.keyboard.press("w");
   await expect(page.locator("[data-board]")).toHaveCount(1);
-  await page.evaluate(() => document.exitFullscreen());
-  await expect.poll(() => fullScreen(page)).toBe("none");
+  // The app reads the exit from `fullscreenchange`, which WebKit fires after the element is gone:
+  // a board closed in between would make that exit the end of the talk.
+  await page.evaluate(
+    () =>
+      new Promise((left) => {
+        document.addEventListener("fullscreenchange", left, { once: true });
+        void document.exitFullscreen();
+      }),
+  );
+  expect(await fullScreen(page)).toBe("none");
   await page.keyboard.press("w");
   await expect(page.locator("[data-board]")).toHaveCount(0);
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "present");
 
   await page.keyboard.press("f");
   await expect.poll(() => fullScreen(page)).toBe("page");
