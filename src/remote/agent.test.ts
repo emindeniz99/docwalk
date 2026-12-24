@@ -416,9 +416,10 @@ describe("agent messages on the wire", () => {
     }
   });
 
-  test("an agent name cannot carry control characters or run long, since the presenter's notice shows it", async () => {
+  test("an agent name cannot carry control or bidi characters or run long, since the presenter's notice shows it", async () => {
+    // U+202E turns the words after it around: `codex` could read as the end of another sentence.
     const key = await importKey(createRoomCredentials().key);
-    for (const name of ["", "evil\nname", "x".repeat(65)]) {
+    for (const name of ["", "  ", "evil\nname", "x\u202Eedoc", "\u2067codex", "x".repeat(65)]) {
       expect(await decrypt(key, await encrypt(key, { ...write("x"), name }, SEAL))).toBeNull();
     }
   });

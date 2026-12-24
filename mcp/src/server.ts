@@ -78,10 +78,10 @@ const describeComments = (comments: AgentComment[]) =>
     2,
   );
 
-/** A name the presenter's notice can show: no control characters, at most 64 characters. */
+/** A name the presenter's notice can show: no control or bidi characters, at most 64 characters. */
 export function cleanAgentName(name: string | undefined): string {
   const clean = (name ?? "")
-    .replace(/\p{Cc}+/gu, " ")
+    .replace(/[\p{Cc}\p{Bidi_Control}]+/gu, " ")
     .trim()
     .slice(0, MAX_AGENT_NAME_CHARS);
   return clean || FALLBACK_NAME;

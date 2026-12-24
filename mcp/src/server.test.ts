@@ -261,6 +261,8 @@ describe("docwalk-mcp tools", () => {
 describe("agent names", () => {
   test("control characters and length are cleaned before they reach the presenter's screen", () => {
     expect(cleanAgentName("claude\ncode")).toBe("claude code");
+    // The room's schema refuses a bidi character, so one here would lose every request.
+    expect(cleanAgentName("claude\u202Ecode\u2069")).toBe("claude code");
     expect(cleanAgentName("x".repeat(100))).toHaveLength(64);
     expect(cleanAgentName("  ")).toBe("An agent");
     expect(cleanAgentName(undefined)).toBe("An agent");

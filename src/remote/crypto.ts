@@ -233,12 +233,16 @@ const Markdown = v.pipe(
   v.maxLength(MAX_DOCUMENT_BYTES),
   v.check((text) => encoder.encode(text).byteLength <= MAX_DOCUMENT_BYTES, "document too large"),
 );
-/** Shown to the presenter as plain text; control characters could fake a line break. */
+/**
+ * Shown to the presenter as plain text: a control character could fake a line
+ * break, and a bidi control turns around the words docwalk writes next to it.
+ */
 const AgentName = v.pipe(
   v.string(),
   v.minLength(1),
   v.maxLength(MAX_AGENT_NAME_CHARS),
-  v.regex(/^[^\p{Cc}]+$/u),
+  v.regex(/^[^\p{Cc}\p{Bidi_Control}]+$/u),
+  v.check((name) => name.trim() !== "", "empty name"),
 );
 const AgentSlideSchema = v.object({
   address: Address,
