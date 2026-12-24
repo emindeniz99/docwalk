@@ -1008,6 +1008,22 @@ smallest first; each needs a failing test before code:
   Safari on iPhone, a screen reader and Windows' contrast themes; a listing
   with an image taller than a line shows the image's top beside the number
   when it scrolls sideways.
+- Comments on selected words, built 2026-12-23 on `feat/text-comments`
+  (decision 208, not merged; the row waits for the owner): on slides and in
+  the document view, by a button beside the selection, Ctrl/⌘+Alt+M or the
+  palette; the words are tinted without touching the page.
+  `e2e/text-comments.spec.ts` covers three engines,
+  `src/comments/useTextComments.browser.test.ts` the button and the clicks.
+  A review on 2026-12-24 found ten faults, fixed on the branch. Open: a real phone,
+  where the system's menu and handles sit beside the button; a screen
+  reader; Windows' contrast themes; Safari has no caret browsing, so a
+  sighted keyboard user there cannot make a selection to comment on; a
+  double-click on a word in a table or code block opens the focus view (87)
+  before the word is selected, so there you drag; footnotes take no
+  comments on words; Chrome takes up to a second to paint one unwrapped line
+  of 100,000 characters with 500 commented words in it, which a link can
+  carry; a writer's name can end its `<bdi>` early with U+2069, as an
+  orphan's quote could.
 - PowerPoint export, built 2026-12-23 on `feat/pptx-export` (decision 207,
   not merged; the row waits for the owner): Export › Download PowerPoint and
   the palette save one `.pptx` with a 2x picture and a title per slide; a
