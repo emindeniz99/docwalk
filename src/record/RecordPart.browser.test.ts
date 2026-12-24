@@ -162,7 +162,13 @@ describe("before the talk", () => {
     expect(restricted).toEqual([document.querySelector(".docwalk-deck")]);
     const [options] = ask.tab.mock.calls[0] as [Record<string, unknown>];
     // The room's sound and the system's are not the walkthrough; the voice comes from the microphone.
-    expect(options).toMatchObject({ audio: false, preferCurrentTab: true });
+    // No button to share another tab instead during the talk: that track would not be restricted.
+    expect(options).toMatchObject({
+      audio: false,
+      preferCurrentTab: true,
+      selfBrowserSurface: "include",
+      surfaceSwitching: "exclude",
+    });
   });
 
   test("another tab is refused before the microphone is even asked for", async () => {
@@ -315,6 +321,39 @@ describe("during and after the talk", () => {
     await press("Start recording");
     await expect.element(button("Stop recording")).toBeVisible();
     await settled(() => expect(restricted.at(-1)).toBe(view));
+  });
+
+  test("the recorder stops before its tracks, or the end of the talk can be missing", async () => {
+    // Chromium gave an empty file for a short talk whose microphone was stopped first.
+    const atStop: string[] = [];
+    const stop = MediaRecorder.prototype.stop;
+    vi.spyOn(MediaRecorder.prototype, "stop").mockImplementation(function (this: MediaRecorder) {
+      this.addEventListener("stop", () => atStop.push(tab.readyState, microphone.readyState));
+      stop.call(this);
+    });
+    await recording();
+    await press("Stop recording");
+    await settled(() => expect(saved).toHaveLength(1));
+    expect(atStop).toEqual(["live", "live"]);
+    expect([tab.readyState, microphone.readyState]).toEqual(["ended", "ended"]);
+  });
+
+  test("the recorder writes the file as the talk goes, not in one piece at the end", async () => {
+    // Chrome writes an MP4 out at key frames only, and a player seeks to them. At its default a
+    // talk of still slides had none for 68 s.
+    const options: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "MediaRecorder",
+      class extends MediaRecorder {
+        constructor(stream: MediaStream, given: MediaRecorderOptions) {
+          super(stream, given);
+          options.push({ ...given });
+        }
+      },
+    );
+    await recording();
+    expect(options).toHaveLength(1);
+    expect(options[0]!["videoKeyFrameIntervalDuration"]).toBeLessThanOrEqual(10_000);
   });
 
   test("leaving the presentation ends the recording and saves it", async () => {

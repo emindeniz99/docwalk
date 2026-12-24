@@ -61,8 +61,6 @@ const FPS = 30;
 const VIDEO_BITS = 4_000_000;
 /** Chrome writes an MP4 out at key frames; at its default, 100 frames, still slides kept 68 s back. */
 const KEY_FRAME_MS = 5000;
-/** A still slide gives no frames; one a second keeps the picture as long as the voice. */
-const STILL_MS = 1000;
 const CATCH_UP_MS = 2000;
 
 /** Best first: MP4 opens everywhere; AAC is missing from Chrome on Linux. */
@@ -196,7 +194,6 @@ export async function openCapture(
       frame = screen.requestVideoFrameCallback(onFrame);
     };
     onFrame();
-    const still = setInterval(draw, STILL_MS);
 
     const mimeType = TYPES.find((type) => MediaRecorder.isTypeSupported(type)) ?? "";
     const settings: RecorderOptions = {
@@ -223,7 +220,6 @@ export async function openCapture(
       if (recorder.state !== "inactive") recorder.stop();
       const seconds = (performance.now() - began) / 1000;
       await stopped;
-      clearInterval(still);
       screen.cancelVideoFrameCallback(frame);
       const blob = new Blob(pieces, { type: recorder.mimeType });
       const extension = recorder.mimeType.startsWith("video/mp4") ? "mp4" : "webm";
