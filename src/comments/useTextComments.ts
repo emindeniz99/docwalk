@@ -165,6 +165,10 @@ export function useTextComments({
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (!(event.ctrlKey || event.metaKey) || !event.altKey) return;
     if (event.code !== "KeyM" && event.key.toLowerCase() !== "m") return;
+    // Typed in a text box: AltGr+M is Ctrl+Alt+M on Windows, and words still selected on the page
+    // must not replace those the comment in the box is about.
+    const { target } = event;
+    if (target instanceof Element && target.closest("input, textarea, [contenteditable]")) return;
     // The selection may be younger than the wait above.
     const words = can ? read() : null;
     if (!words) return;

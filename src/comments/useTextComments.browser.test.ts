@@ -196,6 +196,17 @@ describe("the selection", () => {
     press({ altKey: true, code: "KeyM", key: "m" });
     expect(onPick).toHaveBeenCalledTimes(3);
   });
+
+  test("does not replace the words in hand from the box the comment is written in", async () => {
+    // Firefox keeps the page's selection while a text box has the focus, and AltGr+M, which
+    // types µ on some keyboards, reads as Ctrl+Alt+M on Windows.
+    await show();
+    select("every entry");
+    const box = document.createElement("textarea");
+    document.body.append(box);
+    press({ ctrlKey: true, altKey: true, code: "KeyM", key: "µ" }, box);
+    expect(onPick).not.toHaveBeenCalled();
+  });
 });
 
 describe("a click on tinted words", () => {
