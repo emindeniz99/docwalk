@@ -1,4 +1,4 @@
-import { act, createElement as h, useState } from "react";
+import { createElement as h, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import "virtual:docwalk-tokens.css";
@@ -81,7 +81,9 @@ function Harness({ comments }: { comments: DocComment[] }) {
     onPick,
     onOpen,
   });
-  picked = text.picked;
+  useEffect(() => {
+    picked = text.picked;
+  });
   return text.picked && h(SelectionButton, { range: text.picked.range, onPress: text.pick });
 }
 
