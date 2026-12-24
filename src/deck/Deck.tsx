@@ -240,6 +240,9 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         // The app hides the idle cursor (decision 210): only while presenting, and over
         // links and diagrams too, which reveal's own version leaves out.
         hideInactiveCursor: false,
+        // On by default: reveal takes focus to <body> each time the reader comes back to the tab.
+        // The editor lost its caret there, so what was typed next was lost, and the clicker went dead.
+        focusBodyOnPageVisibilityChange: false,
         // reveal switches to its scroll view when the deck is 435px wide or
         // less (a phone, a narrow preview pane): every slide stacked at full
         // size. Pages are measured for the 1280x720 stage, so keep scaling it.

@@ -195,3 +195,6 @@ The first release.
 - A clicker's Page Up, Page Down and black-screen keys work while you present
   wherever focus is: after a click on a tool in the bar, and after a diagram
   or a code block closes its full-screen view.
+- Coming back to docwalk's browser tab leaves the caret in the editor and the
+  keys with the deck. Focus used to be taken away on each return, and what you
+  typed next was lost.
