@@ -572,6 +572,49 @@ describe("the last keystrokes of a browser-workspace file (review pass 2, findin
       expect(Object.keys(localStorage).some((k) => k.includes("last-edits"))).toBe(false),
     );
   });
+
+  test("stay with the next page when the closing one is told the file is gone (decision 229)", async () => {
+    // Firefox answers a dying page's look at the file with "not found". docwalk took that for a
+    // question on screen and cleared the copy: 6 of 40 closed tabs lost their last edit.
+    await writeText(await opfsRoot(), `${dir}/plan.md`, "# Plan\n");
+    const wired = await mount();
+    act(() => wired.current!.workspace.openFile(`${dir}/plan.md`));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    const look = vi
+      .spyOn(FileSystemFileHandle.prototype, "getFile")
+      .mockRejectedValue(new DOMException("Gone", "NotFoundError"));
+    act(() => wired.current!.inputs.edit("# Plan, last words\n"));
+    act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("missing"));
+    look.mockRestore();
+    const kept = Object.keys(localStorage).find((k) => k.includes("last-edits"));
+    expect(kept && localStorage.getItem(kept)).toContain("last words");
+
+    // The page came back after all: the text is on screen, and Save writes it.
+    act(() => void globalThis.dispatchEvent(new Event("pageshow")));
+    expect(Object.keys(localStorage).some((k) => k.includes("last-edits"))).toBe(false);
+    await act(async () => void (await wired.current!.workspace.save()));
+    expect(await opfsText(`${dir}/plan.md`)).toBe("# Plan, last words\n");
+  });
+
+  test("stay with the next page when their write failed before the page heard that it closes (decision 229)", async () => {
+    // The autosave timer can fire while Firefox takes the page's files away, before `pagehide`:
+    // the write is then over, and nothing was owed any more. 1 of 120 closed tabs.
+    await writeText(await opfsRoot(), `${dir}/plan.md`, "# Plan\n");
+    const wired = await mount();
+    act(() => wired.current!.workspace.openFile(`${dir}/plan.md`));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    const write = vi
+      .spyOn(FileSystemFileHandle.prototype, "createWritable")
+      .mockRejectedValue(new DOMException("The page is closing", "AbortError"));
+    act(() => wired.current!.inputs.edit("# Plan, last words\n"));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("error"));
+    act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+    const kept = Object.keys(localStorage).find((k) => k.includes("last-edits"));
+    expect(kept && localStorage.getItem(kept)).toContain("last words");
+    write.mockRestore();
+    act(() => void globalThis.dispatchEvent(new Event("pageshow")));
+  });
 });
 
 describe("a folder file waiting for Reconnect (review pass 2, finding 8)", () => {
