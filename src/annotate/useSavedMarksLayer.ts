@@ -65,6 +65,7 @@ export function deleteEveryMark(
  */
 export function useSavedMarksLayer({
   comments,
+  documentId,
   follow,
   controller,
   mirrorFeed,
@@ -77,6 +78,8 @@ export function useSavedMarksLayer({
     ReturnType<typeof useCommentsUi>,
     "documentKey" | "documentLegacyKey" | "documentUnidentified"
   >;
+  /** useDocument's `openedId`. */
+  documentId: number;
   follow: boolean;
   controller: DeckController | null;
   mirrorFeed: MirrorFeed;
@@ -89,6 +92,7 @@ export function useSavedMarksLayer({
     documentKey: comments.documentKey,
     legacyKey: comments.documentLegacyKey,
     unidentified: comments.documentUnidentified,
+    documentId,
     enabled: !follow,
     setNotice,
   });
