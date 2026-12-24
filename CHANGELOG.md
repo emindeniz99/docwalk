@@ -192,3 +192,6 @@ The first release.
   place of a Git graph or an architecture diagram, and no diagram takes the
   title or the nodes of another. A diagram that never finishes gives way to
   the others after 20 seconds and says so.
+- A clicker's Page Up, Page Down and black-screen keys work while you present
+  wherever focus is: after a click on a tool in the bar, and after a diagram
+  or a code block closes its full-screen view.
