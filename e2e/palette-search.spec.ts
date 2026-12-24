@@ -295,7 +295,7 @@ opfsTest(
 
     await page.bringToFront();
     await openPalette(page);
-    await page.keyboard.type("Thr");
+    await page.keyboard.type("Three");
     await expect(results(page)).toHaveCount(1);
     const deck = await page.locator(".reveal").elementHandle();
     await replaceSource(other, text("after"));
