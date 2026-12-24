@@ -9,6 +9,7 @@
 import { describeLoadError, loadFromFile } from "../inputs/load";
 import { m } from "../paraglide/messages.js";
 import { WorkspaceError } from "./errors";
+import { inFormOf, toLineFeeds } from "./lineEndings";
 import { isDocumentName, isMarkdownName, joinPath, validateName } from "./names";
 import { MAX_LISTED_ENTRIES, type WorkspaceListing, type WorkspaceNode } from "./types";
 
@@ -190,6 +191,7 @@ export function sameListing(a: WorkspaceListing, b: WorkspaceListing): boolean {
 }
 
 export interface FileText {
+  /** With `\n` line breaks and no byte order mark, as the editors report it; `saveText` puts both back. */
   text: string;
   lastModified: number;
 }
@@ -206,7 +208,7 @@ export async function readText(root: FileSystemDirectoryHandle, path: string): P
   const result = await loadFromFile(file);
   if (!result.ok)
     throw new WorkspaceError(m.ws_err_load({ path, reason: describeLoadError(result.error) }));
-  return { text: result.doc.markdown, lastModified: file.lastModified };
+  return { text: toLineFeeds(result.doc.markdown), lastModified: file.lastModified };
 }
 
 /** The file's modification time, or `null` when it no longer exists. */
@@ -238,6 +240,26 @@ export async function writeText(
     throw error;
   }
   return (await handle.getFile()).lastModified;
+}
+
+/**
+ * Saves the open document into its file, in the form the file has: its line
+ * endings and its byte order mark (decision 228). A file that is gone is
+ * written as the editors have it.
+ */
+export async function saveText(
+  root: FileSystemDirectoryHandle,
+  path: string,
+  text: string,
+): Promise<number> {
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await (await (await fileAt(root, path)).getFile()).arrayBuffer();
+  } catch {
+    return writeText(root, path, text);
+  }
+  const before = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+  return writeText(root, path, inFormOf(before, text));
 }
 
 /** Creates a file that must not exist yet. */

@@ -22,6 +22,7 @@ import {
 import { isDocHash, readFragment } from "../share/fragment";
 import { m } from "../paraglide/messages.js";
 import { withoutDocumentLink } from "../url/state";
+import { toLineFeeds } from "../workspace/lineEndings";
 import { rememberedFile } from "../workspace/store";
 
 const SAMPLE: LoadedDocument = { markdown: sample, source: { kind: "sample" } };
@@ -378,7 +379,9 @@ export function useDocument({ follow }: { follow: boolean }) {
       if (before === "folder-deck") return;
       // A workspace file is saved by the workspace (src/workspace), never into the draft slot.
       if (before === "workspace") {
-        setDoc((prev) => ({ markdown, source: prev?.source ?? { kind: "paste" } }));
+        // An agent's write may carry `\r\n`; the file's own line endings come back on the save (228).
+        const text = toLineFeeds(markdown);
+        setDoc((prev) => ({ markdown: text, source: prev?.source ?? { kind: "paste" } }));
         return;
       }
       const own = before === "paste" || before === "file";

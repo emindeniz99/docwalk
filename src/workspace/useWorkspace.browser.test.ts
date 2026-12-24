@@ -1109,6 +1109,61 @@ describe("keeping the browser workspace (decision 91)", () => {
   });
 });
 
+describe("a file written on Windows (decision 228)", () => {
+  const WINDOWS = "\uFEFF# Plan\r\n\r\n## Goals\r\n\r\nShip it.\r\n";
+  const bytesOf = async (name: string, path: string) =>
+    new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+      await (await (await (await disk(name)).getFileHandle(path)).getFile()).arrayBuffer(),
+    );
+  const asTyped = (text: string) => text.replace("\uFEFF", "").replaceAll("\r\n", "\n");
+
+  test("keeps its line endings and byte order mark, so a save changes the edited line only", async () => {
+    // Both editors report `\n`: one typed letter used to rewrite every line of the file.
+    await writeText(await disk("win"), "plan.md", WINDOWS);
+    const wired = await mount();
+    await openInFolder(wired, "win", "plan.md");
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    const open = wired.current!.inputs.doc!.markdown;
+    act(() => wired.current!.inputs.edit(asTyped(WINDOWS).replace("Ship it.", "Ship it!")));
+    expect(wired.current!.workspace.saveState).toBe("unsaved");
+    await act(async () => void (await wired.current!.workspace.save()));
+    expect(await bytesOf("win", "plan.md")).toBe(WINDOWS.replace("Ship it.", "Ship it!"));
+
+    // Taking the edit back is no change to save: line endings alone used to count as one.
+    await act(async () => void (await wired.current!.workspace.save()));
+    act(() => wired.current!.inputs.edit("x"));
+    act(() => wired.current!.inputs.edit(asTyped(WINDOWS).replace("Ship it.", "Ship it!")));
+    expect(wired.current!.workspace.saveState).toBe("saved");
+    expect(open).toBe(asTyped(WINDOWS));
+  });
+
+  test("an agent's write, in either line ending, goes into the file's own form", async () => {
+    await writeText(await disk("win"), "plan.md", WINDOWS);
+    const wired = await mount();
+    await openInFolder(wired, "win", "plan.md");
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    for (const end of ["\n", "\r\n"]) {
+      act(() => wired.current!.inputs.edit(`# Plan${end}${end}By an agent, ${end.length}.${end}`));
+      await act(async () => void (await wired.current!.workspace.save()));
+      expect(await bytesOf("win", "plan.md")).toBe(
+        `\uFEFF# Plan\r\n\r\nBy an agent, ${end.length}.\r\n`,
+      );
+      expect(wired.current!.workspace.saveState).toBe("saved");
+    }
+  });
+
+  test("autosave in the browser workspace keeps them too", async () => {
+    await writeText(await opfsRoot(), `${dir}/plan.md`, WINDOWS);
+    const wired = await mount();
+    act(() => wired.current!.workspace.openFile(`${dir}/plan.md`));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    act(() => wired.current!.inputs.edit("# Plan\n\nShort.\n"));
+    await vi.waitFor(async () =>
+      expect(await opfsText(`${dir}/plan.md`)).toBe("# Plan\r\n\r\nShort.\r\n"),
+    );
+  });
+});
+
 describe("a local file that cannot be read on disk (decision 93)", () => {
   test("Save does not write over it", async () => {
     // The check failed to read the file and counted that as "no change", then wrote over it.

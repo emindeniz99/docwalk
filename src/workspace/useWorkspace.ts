@@ -15,6 +15,7 @@ import {
   remove,
   rename,
   sameListing,
+  saveText,
   writeText,
   WorkspaceError,
   type FileText,
@@ -493,7 +494,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
               return { kind: "conflict" as const, disk: change.disk };
             }
           }
-          const lm = await writeText(opfs, path, job.text);
+          const lm = await saveText(opfs, path, job.text);
           // Still under the lock: the next tab, or the next write of this one, compares with this.
           if (baselineRef.current?.key === key) {
             setBaseline({ key, text: job.text, lastModified: lm });
@@ -617,7 +618,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       }
     }
     try {
-      const lm = await writeText(handle, src.path, current.markdown);
+      const lm = await saveText(handle, src.path, current.markdown);
       setBaseline({ key: keyOf(src), text: current.markdown, lastModified: lm });
       setMissingKey(null);
       setFailed(false);

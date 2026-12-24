@@ -195,3 +195,5 @@ The first release.
 - Editing a long document no longer fills the tab's memory. Each pause in
   typing left the previous slides behind; after 50 of them a document with
   30 diagrams held 562,000 page elements, and now holds 24,000.
+- Saving a workspace file keeps its Windows line endings and byte order
+  mark. One typed letter used to change every line of such a file.
