@@ -13,8 +13,8 @@ import { renderMath } from "../render/math";
 import { useLocale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
 import { enableClickToLoad, useLoadRemoteImages } from "../render/remoteImages";
-import { nodesToHtml } from "../render/toHtml";
-import { headingIds, type SectionPlan } from "../sectioning/sectionize";
+import { documentHtml } from "../render/toHtml";
+import type { SectionPlan } from "../sectioning/sectionize";
 import { parseViewerUrl } from "../url/state";
 
 /**
@@ -90,9 +90,7 @@ export function DocumentView({
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    el.replaceChildren(
-      purifyHtml(nodesToHtml(root.children, { loadRemoteImages, headingIds: headingIds(root) })),
-    );
+    el.replaceChildren(purifyHtml(documentHtml(root, { loadRemoteImages })));
     const entries = root.data?.frontMatter;
     front.current?.replaceChildren(...(entries ? [frontMatterTable(entries)] : []));
     const stopClickToLoad = enableClickToLoad(el);

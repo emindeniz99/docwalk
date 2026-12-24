@@ -2,6 +2,7 @@ import GithubSlugger, { slug } from "github-slugger";
 import type { Heading, Root, RootContent } from "mdast";
 import { toString } from "mdast-util-to-string";
 import { SKIP, visit } from "unist-util-visit";
+import { filesOf } from "./fileAnchors";
 import { frontMatter, type FrontMatterEntry } from "./frontMatter";
 import { settleInlineMath } from "./math";
 import { onlyComments, onlyCommentsOrSpace } from "./notes";
@@ -181,9 +182,27 @@ export function anchoredHeadings(root: Root): Heading[] {
  * in document order), or a `fallbackHeadingId` when GitHub's would be empty.
  * The sections take their ids from here, and the renderer writes them as
  * `id="user-content-<anchor>"`, so a link to a sub-heading can find the
- * slide that holds it.
+ * slide that holds it. In a folder deck's text each file's anchors are counted
+ * alone and carry its name (decision 215).
  */
 export function headingIds(root: Root): Map<Heading, string> {
+  const files = new Map<string, RootContent[]>();
+  for (const { before, nodes } of filesOf(root)) {
+    // A file named twice is one file: its anchors go on counting.
+    const all = files.get(before);
+    if (all) for (const node of nodes) all.push(node);
+    else files.set(before, nodes);
+  }
+  const ids = new Map<Heading, string>();
+  for (const [before, children] of files) {
+    for (const [heading, id] of anchorsOf({ type: "root", children }))
+      ids.set(heading, `${before}${id}`);
+  }
+  return ids;
+}
+
+/** `headingIds` for text of one file. */
+function anchorsOf(root: Root): Map<Heading, string> {
   const slugger = new GithubSlugger();
   const ids = new Map<Heading, string>();
   const empty: Heading[] = [];

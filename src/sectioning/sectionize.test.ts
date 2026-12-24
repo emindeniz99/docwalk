@@ -7,6 +7,7 @@ import { describe, expect, test } from "vitest";
 import { speakerNotes } from "./notes";
 import {
   autoSlideLevel,
+  headingIds,
   type LevelOption,
   parseMarkdown,
   sectionize,
@@ -258,6 +259,39 @@ describe("ids", () => {
 
   test("an empty heading gets a plain fallback rather than no id", () => {
     expect(ids(plan("##\n\nbody\n\n## Next\n\nn\n"))).toEqual(["heading", "next"]);
+  });
+});
+
+describe("the file a folder deck's text names (decision 215)", () => {
+  const anchors = (markdown: string) => [...headingIds(parseMarkdown(markdown)).values()];
+
+  test("stands before each anchor after its mark, and anchors count inside one file", () => {
+    expect(
+      anchors(
+        "# A\n\n## B\n\n<!-- docwalk:file one -->\n\n# A\n\n## A\n\n<!-- docwalk:file two -->\n\n# A\n",
+      ),
+    ).toEqual(["a", "b", "one~a", "one~a-1", "two~a"]);
+  });
+
+  test("a file named twice still gives every heading an anchor of its own", () => {
+    const mark = "<!-- docwalk:file one -->\n\n";
+    expect(anchors(`${mark}# A\n\n${mark}# A\n\n# ?\n\n# ?`)).toEqual([
+      "one~a",
+      "one~a-1",
+      "one~heading-3f",
+      "one~heading-3f-2",
+    ]);
+  });
+
+  test.each([
+    ["in a code block", "```\n<!-- docwalk:file x -->\n```"],
+    ["in a quote", "> <!-- docwalk:file x -->"],
+    ["beside other text", "<!-- docwalk:file x --> <b>y</b>"],
+    ["with a name no address may hold", "<!-- docwalk:file x/y -->"],
+    ["with none", "<!-- docwalk:file -->"],
+    ["of a length that leaves the heading no room", `<!-- docwalk:file ${"x".repeat(81)} -->`],
+  ])("a mark %s is ordinary text", (_, mark) => {
+    expect(anchors(`${mark}\n\n# A\n`)).toEqual(["a"]);
   });
 });
 

@@ -413,6 +413,13 @@ export function useComments({
     void (async () => {
       setState(stateRef.current);
       if (!doc) return;
+      // A folder deck has no identity (decision 215): a comment or a saved mark belongs to one
+      // of its files, and a hash of the joined text would file it under a document of its own.
+      if (doc.source.kind === "folder-deck") {
+        stateRef.current = { ...EMPTY, unidentified: true };
+        setState(stateRef.current);
+        return;
+      }
       let next = sourceKey(doc.source);
       if (next === null && doc.source.kind === "paste") {
         next = await store.getAlias(DRAFT_ALIAS).catch(() => null);
