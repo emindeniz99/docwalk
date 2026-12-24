@@ -1014,8 +1014,35 @@ function CommentItem({
       data-comment={comment.id}
       data-resolved={comment.resolved || undefined}
     >
-      {anchorLabel && <p className="docwalk-comments-was">{anchorLabel}</p>}
+      {anchorLabel && (
+        <p className="docwalk-comments-was">
+          {comment.anchor.kind === "heading" && comment.anchor.quote ? (
+            <LostWords slug={comment.anchor.slug} words={comment.anchor.quote.text} />
+          ) : (
+            anchorLabel
+          )}
+        </p>
+      )}
       {body}
     </li>
+  );
+}
+
+/** The marks that open or close an override or an isolate. */
+const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * An orphaned comment's words in their sentence. They can come from a link: in an isolate of
+ * their own, and without marks that would leave it, they cannot reorder the rest.
+ */
+function LostWords({ slug, words }: { slug: string; words: string }) {
+  // No slug holds a control character (schema.ts), so the split finds the words' place only.
+  const [before, after] = m.anchor_quote({ quote: "\0", slug }).split("\0");
+  return (
+    <>
+      {before}
+      <bdi>{words.replace(BIDI_CONTROLS, "")}</bdi>
+      {after}
+    </>
   );
 }

@@ -479,32 +479,36 @@ describe("a comment on selected words (decision 208)", () => {
     const container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
-    act(() =>
-      root!.render(
-        h(CommentsPanel, {
-          isOpen: true,
-          onClose: () => {},
-          sheet: false,
-          api: { ...fakeApi(comments), add: added.mockReturnValue(true) },
-          index: {
-            ...index,
-            headings: [
-              ...index.headings,
-              { slug: "risks", title: "Risks", depth: 2, sectionId: "risks" },
-            ],
-            textUnder: () => text,
-          },
-          nodes: new Map(),
-          defaultAnchor: { kind: "heading", slug: "risks" },
-          focusAnchor: words,
-          focusComment: null,
-          onGoTo: () => {},
-          onShowWords: showWords,
-          onWordsDone: wordsDone,
-          sidecarName: "doc.comments.json",
-        }),
-      ),
-    );
+    const draw = (over: { focusComment?: { id: string } }) =>
+      act(() =>
+        root!.render(
+          h(CommentsPanel, {
+            isOpen: true,
+            onClose: () => {},
+            sheet: false,
+            api: { ...fakeApi(comments), add: added.mockReturnValue(true) },
+            index: {
+              ...index,
+              headings: [
+                ...index.headings,
+                { slug: "risks", title: "Risks", depth: 2, sectionId: "risks" },
+              ],
+              textUnder: () => text,
+            },
+            nodes: new Map(),
+            defaultAnchor: { kind: "heading", slug: "risks" },
+            focusAnchor: words,
+            focusComment: null,
+            onGoTo: () => {},
+            onShowWords: showWords,
+            onWordsDone: wordsDone,
+            sidecarName: "doc.comments.json",
+            ...over,
+          }),
+        ),
+      );
+    draw({});
+    return draw;
   }
   afterEach(() => {
     vi.clearAllMocks();
@@ -564,6 +568,55 @@ describe("a comment on selected words (decision 208)", () => {
     );
     await write("Hm.");
     expect(added).toHaveBeenCalledWith(lost, "Hm.");
+  });
+
+  test("pressing the words of an open comment shows it when the panel listed the resolved ones", async () => {
+    // Only open comments have words on the page: under Resolved the press seemed to do nothing.
+    const on = (id: string, resolved: boolean): DocComment => ({
+      id,
+      anchor: picked,
+      text: `About ${id}`,
+      created: 1,
+      updated: 1,
+      resolved,
+    });
+    const comments = [on("done", true), on("todo", false)];
+    const view = open(null, comments);
+    const list = () => document.querySelector(".docwalk-comments-list")!.textContent;
+    await userEvent.click(page.getByRole("radio", { name: /Resolved/ }));
+    expect(list()).toContain("About done");
+    view({ focusComment: { id: "todo" } });
+    expect(list()).toContain("About todo");
+    expect((document.activeElement as HTMLElement).dataset["comment"]).toBe("todo");
+  });
+
+  test("a lost quote cannot reorder the text around it", () => {
+    // It comes from a link or a file. An override in it ran on over "under #goals".
+    const lost: DocComment = {
+      id: "lost",
+      anchor: {
+        kind: "heading",
+        slug: "goals",
+        quote: { text: "gone\u2069\u202eexe.txt", before: "", after: "" },
+      },
+      text: "x",
+      created: 1,
+      updated: 1,
+      resolved: false,
+    };
+    open(null, [lost]);
+    const label = document.querySelector(".docwalk-comments-was")!;
+    const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+    let after = walker.nextNode() as Text;
+    while (!after.data.includes("under")) after = walker.nextNode() as Text;
+    const at = after.data.indexOf("under");
+    const x = [0, 1, 2, 3, 4].map((i) => {
+      const letter = document.createRange();
+      letter.setStart(after, at + i);
+      letter.setEnd(after, at + i + 1);
+      return letter.getBoundingClientRect().left;
+    });
+    expect(x).toEqual(x.toSorted((a, b) => a - b));
   });
 
   test("a comment shows its words as text, and pressing them goes there; an orphaned one says what it lost", async () => {
