@@ -251,3 +251,5 @@ The first release.
 - A follow screen stays on the presenter's slide. Its arrows, the arrow keys, a
   swipe beside the slide, the progress line and links between sections moved
   that screen alone.
+- The full-screen view of a diagram on a follow screen has no Sketch button.
+  It closed the view and did nothing.

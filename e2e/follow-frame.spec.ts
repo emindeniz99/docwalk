@@ -168,3 +168,13 @@ test("nothing on a follow screen takes it off the presenter's slide", async ({ c
   await follower.bringToFront();
   await expect(counter).toHaveText("3 / 3");
 });
+
+test("a diagram opened on a follow screen offers no sketch, which it could not open", async ({
+  context,
+}) => {
+  const { follower } = await follow(context, LINKED_DOC);
+  await slide(follower).locator(".docwalk-diagram").click();
+  const view = follower.getByRole("dialog");
+  await expect(view.getByRole("button", { name: "Close" })).toBeVisible();
+  await expect(view.getByRole("button", { name: "Open as sketch" })).toHaveCount(0);
+});
