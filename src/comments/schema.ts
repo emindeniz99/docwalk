@@ -63,9 +63,14 @@ const Timestamp = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(8.64
 
 const Id = v.pipe(v.string(), v.regex(/^[\w-]{1,64}$/));
 
-/** A display name (decision 97): plain text, no control characters, 1 to 40 characters. */
+/**
+ * A display name (decision 97): plain text, no control characters, 1 to 40 characters.
+ * Characters that turn the text around them are dropped and not refused (212): a file
+ * or a record that holds one keeps its comments.
+ */
 const AuthorSchema = v.pipe(
   v.string(),
+  v.transform((name) => name.replace(/\p{Bidi_Control}/gu, "")),
   v.trim(),
   v.minLength(1),
   v.maxLength(MAX_AUTHOR_CHARS),

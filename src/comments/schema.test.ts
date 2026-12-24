@@ -1,6 +1,7 @@
 import * as v from "valibot";
 import { describe, expect, test, vi } from "vitest";
 import {
+  cleanAuthor,
   DAMAGED_FILE,
   mergeKeepingLocal,
   mergeSets,
@@ -353,6 +354,14 @@ describe("the sidecar format with tombstones, names and diagram signatures", () 
       file([], { deleted: [{ id: "a", deleted: 3, text: "the deleted words" }] }),
     );
     expect(parsed.ok && parsed.deleted).toEqual([{ id: "a", deleted: 3 }]);
+  });
+
+  test("a name loses the characters that turn text around, and the comment stays", () => {
+    // U+202E after a name reverses what the page writes next to it. Hebrew and Arabic writers
+    // can have such characters in a name in good faith, so the file is read and not refused.
+    const parsed = parseCommentsText(file([{ ...comment(), author: "Reviewer\u202E A\u200F" }]));
+    expect(parsed.ok && parsed.comments[0]!.author).toBe("Reviewer A");
+    expect(cleanAuthor("\u202EA")).toBe("A");
   });
 
   test("an author name round-trips, and a comment without one stays without the key", () => {
