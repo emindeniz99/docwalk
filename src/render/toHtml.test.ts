@@ -253,3 +253,33 @@ describe("heading ids", () => {
     expect(html).toContain('<h4 id="user-content-in-a-list">In a list</h4>');
   });
 });
+
+describe("the document's definitions on one slide", () => {
+  test("a slide gets the ones it cites, those a cited footnote cites included", () => {
+    const root = parseMarkdown(
+      "See [the plan][p] and this.[^a]\n\n[p]: https://p.example/\n[q]: https://q.example/\n[^a]: Also [q].\n[^b]: Not cited.\n",
+    );
+    const html = nodesToHtml(root.children.slice(0, 1), { definitions: root.children.slice(1) });
+    expect(html).toContain('href="https://p.example/"');
+    expect(html).toContain('href="https://q.example/"');
+    expect(html).not.toContain("Not cited.");
+  });
+
+  test("a slide that cites none does not go through them all", () => {
+    // Every slide of a folder deck is given the definitions of all its files: 600 slides with
+    // 8,000 definitions took 13.6 s to render while each slide read each one.
+    let reads = 0;
+    const definitions = parseMarkdown(
+      Array.from({ length: 50 }, (_, i) => `[r${i}]: https://r.example/${i}\n`).join(""),
+    ).children;
+    for (const node of definitions) {
+      const { type } = node;
+      Object.defineProperty(node, "type", { enumerable: true, get: () => (reads++, type) });
+    }
+    const slide = parseMarkdown("Plain text.").children;
+    nodesToHtml(slide, { definitions });
+    const first = reads;
+    for (let i = 0; i < 20; i++) nodesToHtml(slide, { definitions });
+    expect(reads).toBe(first);
+  });
+});

@@ -1,5 +1,14 @@
 import type { Element, Root as HastRoot } from "hast";
-import type { Heading, Root, RootContent } from "mdast";
+import type {
+  Definition,
+  FootnoteDefinition,
+  FootnoteReference,
+  Heading,
+  ImageReference,
+  LinkReference,
+  Root,
+  RootContent,
+} from "mdast";
 import rehypeGithubAlert from "rehype-github-alert";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
@@ -258,6 +267,44 @@ export interface RenderContext extends HtmlOptions {
   footnotePrefix?: string;
 }
 
+const isDefinition = (node: RootContent): node is Definition | FootnoteDefinition =>
+  node.type === "definition" || node.type === "footnoteDefinition";
+const definitionKey = (type: string, identifier: string) =>
+  `${type.startsWith("footnote") ? "^" : ""}${identifier}`;
+const definitionMaps = new WeakMap<readonly RootContent[], Map<string, RootContent>>();
+
+/**
+ * The definitions `nodes` cite, those a cited footnote cites included. Every slide is given all of
+ * the document's: a folder deck of 200 files has thousands, and each slide would go through them.
+ */
+function citedDefinitions(
+  nodes: readonly RootContent[],
+  definitions: readonly RootContent[],
+): RootContent[] {
+  let byKey = definitionMaps.get(definitions);
+  if (!byKey) {
+    byKey = new Map();
+    for (const node of definitions) {
+      if (!isDefinition(node)) continue;
+      const key = definitionKey(node.type, node.identifier);
+      if (!byKey.has(key)) byKey.set(key, node);
+    }
+    definitionMaps.set(definitions, byKey);
+  }
+  const cited = new Set<RootContent>();
+  const queue: RootContent[] = [...nodes];
+  for (const from of queue) {
+    visit(from, ["linkReference", "imageReference", "footnoteReference"], (node) => {
+      const { type, identifier } = node as LinkReference | ImageReference | FootnoteReference;
+      const definition = byKey.get(definitionKey(type, identifier));
+      if (!definition || cited.has(definition)) return;
+      cited.add(definition);
+      queue.push(definition);
+    });
+  }
+  return [...cited];
+}
+
 /**
  * Render mdast nodes to HTML the way GitHub would:
  *
@@ -281,7 +328,7 @@ export function nodesToHtml(nodes: RootContent[], options: RenderContext = {}): 
   const { headingIds, definitions, footnotePrefix = "" } = options;
   let children = nodes;
   if (definitions) {
-    children = [...nodes.filter((n) => !definitions.includes(n)), ...definitions];
+    children = [...nodes.filter((n) => !isDefinition(n)), ...citedDefinitions(nodes, definitions)];
   }
   const root: Root = { type: "root", children };
   let hasRawHtml = false;
