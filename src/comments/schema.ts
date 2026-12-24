@@ -348,7 +348,8 @@ export function mergeSets(local: CommentSet, incoming: CommentSet): MergeResult 
 
 /**
  * A merge of a share link or a sidecar file that neither removes a comment
- * already here (decision 119) nor changes its text (decision 196). The
+ * already here (decision 119) nor changes its text (decision 196) or what it
+ * is about (decision 208). The
  * tombstones that would remove one are held back and returned, so the user
  * can apply them on purpose (`deleteHeld`); so is each incoming copy that
  * would replace the text of a comment here (`acceptOffers`). A copy whose
@@ -360,9 +361,15 @@ export function mergeKeepingLocal(
   incoming: CommentSet,
   refused: (copy: DocComment) => boolean = () => false,
 ): { merged: MergeResult | null; held: Tombstone[]; offered: DocComment[] } {
+  const mine = new Map(local.comments.map((c) => [c.id, c] as const));
+  // docwalk never moves a comment, so another anchor for one here, words included (208),
+  // is the sender's choice of what the reader's own text is about: the one here stays.
+  incoming = {
+    ...incoming,
+    comments: incoming.comments.map((c) => ({ ...c, anchor: mine.get(c.id)?.anchor ?? c.anchor })),
+  };
   const full = mergeSets(local, incoming);
   if (!full) return { merged: null, held: [], offered: [] };
-  const mine = new Map(local.comments.map((c) => [c.id, c] as const));
   const after = new Set(full.comments.map((c) => c.id));
   const gone = new Set(local.comments.filter((c) => !after.has(c.id)).map((c) => c.id));
   const changing = full.comments.filter((c) => {

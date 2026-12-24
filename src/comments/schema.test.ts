@@ -524,6 +524,31 @@ describe("a comment on selected words (decision 208)", () => {
 const keep = (local: DocComment[], comments: DocComment[], deleted: Tombstone[] = []) =>
   mergeKeepingLocal({ comments: local, deleted: [] }, { comments, deleted });
 
+test("a link or a file never says what a comment here is about (decisions 196 and 208)", () => {
+  // "Approved" on the heading must not become "Approved" on a sentence the sender picked.
+  const on = (text?: string) => ({
+    kind: "heading" as const,
+    slug: "terms",
+    ...(text ? { quote: { text, before: "", after: "" } } : {}),
+  });
+  const mine = comment({ anchor: on(), text: "Approved" });
+  for (const over of [{}, { text: "x", updated: 0 }, { updated: mine.updated + 1 }])
+    expect(
+      keep([mine], [{ ...mine, ...over, anchor: on("40%") }]).merged!.comments[0]!.anchor,
+    ).toEqual(on());
+  const words = comment({ anchor: on("4%"), text: "Approved" });
+  const swapped = keep([words], [{ ...words, updated: words.updated + 1, anchor: on("40%") }]);
+  expect(swapped.merged!.comments[0]!.anchor).toEqual(on("4%"));
+});
+
+test("a text the reader takes from a link comes without the link's anchor (decision 208)", () => {
+  // Both anchors would otherwise be asked for by one button that shows the text alone.
+  const mine = comment({ anchor: { kind: "heading", slug: "terms" }, text: "Mine" });
+  const theirs = { ...mine, updated: mine.updated + 1, text: "Theirs" };
+  const { offered } = keep([mine], [{ ...theirs, anchor: { kind: "heading", slug: "fees" } }]);
+  expect(offered).toEqual([theirs]);
+});
+
 describe("a link or a file changes no comment's text here without asking (decision 196)", () => {
   // A link is written by anyone and names any ids it likes. Merged by "last edit
   // wins" alone, it rewrote the text of a reviewer's comment without a word.
