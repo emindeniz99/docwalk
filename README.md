@@ -145,6 +145,10 @@ lists every settled design decision.
   with templates and zip import and export. In Chromium you can open a local
   folder instead: docwalk reloads files that change on disk and writes only
   when you save.
+- A folder of files as one deck: an ADR folder, or a design in several
+  files. Choose "Open files as one deck" in the folder's menu. A README goes
+  first, links between the files go to their slides, and the deck follows
+  edits to the files. The deck is read-only: open a file to edit or comment.
 - Share links: `?src=` and `?repo=` links for files on GitHub, or the whole
   document compressed into the link's fragment.
 - English and Turkish UI, switched in More actions › Language.

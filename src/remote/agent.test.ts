@@ -114,6 +114,25 @@ describe("answering an agent", () => {
     expect(await answerAgent(write("# Agent version\n", current), ctx)).toMatchObject({ ok: true });
   });
 
+  test("a document the presenter opens while the revision is computed is not overwritten", async () => {
+    // The hash takes a moment. A folder deck (decision 215) or another file opened in it is not
+    // the document the agent read, and a deck's text is in no file.
+    const base = await revisionOf("# Deck\n\n## One\n\nA.\n");
+    let allowed = true;
+    const deck = context({ allowEdits: () => allowed });
+    const toDeck = answerAgent(write("# Agent version\n", base), deck.ctx);
+    allowed = false;
+    expect(await toDeck).toMatchObject({ ok: false, error: "edits-off" });
+    expect(deck.ctx.refused).toHaveBeenCalledWith("claude-code");
+    expect(deck.ctx.apply).not.toHaveBeenCalled();
+
+    const file = context({ allowEdits: () => true });
+    const toFile = answerAgent(write("# Agent version\n", base), file.ctx);
+    file.setMarkdown("# Another file\n");
+    expect(await toFile).toMatchObject({ ok: false, error: "conflict" });
+    expect(file.ctx.apply).not.toHaveBeenCalled();
+  });
+
   test("while the document loads there is nothing to read or write", async () => {
     const { ctx, setMarkdown } = context({ allowEdits: () => true });
     setMarkdown(null);

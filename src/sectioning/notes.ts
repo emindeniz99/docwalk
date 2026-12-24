@@ -14,7 +14,7 @@ import type { SectionPlan } from "./sectionize";
  * list is checked against a comment's first word only; extend it here.
  */
 const TOOL_DIRECTIVE =
-  /^(?:prettier-ignore(?:-start|-end)?|markdownlint-\S+|eslint-\S+|textlint-\S+|cspell:\S+|\/?toc|tocstop)(?=\s|$)/i;
+  /^(?:docwalk:file|prettier-ignore(?:-start|-end)?|markdownlint-\S+|eslint-\S+|textlint-\S+|cspell:\S+|\/?toc|tocstop)(?=\s|$)/i;
 
 export function isToolDirective(text: string): boolean {
   return TOOL_DIRECTIVE.test(text.trim());
