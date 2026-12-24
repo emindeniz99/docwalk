@@ -645,9 +645,9 @@ describe("comments and pointing (decision 212)", () => {
       "a/1/2",
     ]) {
       const { message } = await failed(room.pointAt({ heading: "retries" }, "codex"));
-      expect(message, at).toContain("another slide");
-      expect(message, at).not.toContain(at);
-      expect(message, at).toContain("list_slides");
+      expect(message, `${at}`).toContain("another slide");
+      expect(message, `${at}`).not.toContain(at);
+      expect(message, `${at}`).toContain("list_slides");
     }
   });
 
