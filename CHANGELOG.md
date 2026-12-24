@@ -248,3 +248,6 @@ The first release.
 - A link to a file beside the document (`[notes](notes.md)`) no longer ends
   the talk. A click opened docwalk again on the sample; now the link shows its
   words, with the address in a tooltip.
+- A follow screen stays on the presenter's slide. Its arrows, the arrow keys, a
+  swipe beside the slide, the progress line and links between sections moved
+  that screen alone.

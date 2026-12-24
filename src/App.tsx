@@ -1139,6 +1139,7 @@ export function App() {
               onReady={onReady}
               fill={fill}
               agenda={follow ? followAgenda : agendaOn}
+              follow={follow}
             />
           ) : (
             <p className="docwalk-stage-wait">

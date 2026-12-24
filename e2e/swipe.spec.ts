@@ -123,8 +123,8 @@ test("the full-screen view and the map keep their own gestures", async ({ page }
   expect(new Set(actions)).toEqual(new Set(["none"]));
 });
 
-test("a swipe over the slide leaves a follower on the presenter's slide", async ({ context }) => {
-  // A follow screen has no navigation of its own (decision 113), and its deck does not say so.
+test("a swipe leaves a follower on the presenter's slide", async ({ context }) => {
+  // A follow screen has no navigation of its own (decisions 113 and 233).
   await fakeRelay(context);
   const presenter = await context.newPage();
   await ready(presenter, docLink("# Talk\n\nIntro.\n\n## One\n\nAlpha.\n\n## Two\n\nBeta.\n"));
@@ -139,6 +139,10 @@ test("a swipe over the slide leaves a follower on the presenter's slide", async 
   await expect(counter(follower)).toHaveText("1 / 3");
   const cdp = await context.newCDPSession(follower);
   await swipeOver(cdp, slide(follower).locator(".docwalk-slide-body"));
+  await follower.waitForTimeout(300);
+  await expect(counter(follower)).toHaveText("1 / 3");
+  // Nor beside the slide, which on an upright phone is most of the screen.
+  await drag(cdp, { x: 330, y: 780 }, -270, 0);
   await follower.waitForTimeout(300);
   await expect(counter(follower)).toHaveText("1 / 3");
 });

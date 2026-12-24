@@ -60,6 +60,8 @@ interface DeckProps {
   fill?: boolean;
   /** Add the agenda slide (decision 183); a switch rebuilds the deck. */
   agenda?: boolean;
+  /** A follow screen: the presenter alone turns the slides (decisions 113 and 233). */
+  follow?: boolean;
 }
 
 /** reveal.js margin, as a fraction of the stage: the card frame leaves a visible stage around the slide (DESIGN.md, Colors). */
@@ -105,7 +107,15 @@ function localizeRevealChrome(revealEl: HTMLElement): void {
  * with DOM APIs and handed to reveal.js, which mutates it freely; React
  * reconciling that subtree would fight reveal (decision 27).
  */
-export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = false }: DeckProps) {
+export function Deck({
+  plan,
+  locale,
+  onReport,
+  onReady,
+  fill = false,
+  agenda = false,
+  follow = false,
+}: DeckProps) {
   const host = useRef<HTMLDivElement>(null);
   const reveal = useRef<{ deck: InstanceType<typeof Reveal>; el: HTMLElement } | null>(null);
   // Read when a deck initializes, so a rebuild while presenting keeps the frame.
@@ -173,7 +183,7 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         const target = page ? fragmentTarget(page, href) : null;
         const address = fragmentAddress(href);
         if (target) focusTarget(target);
-        else if (address) controller?.goTo(address);
+        else if (address && !follow) controller?.goTo(address);
       }
     };
     // Diagrams, code blocks, tables and loaded images open the focus view (decision 87).
@@ -232,7 +242,9 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         respondToHashChanges: false,
         // reveal's "focused" mode only counts pointer presses, so Tab and the
         // Present button would leave the deck deaf to keys. Use real DOM focus.
-        keyboardCondition: () => revealEl.contains(document.activeElement),
+        // On a follow screen F alone is left (decision 225).
+        keyboardCondition: (event: KeyboardEvent) =>
+          revealEl.contains(document.activeElement) && (!follow || event.keyCode === 70),
         // Escape belongs to the app (pen off, then leave present mode). O
         // opens the app's own slide overview (keyboard navigable, named)
         // instead of reveal's. F puts the page in full screen, as Present does: reveal's F
@@ -251,7 +263,8 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         height: SLIDE_SIZE.height,
         ...frameOptions(revealEl, fillRef.current),
         center: false,
-        controls: true,
+        controls: !follow,
+        touch: !follow,
         progress: true,
         // The header already shows "n / total" and the slide address; reveal's
         // corner chip repeated it on top of the next arrow and the slide's corner.
@@ -320,7 +333,7 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
     };
     // `locale` is read through Paraglide while building; it and `lateFonts` are here to rebuild.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [built, locale, onReport, onReady, loadRemoteImages, agenda, lateFonts]);
+  }, [built, locale, onReport, onReady, loadRemoteImages, agenda, follow, lateFonts]);
 
   // Switching frames re-scales the slide in place; nothing is re-measured.
   useEffect(() => {

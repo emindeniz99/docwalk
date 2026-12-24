@@ -534,9 +534,6 @@ Later rounds:
     file already ask first; this text could go through the same question.
   - "Pasted · saved in this browser" shows in the header even when browser
     storage is blocked or full, or an earlier draft is being kept.
-  - On a follow screen the arrows on the slide, the arrow keys and a swipe
-    beside the slide move that screen alone until the presenter's next slide,
-    against decision 113.
   - Not verified: swipes on a real phone, iOS Safari first. The tests drive
     Chromium's touch input; Playwright cannot swipe in WebKit or Firefox.
 

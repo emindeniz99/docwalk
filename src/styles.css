@@ -227,6 +227,11 @@ a {
   background: var(--dw-color-stage-border);
 }
 
+/* A click on it turns the slides, which a follow screen leaves to the presenter (decision 233). */
+.docwalk-app[data-view="follow"] .docwalk-deck-host .reveal .progress {
+  pointer-events: none;
+}
+
 .docwalk-status {
   margin: 0;
   padding: var(--dw-space-xs) var(--dw-space-xl) var(--dw-space-sm);
