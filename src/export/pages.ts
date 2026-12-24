@@ -2,7 +2,7 @@ import DOMPurify, { type Config } from "dompurify";
 import { isBoardAddress } from "../annotate/board";
 import { marksOverlay } from "../annotate/markSvg";
 import { unmarkFocusTargets } from "../deck/focusTargets";
-import { inTime } from "../deck/measure";
+import { inTime, unframeLoading } from "../deck/measure";
 import { rewriteCssUrls } from "./cssText";
 import { m } from "../paraglide/messages.js";
 import {
@@ -133,6 +133,8 @@ export function prepareSlide(el: HTMLElement, policy: ResourcePolicy): HTMLEleme
       host.removeAttribute(attr);
   }
   for (const img of el.querySelectorAll("img")) {
+    // The export waits for the image itself and says what did not come (decision 221).
+    unframeLoading(img);
     img.removeAttribute("srcset");
     img.removeAttribute("data-docwalk-src");
     // Nothing loads a blocked image in an export, so it stops being a button.
