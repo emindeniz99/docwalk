@@ -209,6 +209,8 @@ export function quoteOf(
     let end = -1;
     for (const { at, length, node, offset } of shown.pieces) {
       if (!node || !range.intersectsNode(node)) continue;
+      // A drag past the slide's edge runs over the slides after it, which nobody sees.
+      if (node.parentElement?.closest("[hidden], [inert]")) continue;
       const from = node === range.startContainer ? range.startOffset : 0;
       const to = node === range.endContainer ? range.endOffset : node.length;
       const low = Math.max(offset, from);

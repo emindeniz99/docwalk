@@ -228,6 +228,14 @@ describe("taking and showing the words", () => {
     expect(shown(stage, index, "rows", across.quote!)).toEqual([lastRow, nextRow]);
   });
 
+  test("a selection that runs past a slide's edge stops at the slides nobody sees", async () => {
+    const { stage, index } = await render("## A\n\nFirst words.\n\n---\n\nUnseen words.\n");
+    stage.querySelectorAll<HTMLElement>("[data-docwalk-id]")[1]!.hidden = true;
+    const range = select(stage, "words");
+    range.setEndAfter(stage);
+    expect(quoteOf(range, stage, index)?.quote?.text).toBe("words.");
+  });
+
   test("a control character near the words does not make the comment unreadable", async () => {
     // Terminal output has them. The schema refuses one, and with it the comment or the whole link.
     const { article, index } = await render(
