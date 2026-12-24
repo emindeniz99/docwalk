@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { docLink, ready } from "./helpers";
+import { docLink, ready, SHORT_DOC } from "./helpers";
 
 /**
  * The header and the stage at the two widths the app is designed for
@@ -39,6 +39,27 @@ test("at 1280 px the header holds Edit, Document and Map without widening the pa
     clientWidth: document.documentElement.clientWidth,
   }));
   expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+});
+
+// Between a phone and a laptop the actions did not fit their row: "Map" ("Harita") was cut off, and
+// under 720 px, and at 320 px, the last buttons stood past the edge of the window.
+test("on a narrow window every header action is whole, in both languages", async ({ page }) => {
+  await ready(page, docLink(SHORT_DOC));
+  for (const locale of ["en", "tr"]) {
+    await page.evaluate((l) => localStorage.setItem("docwalk.locale", l), locale);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await expect(page.locator(".docwalk-export-trigger")).toBeEnabled();
+    for (const width of [320, 641, 720, 768]) {
+      await page.setViewportSize({ width, height: 800 });
+      const buttons = page.locator(".docwalk-toolbar button:visible");
+      for (const button of await buttons.all())
+        await expect(button, `${locale} ${width}`).toBeInViewport({ ratio: 1 });
+      const group = page.locator(".docwalk-toolbar .docwalk-segmented");
+      const cut = await group.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(cut, `${locale} ${width}`).toBeLessThanOrEqual(0);
+    }
+  }
 });
 
 // At 1440 px the label did not give way, and "Ctrl K" stood on the button's border and past it.

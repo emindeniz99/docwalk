@@ -253,3 +253,6 @@ The first release.
   that screen alone.
 - The full-screen view of a diagram on a follow screen has no Sketch button.
   It closed the view and did nothing.
+- In a window 641 to 768 px wide the header shows all of its actions: the
+  Map choice was cut off, in Turkish and in English, and the last buttons
+  stood past the window's edge, as they did at 320 px.

@@ -910,6 +910,8 @@ section[data-docwalk-id] {
 
 .docwalk-toolbar-actions {
   display: flex;
+  /* One more row before the view group is cut off or a button leaves the window. */
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--dw-space-sm);
 }
