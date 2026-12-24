@@ -73,6 +73,7 @@ export function RecordPart({
   const capture = useRef<Capture | null>(null);
   // Counts the dialog's askings, so an answer that comes after it closed is let go of.
   const asking = useRef(0);
+  const waiting = useRef<AbortController | null>(null);
   const live = useRef({ presenting, title });
   useEffect(() => {
     live.current = { presenting, title };
@@ -83,6 +84,7 @@ export function RecordPart({
     const taken = capture.current;
     capture.current = null;
     asking.current++;
+    waiting.current?.abort();
     return taken;
   }, []);
   /** Lets go of a capture that recorded nothing yet, and starts over. */
@@ -121,6 +123,8 @@ export function RecordPart({
       if (recording) return void save(by);
       // Stop sharing between the prompts and the start: back to the question.
       drop();
+      // Once Start is pressed the dialog is gone, and the presenter would talk on unrecorded.
+      if (!isOpen) return setNotice({ message: m.record_nothing(), tone: "error" });
       setProblem(by === "microphone" ? m.record_mic_missing() : m.record_tab_refused());
     };
   });
@@ -129,10 +133,19 @@ export function RecordPart({
     const deck = stage();
     if (!deck) return;
     const turn = ++asking.current;
+    const wait = new AbortController();
+    waiting.current = wait;
     setPhase("asking");
     setProblem(null);
     try {
-      const opened = await openCapture(deck, (by) => ended.current(by));
+      const opened = await openCapture(
+        deck,
+        {
+          onEnded: (by) => ended.current(by),
+        },
+        wait.signal,
+      );
+      waiting.current = null;
       if (asking.current !== turn) return void opened.finish();
       capture.current = opened;
       setPhase("ready");
@@ -185,7 +198,7 @@ export function RecordPart({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [recording]);
 
-  useEffect(() => () => void capture.current?.finish(), []);
+  useEffect(() => () => void take()?.finish(), [take]);
 
   const close = (open: boolean) => {
     if (!open) {

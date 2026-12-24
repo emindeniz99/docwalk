@@ -34,6 +34,11 @@ export class RecordError extends Error {
 /** What ended by itself: the tab (the browser's Stop sharing), the microphone, or the recorder. */
 export type EndedBy = "tab" | "microphone" | "recorder";
 
+export interface CaptureEvents {
+  /** The tab, the microphone or the recorder ended by itself. */
+  onEnded: (by: EndedBy) => void;
+}
+
 export interface Walkthrough {
   blob: Blob;
   extension: "mp4" | "webm";
@@ -70,11 +75,13 @@ const named = (error: unknown, ...names: string[]) =>
 
 /**
  * Asks for this tab, then for the microphone, and lets go of everything when
- * either is refused. `onEnded` hears a track that ends by itself.
+ * either is refused, or when `signal` says that nobody waits for the answers
+ * any more.
  */
 export async function openCapture(
   stage: Element,
-  onEnded: (by: EndedBy) => void,
+  { onEnded }: CaptureEvents,
+  signal: AbortSignal,
 ): Promise<Capture> {
   const options: TabOptions = {
     video: { frameRate: FPS },
@@ -98,10 +105,13 @@ export async function openCapture(
     if (!picture.restrictTo) throw new RecordError("other-surface");
     await picture.restrictTo(target);
   };
+  // The microphone's prompt can stay unanswered; the tab must not stay captured behind it.
+  signal.addEventListener("abort", letGo);
   try {
     await restrict(stage).catch(() => {
       throw new RecordError("other-surface");
     });
+    if (signal.aborted) throw new RecordError("tab-refused");
     const voice = await navigator.mediaDevices
       .getUserMedia({ audio: true })
       .catch((error: unknown) => {
@@ -109,6 +119,9 @@ export async function openCapture(
         throw named(error, "NotAllowedError") ? new RecordError("mic-refused") : error;
       });
     tracks.push(...voice.getAudioTracks());
+    // Stop sharing, pressed while the microphone was asked for: nobody heard it, and the file
+    // would have no picture.
+    if (picture.readyState === "ended") throw new RecordError("tab-refused");
   } catch (error) {
     letGo();
     throw error;
@@ -144,9 +157,12 @@ export async function openCapture(
       await new Promise(requestAnimationFrame);
   };
 
+  let over = false;
   let end: (() => Promise<Walkthrough | null>) | null = null;
   const record = async () => {
     await caughtUp();
+    // Let go of meanwhile: a recorder started now would run on with nobody to stop it.
+    if (over) return;
     // The element changes size (the card frame, full screen left) and an H.264 MP4 breaks at the
     // first new frame size, so the picture is fitted into a canvas that keeps one.
     const canvas = document.createElement("canvas");
@@ -202,6 +218,7 @@ export async function openCapture(
   };
 
   const finish = async () => {
+    over = true;
     // The tracks go last: a recorder that loses them first can drop what it has not written yet.
     const file = await end?.();
     letGo();

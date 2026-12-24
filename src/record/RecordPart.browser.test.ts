@@ -32,6 +32,8 @@ let saved: string[] = [];
 let setPresenting: (on: boolean) => void = () => {};
 /** The palette's way to stop, while a recording runs. */
 let stopRecording: (() => void) | null = null;
+/** Keeps the tab's pictures coming, as a real capture does. */
+let painting: ReturnType<typeof setInterval> | undefined;
 
 /** A tab track as Chromium makes one: it can be restricted when it is this very tab. */
 function tabTrack({ own = true } = {}): MediaStreamTrack {
@@ -39,7 +41,7 @@ function tabTrack({ own = true } = {}): MediaStreamTrack {
   canvas.width = 320;
   canvas.height = 180;
   const context = canvas.getContext("2d")!;
-  context.fillRect(0, 0, 320, 180);
+  painting = setInterval(() => context.fillRect(0, 0, 320, 180), 50);
   const [track] = canvas.captureStream(30).getVideoTracks();
   return Object.assign(track!, {
     restrictTo: async (target: { element: Element }) => {
@@ -81,7 +83,11 @@ function Harness() {
     "div",
     null,
     h("span", { ref: setSlot }),
-    h("div", { className: "docwalk-deck" }, h("div", { className: "reveal", tabIndex: 0 })),
+    h(
+      "div",
+      { className: "docwalk-deck", style: { width: 320, height: 180 } },
+      h("div", { className: "reveal", tabIndex: 0 }),
+    ),
     h(RecordPart, {
       isOpen,
       onOpenChange: setOpen,
@@ -119,6 +125,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  clearInterval(painting);
   await act(async () => root?.unmount());
   root = null;
   vi.restoreAllMocks();
@@ -222,6 +229,40 @@ describe("before the talk", () => {
     await settled(() => expect(microphone.readyState).toBe("ended"));
     expect(tab.readyState).toBe("ended");
   });
+
+  test("Cancel lets go of the tab at once, also while the microphone's prompt goes unanswered", async () => {
+    // The browser keeps that prompt up for as long as nobody answers it.
+    ask.microphone.mockImplementation(() => new Promise<MediaStream>(() => {}));
+    await press("Continue");
+    await settled(() => expect(ask.microphone).toHaveBeenCalled());
+    await press("Cancel");
+    expect(tab.readyState).toBe("ended");
+  });
+
+  test("Stop sharing while the microphone is asked for is said, not recorded as a talk without a picture", async () => {
+    ask.microphone.mockImplementation(async () => {
+      tab.stop();
+      return voice();
+    });
+    await press("Continue");
+    await said(/not allowed to record/);
+    expect(microphone.readyState).toBe("ended");
+    await expect.element(button("Start recording")).not.toBeInTheDocument();
+  });
+
+  test("a capture that ends between Start and the first picture is said, and no recorder is left running", async () => {
+    // The dialog is closed by then: without a notice the presenter talks on, unrecorded.
+    const started = vi.spyOn(MediaRecorder.prototype, "start");
+    await ready();
+    // A stage of another shape than the picture, so the start waits for a new one.
+    document.querySelector<HTMLElement>(".docwalk-deck")!.style.cssText = "width:90px;height:300px";
+    await press("Start recording");
+    await act(async () => tab.dispatchEvent(new Event("ended")));
+    expect(notices.at(-1)).toMatchObject({ tone: "error" });
+    expect([tab.readyState, microphone.readyState]).toEqual(["ended", "ended"]);
+    await new Promise((resolve) => setTimeout(resolve, 2300));
+    expect(started).not.toHaveBeenCalled();
+  });
 });
 
 describe("during and after the talk", () => {
@@ -232,7 +273,10 @@ describe("during and after the talk", () => {
     await settled(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatch(/^ledger-redesign\.(mp4|webm)$/);
     expect([tab.readyState, microphone.readyState]).toEqual(["ended", "ended"]);
-    expect(notices.at(-1)).toEqual({ message: `Recording saved: ${saved[0]}`, tone: "info" });
+    expect(notices.at(-1)).toMatchObject({
+      message: `Recording saved: ${saved[0]}`,
+      tone: "info",
+    });
     // The presenter goes on with the keys: focus is on the deck, not lost with the button.
     expect(document.activeElement).toBe(document.querySelector(".reveal"));
     expect(stopRecording).toBeNull();
@@ -285,8 +329,8 @@ describe("during and after the talk", () => {
     await recording();
     expect(leave()).toBe(true);
     await press("Stop recording");
-    await settled(() => expect(saved).toHaveLength(1));
-    expect(leave()).toBe(false);
+    await settled(() => expect(leave()).toBe(false));
+    expect(saved).toHaveLength(1);
   });
 });
 
