@@ -210,8 +210,8 @@ describe("the selection", () => {
   });
 
   test("does not replace the words in hand from the box the comment is written in", async () => {
-    // Firefox keeps the page's selection while a text box has the focus, and AltGr+M, which
-    // types µ on some keyboards, reads as Ctrl+Alt+M on Windows.
+    // A script or a screen reader can select words on the page while the box has the focus, and
+    // AltGr+M, which types µ on some keyboards, reads as Ctrl+Alt+M on Windows.
     await show();
     select("every entry");
     const box = document.createElement("textarea");
