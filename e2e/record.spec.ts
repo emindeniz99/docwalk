@@ -271,7 +271,7 @@ test("the file plays, with the voice, the slides in turn and a focus view, and n
       seen.map(({ screen }) => screen),
     );
     expect([played.width, played.height]).toEqual([1920, 1080]);
-    // As long as the talk: a still slide sends no frames, and the picture must not end there.
+    // As long as the talk, picture and voice.
     const talk = seen.at(-1)!.at + 0.7;
     expect(played.seconds).toBeGreaterThan(talk);
     expect(played.heard).toBeGreaterThan(talk);
@@ -368,13 +368,8 @@ test("a browser that cannot keep notices out of the picture does not offer to re
   await expect(page.getByRole("menuitem", { name: "Record a walkthrough" })).toHaveCount(0);
 });
 
-test("the recorder runs on this engine once its capture is stood in for", async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName === "webkit", "Playwright's WebKit has no MediaRecorder to run");
-  // Nobody reaches this on Firefox today. It keeps the flow, the canvas and the choice
-  // of file type honest for the day it ships Element Capture.
+/** A capture and a microphone made in the page, for the engines and tests that have no real one. */
+async function standInCapture(page: Page) {
   await page.addInitScript(() => {
     const shown: string[] = [];
     Object.assign(window, {
@@ -413,6 +408,16 @@ test("the recorder runs on this engine once its capture is stood in for", async 
     if (!navigator.mediaDevices)
       Object.defineProperty(navigator, "mediaDevices", { value: devices });
   });
+}
+
+test("the recorder runs on this engine once its capture is stood in for", async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName === "webkit", "Playwright's WebKit has no MediaRecorder to run");
+  // Nobody reaches this on Firefox today. It keeps the flow, the canvas and the choice
+  // of file type honest for the day it ships Element Capture.
+  await standInCapture(page);
   const accessible = async () => {
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(
@@ -437,4 +442,33 @@ test("the recorder runs on this engine once its capture is stood in for", async 
   expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual([
     "docwalk-deck",
   ]);
+});
+
+test("the presenting bar keeps one row with the Stop button in it, three-digit counters too", async ({
+  page,
+  browserName,
+}) => {
+  // Two rows cover a line more of the slide each time the bar shows (decision 133).
+  test.skip(browserName === "webkit", "Playwright's WebKit has no MediaRecorder to run");
+  await standInCapture(page);
+  await page.addInitScript(() => {
+    localStorage.setItem("docwalk.keepPresentControls", "true");
+    // In a window: the browser does not resize one that is full screen.
+    Element.prototype.requestFullscreen = () => Promise.reject(new TypeError("refused here"));
+  });
+  const sections = Array.from({ length: 129 }, (_, i) => `## Section ${i + 1}\n\nText.\n`);
+  await ready(page, docLink(`# Big\n\n${sections.join("\n")}`));
+  await page.locator(".docwalk-outline-item", { hasText: "Section 127" }).click();
+  await expect(page.locator(".docwalk-preview-head strong")).toHaveText("128 / 130");
+  await startRecording(page);
+  for (const width of [1000, 1030, 1060, 1130, 1240]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(page.getByRole("button", { name: "Stop recording" })).toBeVisible();
+    const tops = await page
+      .locator(".docwalk-preview-head button:visible")
+      .evaluateAll((buttons) => buttons.map((b) => Math.round(b.getBoundingClientRect().top)));
+    expect(new Set(tops).size, `one row at ${width} px: ${tops.join(" ")}`).toBe(1);
+  }
+  // Exit gives up its word for the room, never its name.
+  await expect(page.getByRole("button", { name: /^Exit/ })).toBeVisible();
 });

@@ -110,3 +110,36 @@
   --fg: var(--dw-color-stage-ink);
   --border-strong: var(--dw-color-stage-border);
 }
+
+/*
+ * With Stop the bar needs 56 px more, so it takes the narrow bar's tighter form
+ * (decision 133, styles.css) earlier: Exit as an icon and smaller gaps keep it
+ * on one row, also with three-digit counters.
+ */
+@container docwalk-present-pane (1000px <= width < 1300px) {
+  .docwalk-app[data-view="present"] .docwalk-preview-head:has(.docwalk-record-stop) {
+    column-gap: var(--dw-space-sm);
+    padding-inline: var(--dw-space-md);
+  }
+
+  .docwalk-app[data-view="present"] .docwalk-record-slot:not(:empty) ~ .docwalk-exit {
+    justify-content: center;
+    width: var(--dw-space-target);
+    min-width: var(--dw-space-target);
+    padding: 0;
+  }
+
+  .docwalk-record-slot:not(:empty) ~ .docwalk-exit > .docwalk-exit-icon {
+    display: block;
+  }
+
+  /* Out of sight, still the button's name; the tooltip shows it (App.tsx). */
+  .docwalk-record-slot:not(:empty) ~ .docwalk-exit > .docwalk-exit-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
