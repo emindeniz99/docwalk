@@ -75,6 +75,7 @@ import {
 } from "./url/useUrlSync";
 import { m } from "./paraglide/messages.js";
 import { DeckBanner, DeckFiles } from "./workspace/DeckFiles";
+import { DraftsPanel } from "./workspace/DraftsPanel";
 import { FilesPanel } from "./workspace/FilesPanel";
 import { useWorkspace } from "./workspace/useWorkspace";
 import type { MapHandle, MapRequest } from "./map/MapView";
@@ -751,7 +752,7 @@ export function App() {
       <span className="docwalk-source-label">{m.app_sample_banner()}</span>
     </p>
   ) : (
-    <SourceBanner source={doc.source} unsaved={inputs.draftAvailable} />
+    <SourceBanner source={doc.source} draftSave={inputs.draftSave} />
   );
 
   const followTheme = (
@@ -774,6 +775,7 @@ export function App() {
       </Button>
       <span className="docwalk-document-bar-section">{current?.title ?? ""}</span>
       <OutlineSheet isOpen={outlineOpen} onOpenChange={setOutlineOpen}>
+        <DraftsPanel workspace={workspace} />
         {workspace.available && <FilesPanel workspace={workspace} />}
         <Outline
           slides={outlined.slides}
@@ -890,7 +892,7 @@ export function App() {
           <SourceBanner
             source={null}
             confirm={inputs.confirm}
-            onLoad={() => void inputs.confirmLoad()}
+            onLoad={() => workspace.guard(() => void inputs.confirmLoad())}
             onCancel={inputs.cancelConfirm}
           />
         )}
@@ -916,6 +918,7 @@ export function App() {
         {/* Presenting the map shows its pane alone (decision 154): no outline, no sheet. */}
         {view !== "present" && !follow && !outlineSheet && !mapPresented && (
           <aside className="docwalk-sidebar">
+            <DraftsPanel workspace={workspace} />
             {workspace.available && <FilesPanel workspace={workspace} />}
             <Outline
               slides={outlined.slides}

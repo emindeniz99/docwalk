@@ -373,7 +373,7 @@ describe("document identity", () => {
   });
 
   test("a workspace file is keyed by its root and path, so an edit and a reload keep its comments", () => {
-    // Workspace files skip the draft slot (and its alias); a content key
+    // A workspace file is no draft and has no alias; a content key
     // would change with every saved edit and strand the comments.
     expect(sourceKey({ kind: "workspace", root: "opfs", path: "talks/plan.md" })).toBe(
       "workspace:opfs:talks/plan.md",

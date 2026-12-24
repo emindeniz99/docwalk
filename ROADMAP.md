@@ -523,17 +523,20 @@ Later rounds:
   - A file deleted on disk and saved again comes back with `\n` line endings
     and no byte order mark.
   - A switch between CodeMirror and Monaco starts a new undo history.
-  - The draft slot is still one for all tabs. A list of drafts would need
-    names and a way to delete them.
+
+- Done 2026-12-24 (`feat/drafts`, decisions 237 to 239; they wait for the
+  owner): a list of drafts in place of the one slot. Tests:
+  `src/share/draft.browser.test.ts`, `e2e/drafts.spec.ts` (three engines).
+  Open:
+  - Deleting a draft leaves its comments and saved marks in the browser. Two
+    drafts can share them (after a paste over a whole draft, or two tabs on
+    one draft), so a delete has to ask who else uses the key.
+  - An agent that rewrites most of a document on each write leaves a draft of
+    each version, and 30 drafts is the limit.
+  - The slot of before (`docwalk.draft`) is still read, for old browsers'
+    text and because `docwalk-check` hands its document over in it.
 
 - Left open by the bug hunt of 2026-12-24 (`fix/bug-hunt`):
-  - Text typed while an earlier draft is being kept is saved nowhere, and a
-    notice says so once. The next document that replaces it (a file, a drop,
-    a link, a workspace file, a folder deck, "Open draft"), a reload or a
-    closed tab drops it with no question. Unsaved edits of a local folder's
-    file already ask first; this text could go through the same question.
-  - "Pasted · saved in this browser" shows in the header even when browser
-    storage is blocked or full, or an earlier draft is being kept.
   - Not verified: swipes on a real phone, iOS Safari first. The tests drive
     Chromium's touch input; Playwright cannot swipe in WebKit or Firefox.
 
