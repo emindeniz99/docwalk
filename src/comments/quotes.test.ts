@@ -106,17 +106,21 @@ describe("finding the words again", () => {
     expect(findQuote(copied, quote)).toBeNull();
   });
 
-  test("strings built to be slow are not", () => {
-    // A link of 4 kB can carry this text and 500 such quotes; `indexOf` took 25 ms for each search.
-    const text = "a".repeat(200_000);
-    const start = performance.now();
-    for (let i = 0; i < 200; i++)
-      findQuote(text, {
-        text: `b${"a".repeat(299)}`,
-        before: "a".repeat(63),
-        after: "a".repeat(63),
-      });
-    expect(performance.now() - start).toBeLessThan(4000);
+  test("strings built to be slow take no longer than others", () => {
+    // A link of 4 kB can carry this text and 500 such quotes; `indexOf` compares the quote again
+    // at every character, 300 times the work. Compared with a harmless text, so a busy machine
+    // slows both; the fastest of five runs each.
+    const quote = { text: `b${"a".repeat(299)}`, before: "a".repeat(63), after: "a".repeat(63) };
+    const cost = (text: string) =>
+      Math.min(
+        ...Array.from({ length: 5 }, () => {
+          const start = performance.now();
+          expect(findQuote(text, { ...quote })).toBeNull();
+          return performance.now() - start;
+        }),
+      );
+    const harmless = cost("one two ".repeat(25_000));
+    expect(cost("a".repeat(200_000))).toBeLessThan(20 * harmless);
   });
 
   test("what one document may cost is capped, and the quotes past the cap wait for the next edit", () => {
