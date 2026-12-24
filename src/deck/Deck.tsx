@@ -119,6 +119,8 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
   const [lateFonts, setLateFonts] = useState(0);
   // Set when a rebuild tears down a deck that had keyboard focus, so the new one takes it.
   const hadFocus = useRef(false);
+  // Set when a rebuild tears down a deck whose screen was black (B or .), so the new one's is too.
+  const wasBlack = useRef(false);
   useEffect(() => {
     if (plan === built) return;
     const timer = setTimeout(() => setBuilt(plan), REBUILD_DELAY_MS);
@@ -150,6 +152,13 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
     // the focused element and left focus on <body>: the clicker went dead.
     if (hadFocus.current) revealEl.focus({ preventScroll: true });
     hadFocus.current = false;
+    // reveal.js reads this class as "paused" and makes the cover itself once it starts.
+    const cover = document.createElement("div");
+    if (wasBlack.current) {
+      revealEl.classList.add("paused");
+      cover.className = "pause-overlay";
+      revealEl.append(cover);
+    }
 
     let controller: DeckController | null = null;
     const onClick = (event: Event) => {
@@ -215,6 +224,7 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
       // Marks go on the finished pages, so the pagination probes never carry them.
       markFocusTargets(slidesEl);
 
+      cover.remove();
       deck = new Reveal(revealEl, {
         embedded: true,
         hash: false,
@@ -225,8 +235,18 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         keyboardCondition: () => revealEl.contains(document.activeElement),
         // Escape belongs to the app (pen off, then leave present mode). O
         // opens the app's own slide overview (keyboard navigable, named)
-        // instead of reveal's.
-        keyboard: { 27: () => undefined, 79: () => undefined },
+        // instead of reveal's. F puts the page in full screen, as Present does: reveal's F
+        // takes the deck alone, which hides Exit, the tools, the palette and every dialog, and
+        // the next rebuild, which removes that deck, ended the talk.
+        keyboard: {
+          27: () => undefined,
+          79: () => undefined,
+          70: () => void document.documentElement.requestFullscreen?.().catch(() => undefined),
+        },
+        // Its help (? and F1) is in English, lists keys docwalk changed, and only a mouse closes
+        // it; its jump box (G) has no style here, so it takes the keys unseen.
+        help: false,
+        jumpToSlide: false,
         width: SLIDE_SIZE.width,
         height: SLIDE_SIZE.height,
         ...frameOptions(revealEl, fillRef.current),
@@ -240,6 +260,12 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         // The app hides the idle cursor (decision 210): only while presenting, and over
         // links and diagrams too, which reveal's own version leaves out.
         hideInactiveCursor: false,
+        // On by default: reveal takes focus to <body> each time the reader comes back to the tab.
+        // The editor lost its caret there, so what was typed next was lost, and the clicker went dead.
+        focusBodyOnPageVisibilityChange: false,
+        // On by default: reveal runs a message from any window as a call of its API and checks no
+        // origin, so a page that opened docwalk could turn the slides or load a remote image.
+        postMessage: false,
         // reveal switches to its scroll view when the deck is 435px wide or
         // less (a phone, a narrow preview pane): every slide stacked at full
         // size. Pages are measured for the 1280x720 stage, so keep scaling it.
@@ -286,6 +312,7 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
       stopClickToLoad();
       onReady?.(null);
       hadFocus.current = revealEl.contains(document.activeElement);
+      wasBlack.current = revealEl.classList.contains("paused");
       window.removeEventListener("resize", onResize);
       if (reveal.current?.deck === deck) reveal.current = null;
       deck?.destroy();

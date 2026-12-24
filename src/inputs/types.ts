@@ -9,7 +9,8 @@ import type { HeadingDepth } from "../sectioning/sectionize";
 export type DocumentSource =
   | { kind: "sample" }
   | { kind: "paste" }
-  | { kind: "file"; name: string }
+  /** `edited`: changed here since it was opened, so the copy on disk is not this text. */
+  | { kind: "file"; name: string; edited?: true }
   /** `?src=<url>`: raw.githubusercontent.com and gist load directly; other origins need a confirmation. */
   | { kind: "url"; url: string; trusted: boolean }
   /** `?repo=<owner>/<name>&path=<path>[&ref=<ref>]`: GitHub contents API, with a token for private repos. */

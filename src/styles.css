@@ -107,6 +107,8 @@ a {
   overflow: clip;
   /* header, banners (source prompt, notices), main, status bar */
   grid-template-rows: auto auto 1fr auto;
+  /* An auto column is as wide as the longest title, which never wraps, and the app clips the rest. */
+  grid-template-columns: minmax(0, 1fr);
   height: 100dvh;
   /*
    * The viewport covers the whole screen (viewport-fit=cover, index.html),
@@ -342,6 +344,23 @@ section[data-docwalk-id] {
   font-size: 0.6em;
   line-height: var(--dw-type-mono-line-height);
   overflow: auto;
+}
+
+/*
+ * reveal.js says `pan-y` on the deck, so that a sideways swipe is its own and turns the slide. A
+ * box that can scroll starts afresh, so the browser took a swipe over the slide's text for a pan
+ * and cancelled it: on a phone only the stage beside the slide turned it. What is too wide for
+ * the slide (`markWide` in pages.ts) still scrolls under the finger. Not on a follow screen,
+ * which has no navigation of its own (decision 113).
+ */
+.docwalk-app:not([data-view="follow"])
+  .docwalk-deck-host
+  .docwalk-slide-body:not([data-docwalk-wide]),
+.docwalk-app:not([data-view="follow"])
+  .docwalk-deck-host
+  .docwalk-slide-body:not([data-docwalk-wide])
+  :is(pre, .docwalk-math-display, .docwalk-diagram):not([data-docwalk-wide]) {
+  touch-action: pan-y;
 }
 
 /* A diagram that failed to render says so in the same yellow note as an overflow (DESIGN.md, Note). */
