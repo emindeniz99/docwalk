@@ -205,3 +205,6 @@ The first release.
   until a reload lost the text.
 - Undo still works after a look at the document view, the map or the slides,
   in both editors.
+- A long address or identifier breaks at the end of the line on slides, on
+  the map and in the document view. It used to run off the page. Tables keep
+  their words whole.
