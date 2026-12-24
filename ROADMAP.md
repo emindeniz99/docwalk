@@ -1238,7 +1238,7 @@ then code.
      the device's font.
 6. Preview 2026-12-24 (decision 214; waits for the owner): **a diagram that
    ends its page fills it.** It grows into the free height below it, up to
-   labels of the slide's text size. Tests: 14 more in
+   labels of the slide's text size. Tests: 13 more in
    `src/deck/columns.browser.test.ts`, 1 each in `e2e/columns.spec.ts` and
    `markKeys.browser.test.ts`.
 
