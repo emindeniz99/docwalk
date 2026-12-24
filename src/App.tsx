@@ -522,6 +522,7 @@ export function App() {
 
   const { diagnostics, onCursorLine, onBrowse } = useEditorSync({
     controller,
+    documentId: inputs.openedId,
     plan,
     slides,
     sectionLines,

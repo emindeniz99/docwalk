@@ -211,3 +211,5 @@ The first release.
   library's own over a talk.
 - A table wider than the slide splits by its height and no longer into one
   slide per row, and a list with one long address stays on one slide.
+- A document opens on its first slide. The preview kept following the line the
+  cursor had in the document before it, and opened the next one in the middle.

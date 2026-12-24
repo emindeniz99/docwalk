@@ -12,6 +12,7 @@ import type { EditorDiagnostic } from "./types";
  */
 export function useEditorSync({
   controller,
+  documentId,
   plan,
   slides,
   sectionLines,
@@ -19,6 +20,8 @@ export function useEditorSync({
   locale,
 }: {
   controller: DeckController | null;
+  /** Changes when another document is shown (useDocument's `openedId`). */
+  documentId: number;
   plan: SectionPlan;
   slides: SlideInfo[];
   sectionLines: Map<string, number>;
@@ -55,11 +58,18 @@ export function useEditorSync({
   // again then, and followed if its section is not the one followed last
   // (so a level switch or a write elsewhere leaves a browsed preview alone).
   // `browsed`: the reader chose a section since, which a rebuild under way does not undo.
-  const cursor = useRef<{ line: number; section: string | null; browsed: boolean } | null>(null);
+  // `doc`: whose line it is. Another document opens on its first slide, and its editor on line 1
+  // with no report; the last document's line would name some section in the middle of it.
+  const cursor = useRef<{
+    doc: number;
+    line: number;
+    section: string | null;
+    browsed: boolean;
+  } | null>(null);
   const followCursor = useCallback(
     (moved: boolean) => {
       const at = cursor.current;
-      if (!controller || !at) return;
+      if (!controller || !at || at.doc !== documentId) return;
       let target: string | null = null;
       for (const sec of plan.sections) if (sec.line <= at.line) target = sec.id;
       const { browsed } = at;
@@ -69,14 +79,15 @@ export function useEditorSync({
         at.section = target;
       }
     },
-    [controller, plan],
+    [controller, documentId, plan],
   );
   const onCursorLine = useCallback(
     (line: number) => {
-      cursor.current = { line, section: cursor.current?.section ?? null, browsed: false };
+      const section = cursor.current?.doc === documentId ? cursor.current.section : null;
+      cursor.current = { doc: documentId, line, section, browsed: false };
       followCursor(true);
     },
-    [followCursor],
+    [documentId, followCursor],
   );
   useEffect(() => {
     if (view === "edit") followCursor(false);
