@@ -1,7 +1,0 @@
----
-status:
----
-
-# Rest
-
-Body text.

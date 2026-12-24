@@ -1,6 +1,0 @@
----
----
-
-# Rest
-
-Body text.
