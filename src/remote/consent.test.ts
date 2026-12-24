@@ -116,16 +116,15 @@ describe("the keys of one consent", () => {
     // The page or process keeps it for as long as it runs; a bug that logs or stores it must fail.
     const { privateKey } = await createConsentKeys();
     expect((privateKey as { extractable: boolean }).extractable).toBe(false);
-    for (const format of ["pkcs8", "jwk"] as const) {
-      await expect(crypto.subtle.exportKey(format, privateKey)).rejects.toBeInstanceOf(Error);
-    }
+    await expect(crypto.subtle.exportKey("pkcs8", privateKey)).rejects.toBeInstanceOf(Error);
+    await expect(crypto.subtle.exportKey("jwk", privateKey)).rejects.toBeInstanceOf(Error);
   });
 
   test("match a derivation made outside docwalk, so the app and docwalk-mcp of another build agree", async () => {
     // Computed with node:crypto (ECDH, hkdfSync, aes-256-gcm) from the description in decision
     // 212. A term left out, or a code cut from a channel key, still agrees with itself.
-    const privateKey = (jwk: JsonWebKey) =>
-      crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, false, [
+    const privateKey = (jwk: object) =>
+      crypto.subtle.importKey("jwk", jwk as never, { name: "ECDH", namedCurve: "P-256" }, false, [
         "deriveBits",
       ]);
     const { terms } = VECTOR;

@@ -90,15 +90,14 @@ protects:
   no names and no resolved ones. Each agent asks for itself. It sends an ECDH
   P-256 public key, the presenter's tab answers with one of its own, signed,
   and both derive (HKDF-SHA-256, bound to the room, the presenter's
-  connection, the question and both keys) an AES-256-GCM key for each
+  connection, the question, the agent's name and both keys) an AES-256-GCM key for each
   direction and a code of six digits. The presenter allows the agent whose
   own output shows the same code (decision 212). Another holder of the
   control link who listens cannot read the comments or the requests about
-  them, and one who asks shows another code, whatever name it uses, also with a
-  copy of the agent's public key: the name is in the code, and its key is
-  fixed before the presenter's is made, so it cannot search for one that gives
+  them, and one who asks shows another code, whatever name it uses and also with
+  a copy of the agent's public key under another name. Its key is fixed before the presenter's is made, so it cannot search for one that gives
   a matching code. Each question is one chance in a million, at most 3 wait
-  and at most 20 agents can ask about one opened document. A yes ends when the
+  and at most 20 are put about one opened document. A yes ends when the
   presenter takes it back, opens another document, closes the room or reloads.
 
 Known limits, by design:
