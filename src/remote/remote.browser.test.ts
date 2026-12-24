@@ -1419,8 +1419,8 @@ describe("presenter host and agents (decision 59)", () => {
 
     answerFor(host, first.code, true);
     answerFor(host, second.code, false);
-    expect((await mine.ask()).reply).toMatchObject({ state: "allowed" });
-    expect((await stranger.ask()).reply).toMatchObject({ state: "refused" });
+    expect((await mine.ask("claude-code")).reply).toMatchObject({ state: "allowed" });
+    expect((await stranger.ask("claude-code")).reply).toMatchObject({ state: "refused" });
     expect(await mine.read(first.channel!)).toMatchObject(about("ledger"));
     expect(await stranger.read(second.channel!)).toMatchObject(off);
 
