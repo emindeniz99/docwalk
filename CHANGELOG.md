@@ -17,6 +17,9 @@ The first release.
 - Slides from an unmodified GitHub Markdown file: the slide level comes from
   Pandoc's rule or your choice, a lone H1 becomes the cover, and slides are
   addressed by section (`<section-id>/<n>`) so links survive edits.
+- YAML front matter (`---`, `status: accepted`, `---` at the top of a file)
+  shows as a table in the document view and on the map, as on GitHub, and
+  makes no slide. Its `title` names a document without an H1.
 - Semantic pagination: an overflowing slide splits at sub-headings, then at
   paragraphs, list items and table rows, with "· continued" titles and
   repeated table headers. Code blocks, diagrams and images stay whole, and
