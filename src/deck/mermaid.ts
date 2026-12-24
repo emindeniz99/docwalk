@@ -170,6 +170,19 @@ function endTurn(): void {
  */
 export const DRAW_LIMIT_MS = 20_000;
 
+const WORD_JOINER = "\u2060";
+
+/**
+ * In these two types Mermaid sets `$$…$$` as MathML inside a `<foreignObject>`, which
+ * the sanitizer removes. A word joiner between the dollars, which has no width, makes it
+ * draw the formula's source as text, as every other type does (decision 218).
+ */
+function withoutFormulas(type: string, source: string): string {
+  return type === "sequence" || type === "classDiagram"
+    ? source.replace(/\$(?=\$)/g, `$${WORD_JOINER}`)
+    : source;
+}
+
 /** Parses, checks and draws one diagram. Only within a turn. */
 async function drawDiagram(
   mermaid: Mermaid,
@@ -187,8 +200,8 @@ async function drawDiagram(
     if (remoteImages(parsed, graph).length > 0) throw new Error(m.diagram_remote_image());
     const edges = parsedEdges(graph);
     // Not `mermaid.render`: its own queue would wait for ever on a diagram that ran into the limit.
-    const { svg } = await mermaid.mermaidAPI.render(id, prepared);
-    return { svg, edges };
+    const { svg } = await mermaid.mermaidAPI.render(id, withoutFormulas(parsed.type, prepared));
+    return { svg: svg.replaceAll(`$${WORD_JOINER}`, "$"), edges };
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_, reject) => {
