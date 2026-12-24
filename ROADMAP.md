@@ -995,7 +995,11 @@ smallest first; each needs a failing test before code:
   one that overran still draws" (`math.browser.test.ts`) gave a healthy
   formula 50 ms; both now use the app's 500 ms (3 and 1 of 12 runs with eight
   spinners before, 0 of 12 after). Two tests in `mathHostile.browser.test.ts`
-  that allow a refusal 200 ms still fail at that load.
+  allowed a refusal 200 ms (12 and 9 of 12, and once in a full check); they
+  now check that Temml never built the formula (0 of 12).
+- Flaky candidate, found 2026-12-23: `src/render/highlight.browser.test.ts`,
+  "keywords, strings, comments and numbers each get their own colour", failed
+  1 of 12 runs at load 27 with eight spinners on two cores, after 12.5 s.
 - Line numbers in the code focus view, built 2026-12-23 on
   `feat/line-numbers` (decision 204, not merged; the row waits for the
   owner): always on, in the code focus view alone, pinned at the start edge
