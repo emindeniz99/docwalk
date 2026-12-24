@@ -255,7 +255,7 @@ export function createServer(room: Room, options: ServerOptions = {}): McpServer
       name,
       {
         title,
-        description: `Steps the presenter to the ${word} slide, as the phone remote's button does: the ${word} page of the deck, or the ${word} frame while the presenter shows the map view. Answers with where the presenter is afterwards; at either end nothing moves.`,
+        description: `Steps the presenter to the ${word} slide, as the phone remote's button does: the ${word} page of the deck, or the ${word} frame while the presenter shows the map view. Answers with where the presenter is afterwards; at either end nothing moves, except that a deck the presenter loops goes on from its last slide to its first.`,
         annotations: { openWorldHint: false },
       },
       () => run(async () => text(describeState(await room.step(direction)))),

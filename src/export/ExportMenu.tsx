@@ -1,5 +1,4 @@
 import {
-  Check,
   Download,
   FileCode,
   Images,
@@ -244,16 +243,8 @@ export function ExportMenu({
                   textValue={m.export_include_marks()}
                   className="docwalk-menu-item"
                 >
-                  {({ isSelected }) => (
-                    <>
-                      {isSelected ? (
-                        <Check size={16} aria-hidden="true" />
-                      ) : (
-                        <PenOff size={16} aria-hidden="true" />
-                      )}
-                      {m.export_include_marks()}
-                    </>
-                  )}
+                  <PenOff size={16} aria-hidden="true" />
+                  {m.export_include_marks()}
                 </MenuItem>
               )}
               <MenuItem
@@ -261,16 +252,8 @@ export function ExportMenu({
                 textValue={m.export_title_footer()}
                 className="docwalk-menu-item"
               >
-                {({ isSelected }) => (
-                  <>
-                    {isSelected ? (
-                      <Check size={16} aria-hidden="true" />
-                    ) : (
-                      <PanelBottom size={16} aria-hidden="true" />
-                    )}
-                    {m.export_title_footer()}
-                  </>
-                )}
+                <PanelBottom size={16} aria-hidden="true" />
+                {m.export_title_footer()}
               </MenuItem>
             </MenuSection>
           </Menu>

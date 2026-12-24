@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { downloadBlob } from "../export/download";
 import type { FolderDeckSource, LoadedDocument } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
+import { flushDraft } from "../share/draft";
 import type { Notice, ReplaceGuard } from "../shell/useDocument";
 import {
   collectFiles,
@@ -70,6 +71,13 @@ const POLL_MS = 1000;
 /** Without `FileSystemObserver`, the tree of a local folder is listed this often while the page is visible. */
 const LIST_POLL_MS = 3000;
 
+/** A draft as the sidebar and the palette show it; `edited` is unknown for one from before decision 237. */
+export interface DraftEntry {
+  id: string;
+  title: string;
+  edited: number | null;
+}
+
 interface WorkspaceInputs {
   doc: LoadedDocument | null;
   openDocument: (doc: LoadedDocument) => void;
@@ -78,10 +86,11 @@ interface WorkspaceInputs {
   closeDocument: () => void;
   retarget: (source: WorkspaceSource | FolderDeckSource) => void;
   setNotice: (notice: Notice | null) => void;
-  /** Whether a saved draft exists that is not the open document. */
-  draftAvailable: boolean;
-  /** Shows the saved draft again. */
-  reopenDraft: () => void;
+  /** The saved drafts other than the open document (decision 237). */
+  drafts: readonly DraftEntry[];
+  /** Shows one of them. */
+  reopenDraft: (id: string) => void;
+  deleteDraft: (id: string) => void;
   /** Lets the document ask the workspace before a share link replaces it. */
   setReplaceGuard: (guard: ReplaceGuard | null) => void;
 }
@@ -93,6 +102,9 @@ type WorkspaceDialog =
   | { kind: "new-project" }
   | { kind: "rename"; node: WorkspaceNode }
   | { kind: "delete"; node: WorkspaceNode }
+  | { kind: "delete-draft"; draft: DraftEntry }
+  /** The browser cannot keep the open text, which what the user asked for would drop (decision 238). */
+  | { kind: "discard-draft"; proceed: () => void }
   /** Unsaved edits to a local-folder file would be lost by what the user asked for. */
   | { kind: "discard"; path: string; proceed: () => void }
   /** The file changed on disk while it has unsaved edits (decision 58). */
@@ -455,6 +467,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
   const pending = useRef<Autosave | null>(null);
   /** The autosaves whose write has begun and not ended. */
   const underWay = useRef(new Set<Autosave>());
+  /** The page is closing, so nobody will answer a question about the file. */
+  const leaving = useRef(false);
   /**
    * A conflict found while another dialog was open: asked once that dialog
    * closes, since replacing it would drop what it holds (the action waiting
@@ -495,8 +509,10 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       const path = job.source.path;
       underWay.current.add(job);
       // A write that fails keeps its record: a page that is closing breaks off the write under way.
-      const settled = () => {
+      // So does one held back there: Firefox tells a closing page that the file is gone.
+      const settled = (written: boolean) => {
         underWay.current.delete(job);
+        if (!written && leaving.current) return;
         if (underWay.current.size === 0 && !pending.current) dropLastEdits();
       };
       try {
@@ -523,7 +539,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
           }
           return { kind: "written" as const, created };
         });
-        settled();
+        settled(outcome.kind === "written");
         if (outcome.kind !== "written") {
           setHeldKey(key);
           if (outcome.kind === "missing") setMissingKey(key);
@@ -585,15 +601,21 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     return () => clearTimeout(timer);
   }, [markdown, sourceRoot, sourcePath, baseText, flush]);
   /** Hands what autosave still owes to the next page (decision 229); false when it cannot. */
-  const keepOwed = useCallback(
-    () =>
-      keepLastEdits(
-        [...underWay.current, ...(pending.current ? [pending.current] : [])].map(
-          ({ source: { path }, text, base: from }) => ({ path, text, base: from }),
-        ),
-      ),
-    [],
-  );
+  const keepOwed = useCallback(() => {
+    const owed = [...underWay.current, ...(pending.current ? [pending.current] : [])];
+    // A write that just failed or was held back is on neither list, and a closing page fails its
+    // writes before it hears `pagehide`: what is on screen and not in the file goes along too.
+    const shown = docRef.current;
+    const target = workspaceSource(shown);
+    const file = baselineRef.current;
+    if (leaving.current && shown && target?.root === "opfs" && file?.key === keyOf(target)) {
+      if (shown.markdown !== file.text)
+        owed.push({ source: target, text: shown.markdown, base: file.text });
+    }
+    return keepLastEdits(
+      owed.map(({ source: { path }, text, base: from }) => ({ path, text, base: from })),
+    );
+  }, []);
   useEffect(() => {
     const now = () => {
       keepOwed();
@@ -602,10 +624,21 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     const onVisibility = () => {
       if (document.visibilityState === "hidden") now();
     };
-    globalThis.addEventListener("pagehide", now);
+    const onPageHide = () => {
+      leaving.current = true;
+      now();
+    };
+    // Back from the browser's page cache: a text on screen is this page's to save or ask about again.
+    const onPageShow = () => {
+      leaving.current = false;
+      if (underWay.current.size === 0 && !pending.current) dropLastEdits();
+    };
+    globalThis.addEventListener("pagehide", onPageHide);
+    globalThis.addEventListener("pageshow", onPageShow);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
-      globalThis.removeEventListener("pagehide", now);
+      globalThis.removeEventListener("pagehide", onPageHide);
+      globalThis.removeEventListener("pageshow", onPageShow);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [flush, keepOwed]);
@@ -897,7 +930,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     return () => globalThis.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty, unsavedEdits, keepOwed]);
 
-  /** Runs `proceed` now, or after the user agrees to drop unsaved local edits. */
+  /** Runs `proceed` now, or after the user agrees to drop unsaved local edits or an unsaved text. */
   const guard = useCallback(
     (proceed: () => void) => {
       if (unsavedEdits && sourcePath !== null) {
@@ -911,7 +944,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
             proceed();
           },
         });
-      } else proceed();
+      } else if (!flushDraft()) setDialog({ kind: "discard-draft", proceed });
+      else proceed();
     },
     [unsavedEdits, sourcePath],
   );
@@ -922,8 +956,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     return () => setReplaceGuard(null);
   }, [enabled, guard, setReplaceGuard]);
 
-  /** "Open draft": the saved draft, after any unsaved local edits are saved or dropped. */
-  const openDraft = useCallback(() => guard(reopenDraft), [guard, reopenDraft]);
+  /** One of the drafts, after any unsaved local edits are saved or dropped. */
+  const openDraft = useCallback((id: string) => guard(() => reopenDraft(id)), [guard, reopenDraft]);
 
   // ---- Actions behind the panel ----------------------------------------------
   const guardNow = useRef(guard);
@@ -1472,9 +1506,10 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     useFolder: () => switchRoot("folder"),
     save,
     resolveConflict,
-    /** A saved draft exists that is not the open document (Files panel and palette offer it). */
-    draftAvailable: enabled && inputs.draftAvailable,
+    /** The drafts other than the open one, for the sidebar and the palette. */
+    drafts: inputs.drafts,
     openDraft,
+    deleteDraft: inputs.deleteDraft,
   };
 }
 

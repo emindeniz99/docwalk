@@ -184,6 +184,57 @@ test("a pick made in one tab switches the other open tab", async ({ context, pag
   await expect(page.locator(".cm-content")).toHaveCount(0);
 });
 
+test("Ctrl/Cmd+K opens the command palette from Monaco too", async ({ page }) => {
+  // Monaco waited for the second key of a shortcut of its own: no palette, and the next letter gone.
+  await ready(page, docLink(SHORT_DOC));
+  await pickEditor(page, "Monaco");
+  await page.locator(".monaco-editor .view-line", { hasText: "Alpha." }).click();
+  await page.keyboard.press((await findKey(page)).replace("+f", "+k"));
+  const search = page.getByRole("searchbox");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("Second");
+  await expect(search).toHaveValue("Second");
+  await page.keyboard.press("Escape");
+  await expect(monacoLines(page)).toContainText("Alpha.");
+  await expect(monacoLines(page)).not.toContainText("econd point.");
+});
+
+test("Monaco's right-click menu can be read, in the light and in the dark theme", async ({
+  page,
+}) => {
+  // Its colours were undefined where it hangs: black words with nothing behind them.
+  await ready(page, docLink(SHORT_DOC));
+  await pickEditor(page, "Monaco");
+  for (const [scheme, back] of [
+    ["light", "--dw-color-surface"],
+    ["dark", "--dw-color-surface-dark"],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page
+      .locator(".monaco-editor .view-line", { hasText: "Alpha." })
+      .click({ button: "right" });
+    const item = page.getByRole("menuitem", { name: "Copy" });
+    await expect(item).toBeVisible();
+    const seen = await item.evaluate((el, token) => {
+      const probe = document.createElement("i");
+      probe.style.color = `var(${token})`;
+      document.body.append(probe);
+      const surface = getComputedStyle(probe).color;
+      probe.remove();
+      let behind = "nothing";
+      for (let box: Element | null = el; box && behind === "nothing"; box = box.parentElement) {
+        const { backgroundColor } = getComputedStyle(box);
+        if (backgroundColor !== "rgba(0, 0, 0, 0)") behind = backgroundColor;
+      }
+      return { behind, surface, ink: getComputedStyle(el).color };
+    }, back);
+    expect(seen.behind, scheme).toBe(seen.surface);
+    expect(seen.ink, scheme).not.toBe(seen.surface);
+    await page.keyboard.press("Escape");
+    await expect(item).toBeHidden();
+  }
+});
+
 test("the command palette offers the other editor and switches to it", async ({ page }) => {
   await ready(page);
   const palette = page.getByRole("dialog", { name: "Command palette" });

@@ -68,9 +68,15 @@ import { useAgendaSlide, useSectionProgress, useSlideToneOn } from "./shell/pres
 import { usePresenting } from "./shell/usePresenting";
 import { useSlideTone } from "./shell/slideTone";
 import type { View } from "./shell/view";
-import { readInitialSection, readInitialSections, useUrlSync } from "./url/useUrlSync";
+import {
+  readInitialLoop,
+  readInitialSection,
+  readInitialSections,
+  useUrlSync,
+} from "./url/useUrlSync";
 import { m } from "./paraglide/messages.js";
 import { DeckBanner, DeckFiles } from "./workspace/DeckFiles";
+import { DraftsPanel } from "./workspace/DraftsPanel";
 import { FilesPanel } from "./workspace/FilesPanel";
 import { useWorkspace } from "./workspace/useWorkspace";
 import type { MapHandle, MapRequest } from "./map/MapView";
@@ -260,6 +266,8 @@ export function App() {
   const [sections, setSections] = useState<string[] | null>(() =>
     follow ? null : readInitialSections(),
   );
+  // Forward from the last slide shows the first (decision 241). A follower shows its presenter's slide.
+  const [loop, setLoop] = useState(() => !follow && readInitialLoop());
   // Another document than the page's first one starts without a choice: ids such as `summary` repeat.
   const [shownDocument, setShownDocument] = useState({ id: inputs.openedId, loaded: doc !== null });
   if (shownDocument.id !== inputs.openedId) {
@@ -439,6 +447,7 @@ export function App() {
     level,
     view,
     sections: follow ? undefined : sections,
+    loop: follow ? undefined : loop,
     // Written only for a frame the address alone would not open; left alone until the map reports one.
     frame: follow || mapFrame === null ? undefined : mapFrame.head ? null : mapFrame.frame,
     onFrame: setLinkFrame,
@@ -453,6 +462,7 @@ export function App() {
     controller,
     markdown,
     level: slideLevel,
+    loop,
     mirrorFeed,
     setNotice,
   });
@@ -695,6 +705,8 @@ export function App() {
     agenda: agendaOn,
     sectionProgress: progressOn,
     slideTone,
+    loop,
+    setLoop,
     resolved,
     setLevel,
     locale,
@@ -747,7 +759,7 @@ export function App() {
       <span className="docwalk-source-label">{m.app_sample_banner()}</span>
     </p>
   ) : (
-    <SourceBanner source={doc.source} unsaved={inputs.draftAvailable} />
+    <SourceBanner source={doc.source} draftSave={inputs.draftSave} />
   );
 
   const followTheme = (
@@ -770,6 +782,7 @@ export function App() {
       </Button>
       <span className="docwalk-document-bar-section">{current?.title ?? ""}</span>
       <OutlineSheet isOpen={outlineOpen} onOpenChange={setOutlineOpen}>
+        <DraftsPanel workspace={workspace} />
         {workspace.available && <FilesPanel workspace={workspace} />}
         <Outline
           slides={outlined.slides}
@@ -810,74 +823,74 @@ export function App() {
           </Button>
         )}
         {!follow && (
-          <div className="docwalk-toolbar-actions">
-            <ToggleButtonGroup
-              aria-label={m.app_view_group()}
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={[view === "present" ? "edit" : view]}
-              onSelectionChange={(keys) => {
-                const [k] = [...keys];
-                if (k === "edit" || k === "document" || k === "map") show(k);
-              }}
-              className="docwalk-segmented"
-            >
-              {/* A phone shows the icons; the words stay the names (decision 143, styles.css). */}
-              <ToggleButton id="edit">
-                <Pencil size={18} aria-hidden="true" className="docwalk-view-icon" />
-                <span className="docwalk-view-label">{m.app_view_edit()}</span>
-              </ToggleButton>
-              <ToggleButton id="document">
-                <FileText size={18} aria-hidden="true" className="docwalk-view-icon" />
-                <span className="docwalk-view-label">{m.app_document()}</span>
-              </ToggleButton>
-              <ToggleButton id="map">
-                <MapIcon size={18} aria-hidden="true" className="docwalk-view-icon" />
-                <span className="docwalk-view-label">{m.app_view_map()}</span>
-              </ToggleButton>
-            </ToggleButtonGroup>
-            <OpenFileButton onLoad={(r) => workspace.guard(() => inputs.apply(r))} />
-            <Button className="docwalk-button" isDisabled={!doc} onPress={share.open}>
-              <Share2 size={16} aria-hidden="true" />
-              <span className="docwalk-button-label">{m.app_share()}</span>
-            </Button>
-            <Suspense
-              fallback={
-                <Button className="docwalk-button docwalk-export-trigger" isDisabled>
-                  <Download size={16} aria-hidden="true" />
-                  <span className="docwalk-button-label">{m.app_export()}</span>
-                </Button>
-              }
-            >
-              <ExportMenu
-                ref={exportMenu}
-                getOptions={getExportOptions}
-                hasMarks={saved.count > 0}
-                hasNotes={chosenNotes}
-                isDisabled={!controller}
-              />
-            </Suspense>
-            {comments.toggle}
-            <MoreMenu actions={moreActions} />
-            {!phone && (
-              <IconButton
-                label={m.theme_button({ theme, next: NEXT_THEME[theme] })}
-                onPress={() => setTheme(NEXT_THEME[theme])}
+          <div className="docwalk-toolbar-end">
+            <div className="docwalk-toolbar-actions">
+              <ToggleButtonGroup
+                aria-label={m.app_view_group()}
+                selectionMode="single"
+                disallowEmptySelection
+                selectedKeys={[view === "present" ? "edit" : view]}
+                onSelectionChange={(keys) => {
+                  const [k] = [...keys];
+                  if (k === "edit" || k === "document" || k === "map") show(k);
+                }}
+                className="docwalk-segmented"
               >
-                <ThemeIcon size={18} aria-hidden="true" />
-              </IconButton>
-            )}
+                {/* A phone shows the icons; the words stay the names (decision 143, styles.css). */}
+                <ToggleButton id="edit">
+                  <Pencil size={18} aria-hidden="true" className="docwalk-view-icon" />
+                  <span className="docwalk-view-label">{m.app_view_edit()}</span>
+                </ToggleButton>
+                <ToggleButton id="document">
+                  <FileText size={18} aria-hidden="true" className="docwalk-view-icon" />
+                  <span className="docwalk-view-label">{m.app_document()}</span>
+                </ToggleButton>
+                <ToggleButton id="map">
+                  <MapIcon size={18} aria-hidden="true" className="docwalk-view-icon" />
+                  <span className="docwalk-view-label">{m.app_view_map()}</span>
+                </ToggleButton>
+              </ToggleButtonGroup>
+              <OpenFileButton onLoad={(r) => workspace.guard(() => inputs.apply(r))} />
+              <Button className="docwalk-button" isDisabled={!doc} onPress={share.open}>
+                <Share2 size={16} aria-hidden="true" />
+                <span className="docwalk-button-label">{m.app_share()}</span>
+              </Button>
+              <Suspense
+                fallback={
+                  <Button className="docwalk-button docwalk-export-trigger" isDisabled>
+                    <Download size={16} aria-hidden="true" />
+                    <span className="docwalk-button-label">{m.app_export()}</span>
+                  </Button>
+                }
+              >
+                <ExportMenu
+                  ref={exportMenu}
+                  getOptions={getExportOptions}
+                  hasMarks={saved.count > 0}
+                  hasNotes={chosenNotes}
+                  isDisabled={!controller}
+                />
+              </Suspense>
+              {comments.toggle}
+              <MoreMenu actions={moreActions} loop={loop} onLoopChange={setLoop} />
+              {!phone && (
+                <IconButton
+                  label={m.theme_button({ theme, next: NEXT_THEME[theme] })}
+                  onPress={() => setTheme(NEXT_THEME[theme])}
+                >
+                  <ThemeIcon size={18} aria-hidden="true" />
+                </IconButton>
+              )}
+            </div>
+            <Button
+              className="docwalk-button docwalk-present"
+              data-variant="primary"
+              isDisabled={!doc}
+              onPress={() => void present()}
+            >
+              <Play size={16} aria-hidden="true" /> {m.app_present()}
+            </Button>
           </div>
-        )}
-        {!follow && (
-          <Button
-            className="docwalk-button docwalk-present"
-            data-variant="primary"
-            isDisabled={!doc}
-            onPress={() => void present()}
-          >
-            <Play size={16} aria-hidden="true" /> {m.app_present()}
-          </Button>
         )}
       </header>
 
@@ -886,7 +899,7 @@ export function App() {
           <SourceBanner
             source={null}
             confirm={inputs.confirm}
-            onLoad={() => void inputs.confirmLoad()}
+            onLoad={() => workspace.guard(() => void inputs.confirmLoad())}
             onCancel={inputs.cancelConfirm}
           />
         )}
@@ -912,6 +925,7 @@ export function App() {
         {/* Presenting the map shows its pane alone (decision 154): no outline, no sheet. */}
         {view !== "present" && !follow && !outlineSheet && !mapPresented && (
           <aside className="docwalk-sidebar">
+            <DraftsPanel workspace={workspace} />
             {workspace.available && <FilesPanel workspace={workspace} />}
             <Outline
               slides={outlined.slides}
@@ -1146,6 +1160,8 @@ export function App() {
               onReady={onReady}
               fill={fill}
               agenda={follow ? followAgenda : agendaOn}
+              loop={loop}
+              follow={follow}
             />
           ) : (
             <p className="docwalk-stage-wait">

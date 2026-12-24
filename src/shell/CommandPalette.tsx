@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import {
   Autocomplete,
   Dialog,
@@ -113,8 +113,17 @@ function PaletteBody({
     item?.run();
   };
 
+  // React Aria hands Enter to the element of the marked item, which it remembers by its id. An
+  // item that was marked before the query (the mouse rests on it) and stays first is drawn anew
+  // under another id, and Enter then lands on the list itself, which does nothing with it.
+  const onListKey = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" || !(event.target as Element).matches('[role="menu"]')) return;
+    const marked = event.currentTarget.querySelector<HTMLElement>("[data-focused][data-key]");
+    if (marked?.dataset["key"]) run(marked.dataset["key"]);
+  };
+
   return (
-    <>
+    <div onKeyDown={onListKey}>
       <Autocomplete
         filter={(textValue, input, node) =>
           String(node.key).startsWith(TEXT_KEY) ||
@@ -178,6 +187,6 @@ function PaletteBody({
           {m.palette_more({ count: text.total - text.hits.length })}
         </p>
       )}
-    </>
+    </div>
   );
 }

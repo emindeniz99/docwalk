@@ -14,6 +14,7 @@ import { releaseDraft, useDraftAutosave } from "../share/draft";
 import { DRAFT_STORAGE_KEY } from "../share/types";
 import { useDocument } from "../shell/useDocument";
 import { workspaceCommands } from "./commands";
+import { DraftsPanel } from "./DraftsPanel";
 import { FilesPanel } from "./FilesPanel";
 import { kindAt, writeText } from "./fs";
 import { folderId, opfsRoot, rememberedFile, rememberFile, saveFolderHandle } from "./store";
@@ -35,7 +36,13 @@ function Harness({ report }: { report: (wired: Wired) => void }) {
   useDraftAutosave(inputs.doc?.markdown ?? "", inputs.doc?.source ?? { kind: "sample" });
   const workspace = useWorkspace({ inputs, enabled: true });
   report({ inputs, workspace });
-  return h(Fragment, null, h(FilesPanel, { workspace }), h(WorkspaceDialogs, { workspace }));
+  return h(
+    Fragment,
+    null,
+    h(DraftsPanel, { workspace }),
+    h(FilesPanel, { workspace }),
+    h(WorkspaceDialogs, { workspace }),
+  );
 }
 
 let root: Root | null = null;
@@ -284,14 +291,14 @@ describe("comments and sketches follow the file (review finding 13)", () => {
 });
 
 describe("the draft stays reachable (review finding 15)", () => {
-  test("with a workspace file open, Files and the palette offer the draft, and it opens", async () => {
+  test("with a workspace file open, the sidebar and the palette offer the draft, and it opens", async () => {
     // A plain visit reopens the workspace file ahead of the draft (decision
     // 66), so without this entry the draft could not be reached at all.
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
     await writeText(await opfsRoot(), `${dir}/other.md`, "# Other\n");
     const wired = await mount();
     expect(wired.current!.inputs.doc).toEqual(PASTED);
-    expect(document.querySelector(".docwalk-files-draft")).toBeNull();
+    expect(document.querySelector(".docwalk-drafts")).toBeNull();
 
     act(() =>
       wired.current!.inputs.openDocument({
@@ -299,18 +306,16 @@ describe("the draft stays reachable (review finding 15)", () => {
         source: { kind: "workspace", root: "opfs", path: `${dir}/other.md` },
       }),
     );
-    expect(workspaceCommands(wired.current!.workspace).map((c) => c.id)).toContain("open-draft");
-    const entry = await vi.waitFor(() => {
-      const button = document.querySelector<HTMLElement>(".docwalk-files-draft");
-      expect(button?.textContent).toBe("Open draft");
-      return button!;
-    });
-    await userEvent.click(entry);
+    const offered = () =>
+      workspaceCommands(wired.current!.workspace)
+        .map((c) => c.label)
+        .filter((label) => label.startsWith("Open draft"));
+    expect(offered()).toEqual(["Open draft: My own draft"]);
+    await userEvent.click(document.querySelector(".docwalk-drafts .docwalk-files-trigger")!);
+    await userEvent.click(document.querySelector(".docwalk-drafts-open")!);
     await vi.waitFor(() => expect(wired.current!.inputs.doc).toEqual(PASTED));
-    expect(document.querySelector(".docwalk-files-draft")).toBeNull();
-    expect(workspaceCommands(wired.current!.workspace).map((c) => c.id)).not.toContain(
-      "open-draft",
-    );
+    expect(document.querySelector(".docwalk-drafts")).toBeNull();
+    expect(offered()).toEqual([]);
   });
 });
 
@@ -571,6 +576,49 @@ describe("the last keystrokes of a browser-workspace file (review pass 2, findin
     await vi.waitFor(() =>
       expect(Object.keys(localStorage).some((k) => k.includes("last-edits"))).toBe(false),
     );
+  });
+
+  test("stay with the next page when the closing one is told the file is gone (decision 229)", async () => {
+    // Firefox answers a dying page's look at the file with "not found". docwalk took that for a
+    // question on screen and cleared the copy: 6 of 40 closed tabs lost their last edit.
+    await writeText(await opfsRoot(), `${dir}/plan.md`, "# Plan\n");
+    const wired = await mount();
+    act(() => wired.current!.workspace.openFile(`${dir}/plan.md`));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    const look = vi
+      .spyOn(FileSystemFileHandle.prototype, "getFile")
+      .mockRejectedValue(new DOMException("Gone", "NotFoundError"));
+    act(() => wired.current!.inputs.edit("# Plan, last words\n"));
+    act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("missing"));
+    look.mockRestore();
+    const kept = Object.keys(localStorage).find((k) => k.includes("last-edits"));
+    expect(kept && localStorage.getItem(kept)).toContain("last words");
+
+    // The page came back after all: the text is on screen, and Save writes it.
+    act(() => void globalThis.dispatchEvent(new Event("pageshow")));
+    expect(Object.keys(localStorage).some((k) => k.includes("last-edits"))).toBe(false);
+    await act(async () => void (await wired.current!.workspace.save()));
+    expect(await opfsText(`${dir}/plan.md`)).toBe("# Plan, last words\n");
+  });
+
+  test("stay with the next page when their write failed before the page heard that it closes (decision 229)", async () => {
+    // The autosave timer can fire while Firefox takes the page's files away, before `pagehide`:
+    // the write is then over, and nothing was owed any more. 1 of 120 closed tabs.
+    await writeText(await opfsRoot(), `${dir}/plan.md`, "# Plan\n");
+    const wired = await mount();
+    act(() => wired.current!.workspace.openFile(`${dir}/plan.md`));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    const write = vi
+      .spyOn(FileSystemFileHandle.prototype, "createWritable")
+      .mockRejectedValue(new DOMException("The page is closing", "AbortError"));
+    act(() => wired.current!.inputs.edit("# Plan, last words\n"));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("error"));
+    act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+    const kept = Object.keys(localStorage).find((k) => k.includes("last-edits"));
+    expect(kept && localStorage.getItem(kept)).toContain("last words");
+    write.mockRestore();
+    act(() => void globalThis.dispatchEvent(new Event("pageshow")));
   });
 });
 

@@ -3,18 +3,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { LoadedDocument } from "../inputs/types";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
-import {
-  clearDraft,
-  draftWouldBeReplaced,
-  holdDraft,
-  loadDraft,
-  releaseDraft,
-  saveDraft,
-} from "../share/draft";
+import { heldDraft, listDrafts, openDraft, releaseDraft, saveDraft } from "../share/draft";
+import { DRAFT_STORAGE_KEY } from "../share/types";
 import { encodeDoc } from "../share/fragment";
 import { buildAnchorIndex, resolveAnchor } from "./anchors";
 import { AUTHOR_KEY } from "./author";
-import { contentKey, DRAFT_ALIAS } from "./identity";
+import { contentKey, draftAlias } from "./identity";
 import { decodeComments, encodeComments } from "./payload";
 import { parseCommentsText, serializeComments } from "./schema";
 import { openCommentStore } from "./store";
@@ -817,7 +811,7 @@ function Racing({
 describe("two edits in quick succession (decision 65)", () => {
   afterEach(() => {
     releaseDraft();
-    clearDraft();
+    localStorage.clear();
   });
 
   test("keep the document's comments when the second arrives before the first is taken in", async () => {
@@ -883,59 +877,70 @@ describe("a heading whose GitHub slug is empty (decision 132)", () => {
   });
 });
 
-describe("Replace draft (decision 132)", () => {
+describe("the comments of each draft (decisions 65 and 237)", () => {
   afterEach(() => {
     releaseDraft();
-    clearDraft();
+    localStorage.clear();
   });
 
-  test("moves the draft alias at once, so a reload shows the new draft's comments", async () => {
-    // A pasted draft D has comments; a share link S is opened and edited (the
-    // draft would be replaced, so the alias stays on D); then the user presses
-    // "Replace draft" and reloads without typing again.
-    const store = await openCommentStore();
-    const draftKey = `sha256:draft-d-${crypto.randomUUID()}`;
-    await store.setAlias(DRAFT_ALIAS, draftKey);
+  test("two drafts each find their own comments after a reload", async () => {
+    // One alias served the one slot. With it, the second draft would open with the first one's comments.
     const d = `# D ${crypto.randomUUID()}\n\n## Goals\n\nText.\n`;
     saveDraft(d, { kind: "paste" });
-
+    const first = heldDraft()!;
     const page = mountSwappable({ markdown: d, source: { kind: "paste" } });
     await ready(page.api);
-    expect(page.api.current!.key).toBe(draftKey);
     act(() => void page.api.current!.add(heading, "On D"));
     await settle();
 
-    // A share link replaces the document on screen and lets go of the draft slot.
+    // A share link opens, and an edit makes it the user's own text.
     releaseDraft();
     const s = `# S ${crypto.randomUUID()}\n\n## Goals\n\nText.\n`;
     const sKey = await contentKey(s);
     page.render({ markdown: s, source: { kind: "fragment" } });
     await expect.poll(() => page.api.current!.key).toBe(sKey);
     act(() => void page.api.current!.add(heading, "On S"));
+    const edited = `${s}\nMore.\n`;
+    act(() => page.api.current!.markEdit(edited));
+    saveDraft(edited, { kind: "paste" });
+    page.render({ markdown: edited, source: { kind: "paste" } });
     await settle();
-
-    // An edit makes it the user's own text, which would replace the draft: not yet.
-    const edited: LoadedDocument = { markdown: `${s}\nMore.\n`, source: { kind: "paste" } };
-    act(() => page.api.current!.markEdit(edited.markdown));
-    page.render(edited);
-    await settle();
-    expect(page.api.current!.key).toBe(sKey);
-    expect(draftWouldBeReplaced()).toBe(true);
-
-    // "Replace draft" (`replaceDraft` in src/shell/useDocument.ts) holds the
-    // slot, saves the open text and renders the page again; the document is the same.
-    holdDraft();
-    saveDraft(edited.markdown, { kind: "paste" });
-    page.render(edited);
-    await settle();
+    const second = heldDraft()!;
     page.unmount();
 
-    // Reload: the draft opens as a paste and finds its comments through the alias.
-    const reloaded = mountSwappable({ markdown: loadDraft()!.markdown, source: { kind: "paste" } });
-    await ready(reloaded.api);
-    expect(reloaded.api.current!.key).toBe(sKey);
-    expect(reloaded.api.current!.comments.map((c) => c.text)).toEqual(["On S"]);
-    reloaded.unmount();
+    for (const [id, text] of [
+      [first, "On D"],
+      [second, "On S"],
+    ] as const) {
+      const reloaded = mountSwappable(openDraft(id)!);
+      await ready(reloaded.api);
+      expect(reloaded.api.current!.comments.map((c) => c.text)).toEqual([text]);
+      reloaded.unmount();
+    }
+  });
+
+  test("the text of before the list keeps its comments when its first edit moves it", async () => {
+    const store = await openCommentStore();
+    const key = `sha256:old-slot-${crypto.randomUUID()}`;
+    await store.setAlias("draft", key);
+    await store.save(key, [comment()]);
+    const old: LoadedDocument = {
+      markdown: `# Old ${crypto.randomUUID()}\n`,
+      source: { kind: "paste" },
+    };
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(old));
+    const page = mountSwappable(openDraft()!);
+    await ready(page.api);
+    expect(page.api.current!.key).toBe(key);
+
+    const edited = `${old.markdown}\nMore.\n`;
+    act(() => page.api.current!.markEdit(edited));
+    saveDraft(edited, { kind: "paste" });
+    page.render({ markdown: edited, source: { kind: "paste" } });
+    await settle();
+    page.unmount();
+    expect(listDrafts()).toHaveLength(1);
+    expect(await store.getAlias(draftAlias(heldDraft()!))).toBe(key);
   });
 });
 

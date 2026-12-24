@@ -2,12 +2,12 @@ import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { commentsParam } from "../comments/payload";
-import { DRAFT_DEBOUNCE_MS, releaseDraft, useDraftAutosave } from "../share/draft";
+import { DRAFT_DEBOUNCE_MS, listDrafts, releaseDraft, useDraftAutosave } from "../share/draft";
 import { encodeDoc } from "../share/fragment";
 import { DRAFT_STORAGE_KEY } from "../share/types";
 import { writeText } from "../workspace/fs";
 import { opfsRoot, rememberFile } from "../workspace/store";
-import { DRAFT_KEPT, DRAFT_TAKEN, FILE_DRAFT_KEPT, useDocument } from "./useDocument";
+import { useDocument } from "./useDocument";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -46,7 +46,13 @@ const PASTED = {
   source: { kind: "paste" },
 };
 const SHARED = "# Shared\n\n## Alpha\n\nA.\n";
-const stored = () => JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) ?? "null") as unknown;
+/** The saved drafts as documents, the one edited last first. */
+const stored = () => listDrafts().map(({ markdown, source }) => ({ markdown, source }));
+/** The titles of the drafts the reader is offered: all but the open one. */
+const offered = (inputs: { current: Inputs | null }) =>
+  inputs.current!.drafts.map((draft) => draft.title);
+const reopen = (inputs: { current: Inputs | null }, title: string) =>
+  act(() => inputs.current!.reopenDraft(inputs.current!.drafts.find((d) => d.title === title)!.id));
 const pause = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 
 beforeEach(() => {
@@ -69,36 +75,30 @@ describe("the saved draft and linked documents", () => {
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
     const inputs = mount();
     expect(inputs.current!.doc).toEqual(PASTED);
-    act(() => inputs.current!.edit("# My own draft, edited\n"));
+    act(() => inputs.current!.edit(`${PASTED.markdown}\nEdited.\n`));
     await pause(DRAFT_DEBOUNCE_MS + 200);
-    expect(stored()).toEqual({ markdown: "# My own draft, edited\n", source: { kind: "paste" } });
-    expect(inputs.current!.notice).toBeNull();
+    expect(stored()).toEqual([
+      { markdown: `${PASTED.markdown}\nEdited.\n`, source: { kind: "paste" } },
+    ]);
   });
 
-  test("editing a #doc= share link keeps the saved pasted draft, and offers to replace it", async () => {
-    // The pasted draft exists nowhere else; a typo fixed in a colleague's link
-    // used to overwrite it 800 ms later with no warning.
+  test("an edited #doc= share link gets a draft of its own beside the pasted one", async () => {
+    // The pasted draft exists nowhere else, and neither do the edits: with one
+    // slot, one of the two was always lost.
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
     openAt("", `#doc=${await encodeDoc(SHARED)}`);
     const inputs = mount();
     await vi.waitFor(() => expect(inputs.current!.doc?.source.kind).toBe("fragment"));
 
     act(() => inputs.current!.edit("# Shared, fixed\n"));
-    await pause(DRAFT_DEBOUNCE_MS + 200);
-    expect(stored()).toEqual(PASTED);
-    expect(inputs.current!.doc?.markdown).toBe("# Shared, fixed\n");
-    expect(inputs.current!.notice?.message).toBe(DRAFT_KEPT());
-    // These edits are saved nowhere, so the address keeps the link they started from.
-    expect(location.hash).toMatch(/^#doc=/);
-
-    // Replacing is the user's explicit choice; from then on edits save.
-    act(() => inputs.current!.notice!.action!.run());
-    expect(stored()).toEqual({ markdown: "# Shared, fixed\n", source: { kind: "paste" } });
+    expect(stored()).toEqual([
+      { markdown: "# Shared, fixed\n", source: { kind: "paste" } },
+      PASTED,
+    ]);
     expect(location.hash).toBe("");
+    expect(inputs.current!.draftSave).toBe("saved");
     expect(inputs.current!.notice).toBeNull();
-    act(() => inputs.current!.edit("# Shared, fixed twice\n"));
-    await pause(DRAFT_DEBOUNCE_MS + 200);
-    expect(stored()).toEqual({ markdown: "# Shared, fixed twice\n", source: { kind: "paste" } });
+    expect(offered(inputs)).toEqual(["My own draft"]);
   });
 
   test("in a browser with no draft, edits of a share link are saved as before", async () => {
@@ -107,7 +107,7 @@ describe("the saved draft and linked documents", () => {
     await vi.waitFor(() => expect(inputs.current!.doc?.source.kind).toBe("fragment"));
     act(() => inputs.current!.edit("# Shared, fixed\n"));
     await pause(DRAFT_DEBOUNCE_MS + 200);
-    expect(stored()).toEqual({ markdown: "# Shared, fixed\n", source: { kind: "paste" } });
+    expect(stored()).toEqual([{ markdown: "# Shared, fixed\n", source: { kind: "paste" } }]);
     expect(inputs.current!.notice).toBeNull();
   });
 });
@@ -173,7 +173,19 @@ describe("workspace files (decision 57)", () => {
     await vi.waitFor(() => expect(inputs.current!.doc).toEqual(PASTED));
   });
 
-  test("editing a workspace file keeps its source and never touches the draft slot", async () => {
+  test("a reload of a tab with a draft opens the draft, not a file another tab has open", async () => {
+    // Which file was open is one value for the whole browser; which draft, one for each tab.
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
+    mount();
+    act(() => root!.unmount());
+    await writeText(await opfsRoot(), "restore-test/plan.md", "# From the workspace\n");
+    rememberFile({ root: "opfs", path: "restore-test/plan.md" });
+    const inputs = mount();
+    expect(inputs.current!.doc).toEqual(PASTED);
+    await (await opfsRoot()).removeEntry("restore-test", { recursive: true });
+  });
+
+  test("editing a workspace file keeps its source and never touches a draft", async () => {
     // The workspace saves the file itself; writing the draft too would replace a pasted document.
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
     const inputs = mount();
@@ -182,60 +194,39 @@ describe("workspace files (decision 57)", () => {
     act(() => inputs.current!.edit("# A, edited\n"));
     await pause(DRAFT_DEBOUNCE_MS + 200);
     expect(inputs.current!.doc).toEqual({ markdown: "# A, edited\n", source });
-    expect(stored()).toEqual(PASTED);
+    expect(stored()).toEqual([PASTED]);
     expect(inputs.current!.notice).toBeNull();
   });
 });
 
-describe("two tabs and one draft slot (decision 230)", () => {
-  /** What another tab's save looks like from here: the slot has its text, and an event says so. */
-  const saveInOtherTab = (markdown: string) => {
-    const record = JSON.stringify({ markdown, source: { kind: "paste" } });
-    localStorage.setItem(DRAFT_STORAGE_KEY, record);
-    act(
-      () =>
-        void window.dispatchEvent(
-          new StorageEvent("storage", { key: DRAFT_STORAGE_KEY, newValue: record }),
-        ),
+describe("the list of drafts (decision 237)", () => {
+  test("a draft another tab saves shows up, and one deleted meanwhile does not open as nothing", () => {
+    const inputs = mount();
+    const before = inputs.current!.doc;
+    const key = `${DRAFT_STORAGE_KEY}:other`;
+    localStorage.setItem(
+      key,
+      JSON.stringify({ markdown: "# Other tab\n", source: { kind: "paste" }, edited: 1_000 }),
     );
-  };
-
-  test("the tab that loses the slot says so once, and can take it back with its text", async () => {
-    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
-    const inputs = mount();
-    act(() => inputs.current!.edit("# My own draft, edited\n"));
-    // Before the autosave: these words must not go over the other tab's text either.
-    saveInOtherTab("# Other tab\n");
-    expect(inputs.current!.notice?.message).toBe(DRAFT_TAKEN());
-    expect(inputs.current!.draftAvailable).toBe(true);
-    await pause(DRAFT_DEBOUNCE_MS + 200);
-    expect(stored()).toMatchObject({ markdown: "# Other tab\n" });
-
-    // The other tab saves after every pause in its typing: one notice is enough.
-    act(() => inputs.current!.setNotice(null));
-    saveInOtherTab("# Other tab, longer\n");
-    expect(inputs.current!.notice).toBeNull();
-
-    act(() => inputs.current!.edit("# My own draft, edited twice\n"));
-    act(() => inputs.current!.reopenDraft());
-    expect(inputs.current!.doc?.markdown).toBe("# Other tab, longer\n");
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
+    expect(inputs.current!.drafts).toEqual([{ id: key, title: "Other tab", edited: 1_000 }]);
+    // Deleted there, and this tab has not heard yet.
+    localStorage.removeItem(key);
+    reopen(inputs, "Other tab");
+    expect(inputs.current!.doc).toBe(before);
   });
 
-  test("the notice's button saves this tab's text as the draft again", () => {
-    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
-    const inputs = mount();
-    saveInOtherTab("# Other tab\n");
-    act(() => inputs.current!.notice!.action!.run());
-    expect(stored()).toEqual(PASTED);
-    expect(inputs.current!.draftAvailable).toBe(false);
-    expect(inputs.current!.notice).toBeNull();
-  });
-
-  test("a tab that shows the sample hears nothing, but can open the new draft", () => {
-    const inputs = mount();
-    saveInOtherTab("# Other tab\n");
-    expect(inputs.current!.notice).toBeNull();
-    expect(inputs.current!.draftAvailable).toBe(true);
+  test("a draft without a heading is called by its first words, a file by its name", () => {
+    const put = (id: string, markdown: string, source: object) =>
+      localStorage.setItem(
+        `${DRAFT_STORAGE_KEY}:${id}`,
+        JSON.stringify({ markdown, source, edited: Number(id) }),
+      );
+    put("4", "# Open\n", { kind: "paste" });
+    put("3", "Just a **note** to myself.\n\nMore.", { kind: "paste" });
+    put("2", "# Title\n", { kind: "file", name: "plan.md", edited: true });
+    put("1", "---\n", { kind: "paste" });
+    expect(offered(mount())).toEqual(["Just a note to myself.", "plan.md", "Untitled"]);
   });
 });
 
@@ -246,30 +237,23 @@ describe("the draft is never lost to another document (review findings 12, 14, 1
   test("opening a file keeps a pasted draft: the paste exists nowhere else, the file is on disk", async () => {
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
     const inputs = mount();
-    expect(inputs.current!.doc).toEqual(PASTED);
     act(() => inputs.current!.apply({ ok: true, doc: FILE }));
     await pause(DRAFT_DEBOUNCE_MS + 200);
-    // The file used to be autosaved over the paste 800 ms later, with no word.
-    expect(stored()).toEqual(PASTED);
+    expect(stored()).toEqual([FILE, PASTED]);
     expect(inputs.current!.doc).toEqual(FILE);
-    expect(inputs.current!.notice?.message).toBe(FILE_DRAFT_KEPT());
-
-    // Replacing stays possible, as the user's explicit choice.
-    act(() => inputs.current!.notice!.action!.run());
-    expect(stored()).toEqual(FILE);
+    expect(inputs.current!.notice).toBeNull();
   });
 
-  test("opening a file still becomes the draft when the slot is empty or holds another file", async () => {
+  test("a file nobody edited is saved for a reload, and leaves no draft behind", async () => {
     const inputs = mount();
     act(() => inputs.current!.apply({ ok: true, doc: FILE }));
     await pause(DRAFT_DEBOUNCE_MS + 200);
-    expect(stored()).toEqual(FILE);
+    expect(stored()).toEqual([FILE]);
     const other = { markdown: "# Other\n", source: { kind: "file", name: "other.md" } } as const;
     act(() => inputs.current!.apply({ ok: true, doc: other }));
     await pause(DRAFT_DEBOUNCE_MS + 200);
     // The earlier file is on disk, so nothing the user typed is lost.
-    expect(stored()).toEqual(other);
-    expect(inputs.current!.notice).toBeNull();
+    expect(stored()).toEqual([other]);
   });
 
   test("opening a file keeps an earlier file that was edited here: the disk holds the old text", async () => {
@@ -280,12 +264,8 @@ describe("the draft is never lost to another document (review findings 12, 14, 1
     const other = { markdown: "# Other\n", source: { kind: "file", name: "other.md" } } as const;
     act(() => inputs.current!.apply({ ok: true, doc: other }));
     await pause(DRAFT_DEBOUNCE_MS + 200);
-    // The next file used to be saved over the edits, with no word and no undo.
-    expect(stored()).toMatchObject({ markdown: "# Some file\n\nAn hour of work.\n" });
     expect(inputs.current!.doc).toEqual(other);
-    expect(inputs.current!.notice?.message).toBe(FILE_DRAFT_KEPT());
-    // The way back, after a reload too.
-    act(() => inputs.current!.reopenDraft());
+    reopen(inputs, "some.md");
     expect(inputs.current!.doc?.markdown).toBe("# Some file\n\nAn hour of work.\n");
   });
 
@@ -295,7 +275,6 @@ describe("the draft is never lost to another document (review findings 12, 14, 1
     act(() => inputs.current!.edit("# Some file\n\nWork.\n"));
     await pause(DRAFT_DEBOUNCE_MS + 200);
     act(() => root!.unmount());
-    releaseDraft();
 
     const again = mount();
     expect(again.current!.doc).toMatchObject({ source: { kind: "file", name: "some.md" } });
@@ -304,11 +283,10 @@ describe("the draft is never lost to another document (review findings 12, 14, 1
     const other = { markdown: "# Other\n", source: { kind: "file", name: "other.md" } } as const;
     act(() => again.current!.apply({ ok: true, doc: other }));
     await pause(DRAFT_DEBOUNCE_MS + 200);
-    expect(stored()).toMatchObject({ markdown: "# Some file\n\nWork, last words.\n" });
+    expect(stored()).toMatchObject([other, { markdown: "# Some file\n\nWork, last words.\n" }]);
   });
 
-  test("typing in an opened file reads the saved draft once, not on every key", async () => {
-    // Whether a draft can be reopened is worked out per source object, and a draft can be large.
+  test("typing in an opened file keeps its source object, not a new one on every key", async () => {
     const inputs = mount();
     act(() => inputs.current!.apply({ ok: true, doc: FILE }));
     act(() => inputs.current!.edit("# Some file\n\n1"));
@@ -320,29 +298,28 @@ describe("the draft is never lost to another document (review findings 12, 14, 1
   test("the last keystrokes before opening a workspace file reach the draft", async () => {
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
     const inputs = mount();
-    act(() => inputs.current!.edit("# My own draft, last words\n"));
+    const words = PASTED.markdown.replace("Only copy.", "Only copy, last words.");
+    act(() => inputs.current!.edit(words));
     // Well inside the debounce: the pending save used to be dropped with the document.
     act(() => inputs.current!.openDocument({ markdown: "# A\n", source: WORKSPACE }));
     await pause(DRAFT_DEBOUNCE_MS + 200);
-    expect(stored()).toEqual({
-      markdown: "# My own draft, last words\n",
-      source: { kind: "paste" },
-    });
+    expect(stored()).toEqual([{ markdown: words, source: { kind: "paste" } }]);
   });
 
   test("with a workspace file open the draft stays reachable, and reopening it shows it", async () => {
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
     const inputs = mount();
-    expect(inputs.current!.draftAvailable).toBe(false);
+    expect(offered(inputs)).toEqual([]);
     act(() => inputs.current!.openDocument({ markdown: "# A\n", source: WORKSPACE }));
-    expect(inputs.current!.draftAvailable).toBe(true);
-    act(() => inputs.current!.reopenDraft());
+    expect(offered(inputs)).toEqual(["My own draft"]);
+    reopen(inputs, "My own draft");
     expect(inputs.current!.doc).toEqual(PASTED);
-    expect(inputs.current!.draftAvailable).toBe(false);
-    // It is the draft again: edits save over it.
-    act(() => inputs.current!.edit("# My own draft, back\n"));
+    expect(offered(inputs)).toEqual([]);
+    // It is this tab's draft again: edits save over it.
+    const back = PASTED.markdown.replace("draft", "draft, back");
+    act(() => inputs.current!.edit(back));
     await pause(DRAFT_DEBOUNCE_MS + 200);
-    expect(stored()).toEqual({ markdown: "# My own draft, back\n", source: { kind: "paste" } });
+    expect(stored()).toEqual([{ markdown: back, source: { kind: "paste" } }]);
   });
 });
 
@@ -468,7 +445,7 @@ describe("the address bar follows the open document (review pass 2, finding 6)",
     openAt("", `#doc=${await encodeDoc(SHARED)}`);
     const inputs = mount();
     await vi.waitFor(() => expect(inputs.current!.doc?.source.kind).toBe("fragment"));
-    act(() => inputs.current!.reopenDraft());
+    reopen(inputs, "My own draft");
     expect(inputs.current!.doc).toEqual(PASTED);
     expect(location.hash).toBe("");
 
@@ -487,7 +464,7 @@ describe("the address bar follows the open document (review pass 2, finding 6)",
     // without the edits, which the header had called saved.
     const inputs = await linked();
     act(() => inputs.current!.edit("# From a link, edited\n"));
-    expect(stored()).toEqual({ markdown: "# From a link, edited\n", source: { kind: "paste" } });
+    expect(stored()).toEqual([{ markdown: "# From a link, edited\n", source: { kind: "paste" } }]);
     expect(location.search).toBe("?level=2");
     expect(location.hash).toBe("#from-a-link/1");
   });
@@ -499,13 +476,17 @@ describe("the address bar follows the open document (review pass 2, finding 6)",
     });
     act(() => inputs.current!.edit("# From a link, edited\n"));
     await pause(DRAFT_DEBOUNCE_MS + 200);
-    expect(stored()).toBeNull();
+    expect(stored()).toEqual([]);
+    expect(inputs.current!.draftSave).toBe("unsaved");
+    expect(inputs.current!.notice?.message).toContain("not saved in this browser");
     expect(location.search).toBe(SRC);
-    // Room again: the next edit is saved, and only then does the link go.
+    // Room again: the text is saved, and only then does the link go.
     blocked.mockRestore();
-    act(() => inputs.current!.edit("# From a link, edited twice\n"));
-    expect(stored()).toMatchObject({ markdown: "# From a link, edited twice\n" });
+    act(() => inputs.current!.deleteDraft(`${DRAFT_STORAGE_KEY}:any`));
+    expect(stored()).toMatchObject([{ markdown: "# From a link, edited\n" }]);
     expect(location.search).toBe("?level=2");
+    expect(inputs.current!.draftSave).toBe("saved");
+    expect(inputs.current!.notice).toBeNull();
   });
 
   test("deleting all of a linked text saves nothing, so the link stays until there is text", async () => {
@@ -515,7 +496,7 @@ describe("the address bar follows the open document (review pass 2, finding 6)",
     act(() => inputs.current!.edit(""));
     expect(location.search).toBe(SRC);
     act(() => inputs.current!.edit("# My own\n"));
-    expect(location.search).toBe("?level=2");
+    await vi.waitFor(() => expect(location.search).toBe("?level=2"));
   });
 
   test("editing the sample leaves a link that has not loaded yet in the address", async () => {
@@ -526,7 +507,7 @@ describe("the address bar follows the open document (review pass 2, finding 6)",
     await vi.waitFor(() => expect(inputs.current!.confirm).not.toBeNull());
     act(() => inputs.current!.edit("# Sample, edited\n"));
     await pause(DRAFT_DEBOUNCE_MS + 200);
-    expect(stored()).toMatchObject({ markdown: "# Sample, edited\n" });
+    expect(stored()).toMatchObject([{ markdown: "# Sample, edited\n" }]);
     expect(location.search).toBe(ask);
   });
 
@@ -542,7 +523,7 @@ describe("the address bar follows the open document (review pass 2, finding 6)",
     await vi.waitFor(() => expect(inputs.current!.doc?.source.kind).toBe("fragment"));
     await pause(DRAFT_DEBOUNCE_MS + 200);
     expect(location.hash).toBe(link);
-    expect(stored()).toMatchObject({ markdown: "# From a link, edited\n" });
+    expect(stored()).toMatchObject([{ markdown: "# From a link, edited\n" }]);
   });
 
   test("a pasted share link the user then declines to load leaves the address as it was", async () => {

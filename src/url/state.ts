@@ -44,6 +44,8 @@ const PageSchema = v.pipe(v.string(), v.regex(/^[1-9]\d{0,4}$/), v.transform(Num
 
 const ViewSchema = v.picklist(["edit", "document", "map", "present", "presenter"]);
 
+const LoopSchema = v.literal("on");
+
 const LevelSchema = v.union([
   v.literal("auto"),
   v.pipe(
@@ -118,6 +120,7 @@ export function parseViewerUrl(url: URL): ViewerUrlState {
     sections: validate(SectionsSchema, rawQueryParam(url, "sections")),
     // A frame lies inside the address's section (decision 153): no address, no frame.
     frame: address === null ? null : validate(SectionIdSchema, url.searchParams.get("frame")),
+    loop: validate(LoopSchema, url.searchParams.get("loop")) !== null,
   };
 }
 
@@ -189,6 +192,7 @@ export function formatViewerUrl(base: URL, state: Partial<ViewerUrlState>): URL 
   const view = state.view === undefined ? undefined : validate(ViewSchema, state.view);
   if (view !== undefined) setQueryParam(url, "view", view);
   if (state.sections !== undefined) setQueryParam(url, "sections", formatSections(state.sections));
+  if (state.loop !== undefined) setQueryParam(url, "loop", state.loop ? "on" : null);
   if (state.address !== undefined && !isReservedHash(url.hash)) {
     const address = state.address === null ? null : canonicalAddress(state.address.split("/"));
     url.hash = address ?? "";
