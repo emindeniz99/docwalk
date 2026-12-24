@@ -140,6 +140,8 @@ export type RemoteMessage =
       to: string;
       /** The agent's key, given back: the answer to another key is not this agent's. */
       agent: string;
+      /** The agent's name as the question shows it, given back for the same reason. */
+      name: string;
       /** The presenter's key, made for this question once the agent's was known. */
       presenter: string;
       /** The question's id: one agent, one opened document. */

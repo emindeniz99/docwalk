@@ -324,6 +324,7 @@ describe("agent messages on the wire", () => {
         request: "AskAskAskAsk",
         to: FROM,
         agent: KEY,
+        name: "codex",
         presenter: KEY,
         consent: "ConsentConse",
         epoch: 1_766_000_000_000,

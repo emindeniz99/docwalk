@@ -88,6 +88,7 @@ describe("a private channel", () => {
       room: creds.room,
       epoch: 1,
       consent: randomId(),
+      name: "codex",
       agent: ours.publicKey,
       presenter: theirs.publicKey,
     };

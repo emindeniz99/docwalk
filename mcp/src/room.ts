@@ -134,7 +134,8 @@ export class RoomAgent {
   private readonly conn;
   /** This process's own keys for the comments; the private one never leaves it. */
   private readonly keys = createConsentKeys();
-  private publicKey = "";
+  /** What this agent asked last: the key and the name an answer must give back. */
+  private asked = { key: "", name: "" };
   /** The keys and the code of the question asked last, by its id. */
   private consent: {
     id: string;
@@ -262,7 +263,7 @@ export class RoomAgent {
       );
     }
     const { publicKey, privateKey } = await this.keys;
-    this.publicKey = publicKey;
+    this.asked = { key: publicKey, name };
     const reply = await this.request(
       (request) => ({ type: "consent-ask", request, from: this.conn.id, name, key: publicKey }),
       { unanswered: MAYBE_OLD },
@@ -348,8 +349,13 @@ export class RoomAgent {
 
   private receive(message: RemoteMessage) {
     if (message.type === "state") this.state = message;
-    // The presenter answered another key: a stranger asked with this agent's ids.
-    if (message.type === "consent" && message.agent !== this.publicKey) return;
+    // The presenter answered another key or name: a stranger asked with this agent's ids.
+    if (
+      message.type === "consent" &&
+      (message.agent !== this.asked.key || message.name !== this.asked.name)
+    ) {
+      return;
+    }
     for (const entry of this.pending) {
       if (entry.accept(message, entry.resolve)) entry.resolve(message);
     }

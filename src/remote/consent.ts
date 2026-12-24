@@ -28,6 +28,8 @@ export interface ConsentTerms {
   epoch: number;
   /** The question's random id: one agent, one opened document. */
   consent: string;
+  /** The agent's name as the presenter sees it: beside another name the code is another. */
+  name: string;
   /** Both public keys: raw P-256 points, base64url. */
   agent: string;
   presenter: string;
@@ -67,13 +69,13 @@ export async function deriveConsent(
     "deriveBits",
     "deriveKey",
   ]);
-  const { room, epoch, consent, agent, presenter } = terms;
+  const { room, epoch, consent, name, agent, presenter } = terms;
   const params = (use: string) => ({
     name: "HKDF",
     hash: "SHA-256",
     salt: new Uint8Array(),
     info: new TextEncoder().encode(
-      JSON.stringify(["docwalk comments", use, room, epoch, consent, agent, presenter]),
+      JSON.stringify(["docwalk comments", use, room, epoch, consent, name, agent, presenter]),
     ),
   });
   const aes = (use: string, usage: "encrypt" | "decrypt") =>

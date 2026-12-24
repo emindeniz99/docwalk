@@ -545,6 +545,7 @@ describe("comments and pointing (decision 212)", () => {
       request: asked.request,
       to: asked.from,
       agent: asked.key,
+      name: "codex",
       presenter: keys.publicKey,
       consent: "ForgedForged",
       epoch: 1,
@@ -573,6 +574,23 @@ describe("comments and pointing (decision 212)", () => {
     const [theirs, mine] = host.questions();
     expect(message).toContain(`Code: ${mine!.code}`);
     expect(message).not.toContain(theirs!.code);
+  });
+
+  test("a stranger who copies the agent's key cannot choose the name beside its code", async () => {
+    // The presenter would read "Owner's phone" and find the right code next to it. The name is in
+    // the code, so that is another question, and the agent's own shows its own name.
+    const factory = relay();
+    const options = await signing({
+      ask: async (request) => {
+        await host.conn.send(await host.ask({ ...request, name: "Owner's phone" }));
+        return host.ask(request);
+      },
+    });
+    const host = presenter(factory, "# Deck\n", () => false, options);
+    const { message } = await failed(agent(factory, host.link).listComments("codex"));
+    const mine = host.questions().find((q) => message.includes(q.code));
+    expect(mine?.name).toBe("codex");
+    expect(new Set(host.questions().map((q) => q.code)).size).toBe(2);
   });
 
   test("a yes that ends while the request is on its way is said, and the wait does not run out", async () => {
@@ -686,8 +704,7 @@ describe("comments and pointing (decision 212)", () => {
     await failed(room.proposeComment({ heading: "one" }, "Name the region.", "codex"));
     expect(propose).not.toHaveBeenCalled();
     host.answer(true);
-    // The presenter said yes to "codex": the comment is that agent's, whatever it says now.
-    await room.proposeComment({ heading: "one" }, "Name the region.", "another name");
+    await room.proposeComment({ heading: "one" }, "Name the region.", "codex");
     expect(propose).toHaveBeenCalledWith({ heading: "one" }, "Name the region.", "codex");
     await room.pointAt({ heading: "one", code: 1, line: 3 }, "codex");
     expect(point).toHaveBeenCalledWith({ heading: "one", code: 1, line: 3 }, "codex");

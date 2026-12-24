@@ -1506,7 +1506,7 @@ describe("presenter host and agents (decision 59)", () => {
     const agent = await joinAgent(relay, host);
     const key = async () => (await createConsentKeys()).publicKey;
     const same = await agent.ask();
-    expect((await agent.ask("another name")).code).toBe(same.code);
+    expect((await agent.ask()).code).toBe(same.code);
     for (let i = 0; i < MAX_WAITING - 1; i++) await agent.ask("loop", await key());
     expect((await agent.ask("loop", await key())).reply).toMatchObject({ error: "too-many" });
     expect(host.current!.consents).toHaveLength(MAX_WAITING);

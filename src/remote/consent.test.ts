@@ -24,6 +24,7 @@ async function pair() {
     room: "RoomRoomRoomRoomRoomRo",
     epoch: 1_766_000_000_000,
     consent: randomId(),
+    name: "codex",
     agent: agent.publicKey,
     presenter: presenter.publicKey,
   };
@@ -53,6 +54,7 @@ describe("the keys of one consent", () => {
       { room: "OtherOtherOtherOtherOt" },
       { epoch: terms.epoch + 1 },
       { consent: randomId() },
+      { name: "claude-code" },
     ];
     for (const other of others) {
       const a = await deriveConsent({ ...terms, ...other }, "agent", agent.privateKey);

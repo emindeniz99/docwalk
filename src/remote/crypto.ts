@@ -397,6 +397,7 @@ export const RemoteMessageSchema = v.variant("type", [
     request: Id,
     to: Id,
     agent: VerifyKey,
+    name: AgentName,
     presenter: VerifyKey,
     consent: Id,
     epoch: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),

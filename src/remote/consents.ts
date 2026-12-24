@@ -57,8 +57,8 @@ export class CommentConsents {
 
   /**
    * Where the question of the agent with this key stands; the first time, it is
-   * put to the presenter. The key counts, not the name or the id: anyone in the
-   * room can send those.
+   * put to the presenter. The key and the name count, not the id: a stranger who
+   * sends the key under another name asks another question, with another code.
    */
   async ask({ request, from, name, key }: Ask, document: number): Promise<RemoteMessage> {
     const refuse = (error: AgentError): RemoteMessage => ({
@@ -69,7 +69,7 @@ export class CommentConsents {
       error,
     });
     const asked = () => this.questions.filter((q) => q.document === document);
-    let question = asked().find((q) => q.terms.agent === key);
+    let question = asked().find((q) => q.terms.agent === key && q.name === name);
     if (!question) {
       if (
         asked().length >= MAX_ASKED ||
@@ -83,6 +83,7 @@ export class CommentConsents {
         room: this.room,
         epoch: this.epoch,
         consent: randomId(),
+        name,
         agent: key,
         presenter: publicKey,
       };
@@ -108,7 +109,7 @@ export class CommentConsents {
     }
     const { terms, state } = question;
     const { agent, presenter, consent, epoch } = terms;
-    return { type: "consent", request, to: from, agent, presenter, consent, epoch, state };
+    return { type: "consent", request, to: from, agent, name, presenter, consent, epoch, state };
   }
 
   /** The presenter's Allow, Refuse, Stop sharing or Ask again. */
