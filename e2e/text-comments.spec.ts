@@ -197,6 +197,24 @@ test("a half-written comment keeps its words when the panel closes (decision 135
   await expect(box).toBeFocused();
 });
 
+test("the button takes the words selected now, not those it came up for", async ({ page }) => {
+  // The selection is read once it rests for 200 ms. A press sooner than that put the comment on
+  // the words selected before, which the button still stood beside.
+  await openAt(page, "Storage");
+  await select(page, "Redis");
+  await expect(button(page)).toBeVisible();
+  const slide = page.locator(SLIDE);
+  await slide.evaluate((root) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode() as Text;
+    while (!node.data.includes("one table")) node = walker.nextNode() as Text;
+    const at = node.data.indexOf("one table");
+    getSelection()!.setBaseAndExtent(node, at, node, at + "one table".length);
+    document.querySelector<HTMLElement>('[aria-label="Comment on the selected text"]')!.click();
+  });
+  await expect(panel(page).locator("form")).toContainText("“one table”");
+});
+
 test("words edited away while a comment is written stay with it; another document drops them", async ({
   page,
 }) => {
