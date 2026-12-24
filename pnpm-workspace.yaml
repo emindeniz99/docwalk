@@ -39,3 +39,8 @@ overrides:
   # the policy and no code of either version runs. Checked for @lhci/cli
   # 0.17.0 on 2026-12-23.
   "puppeteer-core>chromium-bidi": "17.0.2"
+
+# reveal.js never clears its scroll guard, which held every replaced deck in
+# memory (decision 227).
+patchedDependencies:
+  reveal.js@6.0.2: patches/reveal.js@6.0.2.patch

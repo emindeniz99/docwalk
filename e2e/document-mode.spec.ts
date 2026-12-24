@@ -123,6 +123,34 @@ for (const [hash, heading] of [
   });
 }
 
+test("on a 390 px phone a long address and a long identifier break inside the text", async ({
+  page,
+}) => {
+  // They ran off the right edge, and the reading view does not scroll sideways on a phone.
+  const url = "https://github.com/example-org/repo/blob/main/architecture/decisions/0042_ledger.md";
+  const key = "spring_datasource_hikari_maximum_pool_size_primary";
+  await page.setViewportSize(PHONE);
+  await ready(
+    page,
+    `/?view=document${docLink(`# Doc\n\n## ${key}\n\nSee ${url} for more.\n\n- \`${key}\`\n\n## Table\n\n| Key |\n|---|\n| ${key} |\n`).slice(1)}`,
+  );
+  const text = page.locator(".docwalk-document");
+  await expect(text).toContainText("0042_ledger.md");
+  const tooWide = await text.evaluate((root) =>
+    [...root.querySelectorAll("h2, p, li")]
+      .filter((el) => el.scrollWidth > el.clientWidth + 1)
+      .map((el) => el.textContent),
+  );
+  expect(tooWide).toEqual([]);
+  // A table's words stay whole; the table scrolls on its own.
+  const cell = await page.locator(".docwalk-document td").evaluate((td) => {
+    const range = document.createRange();
+    range.selectNodeContents(td);
+    return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+  });
+  expect(cell).toBe(1);
+});
+
 test("on a 390 px phone the reading view gets most of the screen and the outline is a sheet", async ({
   page,
 }) => {

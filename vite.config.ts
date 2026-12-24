@@ -23,6 +23,14 @@ export default defineConfig({
     // React Aria ships strings for 30+ locales; keep only the ones docwalk offers
     // (src/i18n/locale.ts maps each UI locale to one of these).
     { ...optimizeLocales.vite({ locales: ["en-US", "tr-TR"] }), enforce: "pre" },
+    {
+      // Node closes an idle connection after six seconds. WebKit sent a request on one just
+      // then, and the page of an e2e test lost a file (CI run 51559081943, 2026-12-24).
+      name: "docwalk-preview-keep-alive",
+      configurePreviewServer({ httpServer }) {
+        if ("keepAliveTimeout" in httpServer) httpServer.keepAliveTimeout = 10 * 60 * 1000;
+      },
+    },
   ],
   // Shiki runs only in its worker (src/render/shiki.worker.ts), which the dependency scanner does
   // not follow: without these the dev server finds them at the first code block and reloads.

@@ -517,6 +517,34 @@ Later rounds:
   `remoteImages` and `mermaidFetches.test.ts` against it before taking it.
   DOMPurify 3.5.2, Shiki 4.8, TypeScript 7.1, fast-check 5, Stryker 10.2 and
   @codemirror/view 6.44.4 were younger than 7 days.
+- The second half of the 2026-12-24 bug hunt (decisions 227 to 231,
+  `fix/bug-hunt-2`) leaves these open:
+  - Report reveal.js's uncleared interval upstream with the patch in
+    `patches/` (the owner's step), and drop the patch at the version that
+    has the fix.
+  - One replaced deck stays in memory for as long as a document is open: the
+    marks layer's observers close over the controller they were made with
+    (`src/annotate/useSavedMarksLayer.ts`). It does not grow. A helper
+    function did not help, because the minifier inlines it.
+  - A file deleted on disk and saved again comes back with `\n` line endings
+    and no byte order mark.
+  - A switch between CodeMirror and Monaco starts a new undo history.
+  - The draft slot is still one for all tabs. A list of drafts would need
+    names and a way to delete them.
+
+- Left open by the bug hunt of 2026-12-24 (`fix/bug-hunt`):
+  - Text typed while an earlier draft is being kept is saved nowhere, and a
+    notice says so once. The next document that replaces it (a file, a drop,
+    a link, a workspace file, a folder deck, "Open draft"), a reload or a
+    closed tab drops it with no question. Unsaved edits of a local folder's
+    file already ask first; this text could go through the same question.
+  - "Pasted · saved in this browser" shows in the header even when browser
+    storage is blocked or full, or an earlier draft is being kept.
+  - On a follow screen the arrows on the slide, the arrow keys and a swipe
+    beside the slide move that screen alone until the presenter's next slide,
+    against decision 113.
+  - Not verified: swipes on a real phone, iOS Safari first. The tests drive
+    Chromium's touch input; Playwright cannot swipe in WebKit or Firefox.
 
 ## Next up
 

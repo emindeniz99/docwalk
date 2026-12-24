@@ -1,5 +1,14 @@
 import { expect, test } from "@playwright/test";
-import { CORS, docTitle, outline, ready, REMOTE_DOC, replaceSource, SHORT_DOC } from "./helpers";
+import {
+  CORS,
+  docLink,
+  docTitle,
+  outline,
+  ready,
+  REMOTE_DOC,
+  replaceSource,
+  SHORT_DOC,
+} from "./helpers";
 
 /**
  * Sharing and drafts (decision 7). A pasted document exists only in this
@@ -69,4 +78,46 @@ test("a pasted document survives a reload as a draft, but never replaces a linke
   expect(await page.evaluate(() => localStorage.getItem("docwalk.draft"))).toContain(
     "Draft that survives",
   );
+});
+
+test("the tab whose draft another tab replaced says so, and can save its text again", async ({
+  page,
+  context,
+}) => {
+  // Decision 230: there is one draft slot. The first tab went on saying "saved in this
+  // browser", and a reload showed the second tab's text in place of its own.
+  await ready(page);
+  await replaceSource(page, "# First tab\n\n## One\n\nFirst text.\n");
+  const saved = () => page.evaluate(() => localStorage.getItem("docwalk.draft"));
+  await expect.poll(saved).toContain("First text");
+  const other = await context.newPage();
+  await ready(other);
+  await replaceSource(other, "# Second tab\n\n## Two\n\nSecond text.\n");
+  await expect.poll(saved).toContain("Second text");
+
+  const title = page.locator(".docwalk-doc-title");
+  await expect(title).toContainText("Pasted · not saved in this browser");
+  const notice = page.locator(".docwalk-notice-region");
+  await expect(notice).toContainText("Another tab saved its text as the draft");
+  await notice.getByRole("button", { name: "Replace my draft" }).click();
+  await expect(title).toContainText("Pasted · saved in this browser");
+  expect(await saved()).toContain("First text");
+  // Now the second tab is the one that must know.
+  await expect(other.locator(".docwalk-doc-title")).toContainText("not saved in this browser");
+  await ready(page);
+  await expect(docTitle(page)).toHaveText("First tab");
+});
+
+test("edits of a shared document are still there after a reload", async ({ page }) => {
+  // The header says "saved in this browser", and they were; but the address still held the
+  // link, which a reload loads before the draft, so the old text came back with no word.
+  await ready(page, docLink("# Shared\n\n## Alpha\n\nFrom a colleague.\n"));
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText("\nAn hour of my own work.\n");
+  await expect(page.locator(".docwalk-doc-title")).toContainText("Pasted · saved in this browser");
+
+  await page.reload();
+  await expect(page.locator(".cm-content")).toContainText("An hour of my own work.");
+  await expect(page.locator(".cm-content")).toContainText("From a colleague.");
 });
