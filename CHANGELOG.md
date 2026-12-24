@@ -213,3 +213,5 @@ The first release.
 - Enter in the command palette opens the highlighted result even when the
   slides were rebuilt since you typed. It used to do nothing until an arrow
   key was pressed.
+- With forced colours (Windows high contrast) the three pen colours show
+  again.
