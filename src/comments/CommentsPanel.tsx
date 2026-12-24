@@ -52,7 +52,13 @@ import {
   type DiagramNodes,
 } from "./anchors";
 import { serializeComments } from "./schema";
-import { MAX_AUTHOR_CHARS, MAX_COMMENT_CHARS, type Anchor, type DocComment } from "./types";
+import {
+  MAX_AUTHOR_CHARS,
+  MAX_COMMENT_CHARS,
+  type Anchor,
+  type DocComment,
+  type Quote,
+} from "./types";
 import type { CommentNotice, CommentsApi } from "./useComments";
 import "./comments.css";
 
@@ -68,7 +74,13 @@ interface CommentsPanelProps {
   defaultAnchor: Anchor | null;
   /** Set when the panel opens from a marker: preselects that anchor. */
   focusAnchor: Anchor | null;
+  /** Set when the panel opens from a comment's words on the page: that comment takes focus (208). */
+  focusComment: { id: string } | null;
   onGoTo: (sectionId: string) => void;
+  /** Goes to a comment's words on the page and marks them (decision 208). */
+  onShowWords: (comment: DocComment) => void;
+  /** The words picked for a new comment were used or dropped: the next one is about the heading. */
+  onWordsDone: () => void;
   /** `<name>.comments.json` */
   sidecarName: string;
 }
@@ -225,7 +237,10 @@ function PanelBody({
   nodes,
   defaultAnchor,
   focusAnchor,
+  focusComment,
   onGoTo,
+  onShowWords,
+  onWordsDone,
   onClose,
   sidecarName,
   titleId,
@@ -235,9 +250,28 @@ function PanelBody({
   const [status, setStatus] = useState<CommentNotice | null>(null);
   const [show, setShow] = useState<"open" | "resolved">("open");
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const words = focusAnchor?.kind === "heading" ? focusAnchor.quote : undefined;
+  // An edit can take the words away while the comment on them is being written.
+  const wordsGone =
+    focusAnchor !== null && resolveAnchor(focusAnchor, index, nodes).status === "orphaned";
+  const opensOnWords = useRef(words !== undefined);
   useEffect(() => {
-    if (focusTitle) titleRef.current?.focus();
+    // Opened to write about words: the text box has the focus already.
+    if (focusTitle && !opensOnWords.current) titleRef.current?.focus();
   }, [focusTitle]);
+  // Only open comments have words on the page to press, so the list shows those.
+  const [seenComment, setSeenComment] = useState<{ id: string } | null>(null);
+  if (seenComment !== focusComment) {
+    setSeenComment(focusComment);
+    if (focusComment) setShow("open");
+  }
+  useEffect(() => {
+    if (!focusComment) return;
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-comment="${CSS.escape(focusComment.id)}"]`)
+      ?.focus();
+  }, [focusComment]);
 
   // Option details and anchor labels are in the UI language.
   const locale = useLocale();
@@ -358,8 +392,12 @@ function PanelBody({
         diagramNodes={diagramNodes}
         options={options}
         initial={focusAnchor ?? defaultAnchor}
+        words={words}
+        wordsGone={wordsGone}
+        onDropWords={onWordsDone}
         drafts={drafts}
         onAdded={() => {
+          onWordsDone();
           setShow("open");
           announce({ message: m.comments_added(), tone: "info" });
         }}
@@ -414,7 +452,7 @@ function PanelBody({
         </div>
       )}
 
-      <div className="docwalk-comments-list">
+      <div ref={listRef} className="docwalk-comments-list">
         {!api.ready ? (
           <p className="docwalk-comments-empty">{m.comments_loading()}</p>
         ) : groups.length === 0 ? (
@@ -447,6 +485,7 @@ function PanelBody({
                     drafts={drafts}
                     announce={announce}
                     removed={removed}
+                    onShowWords={onShowWords}
                   />
                 ))}
               </ul>
@@ -529,6 +568,9 @@ function AddComment({
   diagramNodes,
   options,
   initial,
+  words,
+  wordsGone,
+  onDropWords,
   drafts,
   onAdded,
 }: {
@@ -537,6 +579,11 @@ function AddComment({
   diagramNodes: Option[];
   options: Map<string, Option>;
   initial: Anchor | null;
+  /** The selected words the new comment is about (decision 208), while its heading is picked. */
+  words: Quote | undefined;
+  /** The words, or their heading, are no longer in the document: the comment will be orphaned. */
+  wordsGone: boolean;
+  onDropWords: () => void;
   drafts: Drafts;
   onAdded: () => void;
 }) {
@@ -554,20 +601,33 @@ function AddComment({
     setTextState(drafts.get(NEW_COMMENT) ?? "");
   }
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const wordsId = useId();
   // A marker or a new slide changes the default and drops an earlier pick
   // (adjusted during render, React's pattern for state that follows a prop).
-  const [seenInitial, setSeenInitial] = useState(initialKey);
-  if (seenInitial !== initialKey) {
-    setSeenInitial(initialKey);
-    setPicked(null);
+  const [seenInitial, setSeenInitial] = useState({ key: initialKey, words });
+  if (seenInitial.key !== initialKey || seenInitial.words !== words) {
+    setSeenInitial({ key: initialKey, words });
+    if (seenInitial.key !== initialKey || words) setPicked(null);
   }
+  // Once for each selection: an edit of the document must not pull focus out of the editor.
+  const focusedWords = useRef<Quote | undefined>(undefined);
+  useEffect(() => {
+    if (!words || focusedWords.current === words) return;
+    focusedWords.current = words;
+    const box = textRef.current;
+    box?.focus();
+    // The words are still selected, and a box that had the focus all along would not take typing.
+    box?.setSelectionRange(box.value.length, box.value.length);
+  }, [words]);
+  const chosen = picked && options.has(picked) ? picked : null;
+  const quote = chosen === null || chosen === initialKey ? words : undefined;
   const key =
-    (picked && options.has(picked) ? picked : null) ??
+    chosen ??
     (initialKey && options.has(initialKey) ? initialKey : null) ??
-    headings[0]?.key ??
-    diagramNodes[0]?.key ??
-    null;
-  const target = key ? options.get(key) : undefined;
+    // The heading of the words is gone: no other one takes the comment in its place.
+    (quote ? null : (headings[0]?.key ?? diagramNodes[0]?.key ?? null));
+  // `initial` is the heading of the words, and holds them.
+  const target = quote ? initial : key ? options.get(key)?.anchor : null;
 
   if (options.size === 0) {
     return <p className="docwalk-comments-note">{m.comments_no_anchors()}</p>;
@@ -575,7 +635,7 @@ function AddComment({
 
   const submit = () => {
     if (!target || text.trim() === "") return;
-    if (api.add(target.anchor, text)) {
+    if (api.add(target, text)) {
       setText("");
       // The Add button disables once the text clears, and a disabled button
       // drops focus to <body> (outside the sheet's dialog): keep it here,
@@ -601,7 +661,11 @@ function AddComment({
         <Label className="docwalk-overline">{m.comments_about()}</Label>
         <Button className="docwalk-select-button">
           {/* The label only: a node's "Diagram 1 under …" detail belongs to the list. */}
-          <SelectValue>{({ selectedText }) => selectedText}</SelectValue>
+          <SelectValue>
+            {({ selectedText }) =>
+              selectedText || (initial?.kind === "heading" ? `#${initial.slug}` : "")
+            }
+          </SelectValue>
           <ChevronDown size={16} aria-hidden="true" />
         </Button>
         <Popover className="docwalk-popover docwalk-comments-popover">
@@ -643,8 +707,28 @@ function AddComment({
           </ListBox>
         </Popover>
       </Select>
+      {quote && (
+        <div className="docwalk-comments-words">
+          <div id={wordsId}>
+            <p className="docwalk-overline">{m.comments_about_words()}</p>
+            <q>“{quote.text}”</q>
+            {wordsGone && <p className="docwalk-comments-note">{m.comments_words_gone()}</p>}
+          </div>
+          <IconButton
+            label={m.comments_drop_words()}
+            onPress={() => {
+              onDropWords();
+              // This button goes with the words.
+              textRef.current?.focus();
+            }}
+          >
+            <X size={16} aria-hidden="true" />
+          </IconButton>
+        </div>
+      )}
       <TextField
         className="docwalk-comments-field"
+        {...(quote ? { "aria-describedby": wordsId } : {})}
         value={text}
         onChange={setText}
         maxLength={MAX_COMMENT_CHARS}
@@ -683,6 +767,7 @@ function CommentItem({
   drafts,
   announce,
   removed,
+  onShowWords,
   anchorLabel,
 }: {
   comment: DocComment;
@@ -693,6 +778,8 @@ function CommentItem({
   announce: (n: CommentNotice) => void;
   /** Announces a change that takes the comment out of its list, and moves focus. */
   removed: (n: CommentNotice) => void;
+  /** Absent for an orphaned comment, whose words are gone. */
+  onShowWords?: (comment: DocComment) => void;
   /** Shown for an orphaned comment: what it used to point at. */
   anchorLabel?: string;
 }) {
@@ -796,6 +883,15 @@ function CommentItem({
   } else {
     body = (
       <>
+        {onShowWords && comment.anchor.kind === "heading" && comment.anchor.quote && (
+          <Button
+            className="docwalk-comments-goto docwalk-comments-quote"
+            onPress={() => onShowWords(comment)}
+            aria-label={m.comments_show_words({ quote: comment.anchor.quote.text })}
+          >
+            “{comment.anchor.quote.text}”
+          </Button>
+        )}
         <p className="docwalk-comments-text">{comment.text}</p>
         <p className="docwalk-comments-meta">
           {comment.author !== undefined && (
@@ -915,10 +1011,38 @@ function CommentItem({
       ref={itemRef}
       tabIndex={-1}
       className="docwalk-comments-item"
+      data-comment={comment.id}
       data-resolved={comment.resolved || undefined}
     >
-      {anchorLabel && <p className="docwalk-comments-was">{anchorLabel}</p>}
+      {anchorLabel && (
+        <p className="docwalk-comments-was">
+          {comment.anchor.kind === "heading" && comment.anchor.quote ? (
+            <LostWords slug={comment.anchor.slug} words={comment.anchor.quote.text} />
+          ) : (
+            anchorLabel
+          )}
+        </p>
+      )}
       {body}
     </li>
+  );
+}
+
+/** The marks that open or close an override or an isolate. */
+const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * An orphaned comment's words in their sentence. They can come from a link: in an isolate of
+ * their own, and without marks that would leave it, they cannot reorder the rest.
+ */
+function LostWords({ slug, words }: { slug: string; words: string }) {
+  // No slug holds a control character (schema.ts), so the split finds the words' place only.
+  const [before, after] = m.anchor_quote({ quote: "\0", slug }).split("\0");
+  return (
+    <>
+      {before}
+      <bdi>{words.replace(BIDI_CONTROLS, "")}</bdi>
+      {after}
+    </>
   );
 }

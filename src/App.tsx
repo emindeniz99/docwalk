@@ -575,6 +575,7 @@ export function App() {
     controller,
     current,
     enabled: !follow && view !== "present",
+    picking: mode === "off" && boardPage === null,
     phone,
     setNotice,
     goTo,
@@ -1109,6 +1110,7 @@ export function App() {
         </div>
         {comments.panel}
       </main>
+      {comments.selection}
 
       <footer ref={statusbarRef} className="docwalk-statusbar" aria-label={m.app_status()}>
         <span>
