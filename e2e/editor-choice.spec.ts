@@ -257,28 +257,25 @@ for (const name of ["CodeMirror", "Monaco"] as const) {
     const mod = name === "Monaco" ? (await findKey(page)).replace("+f", "") : "ControlOrMeta";
     await page.keyboard.press(`${mod}+a`);
     await page.keyboard.press("Delete");
-    await page.keyboard.insertText("# Pasted over\n\n## Only\n\nThis.\n");
-    await expect(text).toContainText("Pasted over");
+    await page.keyboard.insertText("Overwritten");
+    await expect(text).toContainText("Overwritten");
 
     for (const view of ["Document", "Map"]) {
       await page.getByRole("radio", { name: view }).click();
       await expect(text).toHaveCount(0);
       await page.getByRole("radio", { name: "Edit" }).click();
-      await expect(text).toContainText("Pasted over");
+      await expect(text).toContainText("Overwritten");
     }
     await page.getByRole("button", { name: "Present", exact: true }).click();
     await expect(text).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(text).toContainText("Pasted over");
+    await expect(text).toContainText("Overwritten");
 
     await text.click();
-    // The editors cut the paste into a different number of undo steps.
-    await expect
-      .poll(async () => {
-        await page.keyboard.press(`${mod}+z`);
-        return text.textContent();
-      })
-      .toContain("Second");
+    // Two steps: the word, then the deletion. (Monaco makes a step of every typed word.)
+    await page.keyboard.press(`${mod}+z`);
+    await page.keyboard.press(`${mod}+z`);
+    await expect(text).toContainText("Second point");
     await expect(page.locator(".docwalk-outline-item")).toHaveCount(3);
   });
 }
