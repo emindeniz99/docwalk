@@ -152,9 +152,12 @@ async function recording() {
   // Encoders take a moment: a recording of a few frames is an empty file.
   await new Promise((resolve) => setTimeout(resolve, 700));
 }
-const settled = async (check: () => void) => {
-  await act(async () => vi.waitFor(check, 5000));
-};
+/** Waits for `check`. Each look is an `act` of its own: React holds updates back until one ends. */
+const settled = (check: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => {});
+    check();
+  }, 5000);
 
 describe("before the talk", () => {
   test("only this tab's deck is captured, and the prompt puts this tab first", async () => {
