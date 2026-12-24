@@ -222,6 +222,8 @@ test("words edited away while a comment is written stay with it; another documen
   await expect(panel(page).getByRole("heading", { name: "Orphaned (1)" })).toBeVisible();
   await expect(panel(page).getByText("“one table” under #storage")).toBeVisible();
 
+  // The edited text's deck takes the place of the old one, and a selection there goes with it.
+  await expect(page.locator(".reveal .slides")).toContainText("in a log");
   await goTo(page, "Storage");
   await select(page, "every entry");
   await button(page).click();

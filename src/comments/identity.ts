@@ -11,15 +11,20 @@
  * - A document that is only text (a share link, the sample) has no home,
  *   so its identity is a SHA-256 of the text as it was opened. Two people
  *   opening the same share link get the same key.
- * - Editing never changes identity: the caller keeps the key it had. The
- *   one draft slot (decision 7) is remembered through the `draft` alias, so
- *   a pasted or edited document finds its comments again after a reload.
+ * - Editing never changes identity: the caller keeps the key it had. Each
+ *   draft (decision 237) has an alias that names its key, so a pasted or
+ *   edited document finds its comments again after a reload.
  */
 import type { DocumentSource } from "../inputs/types";
 import { publicSourceUrl } from "../share/link";
+import { DRAFT_STORAGE_KEY } from "../share/types";
 
-/** The alias that names the identity of the document in the draft slot. */
-export const DRAFT_ALIAS = "draft";
+/**
+ * The alias that names the identity of the document in a draft: `draft:<id>`,
+ * or `draft` for the slot of before decision 237. The first edit moves the
+ * slot's text to a key of its own, and `useComments` names its alias then.
+ */
+export const draftAlias = (draftId: string) => draftId.replace(DRAFT_STORAGE_KEY, "draft");
 
 /** The key for a document with a home, or `null` when only its text identifies it. */
 export function sourceKey(source: DocumentSource): string | null {
@@ -30,8 +35,8 @@ export function sourceKey(source: DocumentSource): string | null {
       return `repo:${source.repo}@${source.ref ?? ""}:${source.path}`;
     case "file":
       return `file:${source.name}`;
-    // A workspace file is saved under its path and never through the draft
-    // slot, so a content hash would lose its comments at the first edit. A
+    // A workspace file is saved under its path and never as a draft,
+    // so a content hash would lose its comments at the first edit. A
     // local file's key names its folder too: two projects' README.md are two
     // documents.
     case "workspace":

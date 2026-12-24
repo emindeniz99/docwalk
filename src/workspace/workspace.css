@@ -116,16 +116,35 @@
   font-weight: 600;
 }
 
-/* "Open draft": a row like the files below it, but a plain button outside the tree. */
-.docwalk-files-draft {
+/* ---- Drafts (decision 237): above the file panel, with its look ---------- */
+
+.docwalk-drafts {
+  max-height: 30%;
+}
+
+.docwalk-drafts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docwalk-drafts-row {
   display: flex;
   align-items: center;
-  gap: var(--dw-space-xs);
-  width: 100%;
-  min-height: 30px;
-  margin-bottom: var(--dw-space-xs);
-  padding: 0 2px 0 0;
-  border: 1px dashed var(--border);
+}
+
+.docwalk-drafts-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--dw-space-sm);
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 var(--dw-space-xs);
+  border: 0;
   border-radius: var(--dw-radius-sm);
   background: transparent;
   color: var(--fg);
@@ -135,11 +154,23 @@
   outline: none;
 }
 
-.docwalk-files-draft[data-hovered] {
+.docwalk-drafts-open[data-hovered] {
   background: var(--bg);
 }
 
-.docwalk-files-draft[data-focus-visible],
+.docwalk-drafts-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.docwalk-drafts-text time {
+  color: var(--muted);
+  font-size: var(--dw-type-caption-size);
+}
+
+.docwalk-drafts-open[data-focus-visible],
 .docwalk-files-item[data-focus-visible] {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
@@ -311,7 +342,7 @@
 
 @media (pointer: coarse), (max-width: 640px) {
   .docwalk-files-row,
-  .docwalk-files-draft,
+  .docwalk-drafts-open,
   .docwalk-deck-file {
     min-height: var(--dw-space-target);
   }

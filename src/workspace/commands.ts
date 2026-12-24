@@ -1,22 +1,29 @@
 import { m } from "../paraglide/messages.js";
 import type { Command } from "../shell/CommandPalette";
+import { getAppLocale } from "../i18n/locale";
+import { draftTime } from "./DraftsPanel";
 import { baseName } from "./names";
 import { offersDeck } from "./types";
 import type { Workspace } from "./useWorkspace";
 
 /**
  * Workspace entries for the ⌘K palette; none when the browser has neither
- * OPFS nor the folder picker. "Open draft" comes first and stays even then:
- * an opened file or a link can stand in front of the draft too.
+ * OPFS nor the folder picker. The drafts (decision 237) come first and stay
+ * even then.
  */
 export function workspaceCommands(w: Workspace): Command[] {
-  const draft = w.draftAvailable
-    ? [{ id: "open-draft", label: m.ws_open_draft(), run: w.openDraft }]
-    : [];
-  if (!w.available) return draft;
+  const drafts = w.drafts.map(({ id, title, edited }) => ({
+    id: `open-${id}`,
+    label:
+      edited === null
+        ? m.drafts_open({ title })
+        : m.drafts_open_edited({ title, time: draftTime(edited, getAppLocale()) }),
+    run: () => w.openDraft(id),
+  }));
+  if (!w.available) return drafts;
   const usable = w.listing !== null;
   return [
-    ...draft,
+    ...drafts,
     ...(w.source ? [{ id: "ws-save", label: m.ws_cmd_save(), run: () => void w.save() }] : []),
     ...(usable
       ? [

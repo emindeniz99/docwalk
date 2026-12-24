@@ -69,6 +69,28 @@ test("on a narrow window every header action is whole, in both languages", async
   }
 });
 
+// Between about 1290 and 1470 px Present stood alone on a second row.
+test("Present shares its row with the other buttons, in both languages", async ({ page }) => {
+  await ready(page, docLink(SHORT_DOC));
+  for (const locale of ["en", "tr"]) {
+    await page.evaluate((l) => localStorage.setItem("docwalk.locale", l), locale);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    for (const width of [1280, 1366, 1440, 1536]) {
+      await page.setViewportSize({ width, height: 800 });
+      const tops = () =>
+        page
+          .locator(".docwalk-toolbar :is(.docwalk-export-trigger, .docwalk-present)")
+          .evaluateAll((all) => new Set(all.map((b) => b.getBoundingClientRect().top)).size);
+      await expect.poll(tops, { message: `${locale} ${width}` }).toBe(1);
+    }
+    // A common laptop has room for one row.
+    await page.setViewportSize({ width: 1440, height: 800 });
+    const height = () => page.locator(".docwalk-toolbar").evaluate((bar) => bar.clientHeight);
+    await expect.poll(height).toBeLessThan(80);
+  }
+});
+
 // At 1440 px the label did not give way, and "Ctrl K" stood on the button's border and past it.
 test("the search button keeps its key hint inside, in both languages", async ({ page }) => {
   await ready(page);

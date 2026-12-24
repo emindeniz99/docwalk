@@ -211,9 +211,14 @@ The first release.
 - What you type into a file of the browser workspace in the last half second
   before a reload or a closed tab is kept. It comes back in the file, or in
   a new file beside it when another tab changed the file in between.
-- When two tabs share the saved draft, the tab whose text was replaced says
-  so and can save its text again. It used to say "saved in this browser"
-  until a reload lost the text.
+- Each text you paste and each file or link you edit is kept as a draft of
+  its own. Drafts in the sidebar lists them with title and time, opens one and
+  deletes one. There used to be one place for all of them: while it held an
+  earlier draft, or another tab's text, what you typed was saved nowhere.
+- Pasting over a whole draft starts a new one and keeps the old text.
+- The header says "saved in this browser" only while that is true. When the
+  browser's storage is full or blocked, docwalk says so and asks before the
+  text would be lost.
 - Undo still works after a look at the document view, the map or the slides,
   in both editors.
 - A long address or identifier breaks at the end of the line on slides, on
@@ -236,7 +241,7 @@ The first release.
   typed next was lost.
 - Opening a file keeps an earlier file that you had edited in docwalk. The
   next file used to take its place in the saved draft, and the edits, which
-  the file on disk never had, were gone. "Open draft" brings them back.
+  the file on disk never had, were gone. The list of drafts brings them back.
 - Edits of a document you opened from a link are there after a reload. The
   header said they were saved, but the address still named the link, and the
   link's own text came back.
@@ -253,6 +258,8 @@ The first release.
   Only a swipe beside the slide did. Code and tables too wide for the slide
   scroll under the finger as before.
 - Pointing with the laser by finger no longer turns the slide.
+- On a laptop-sized window Present no longer stands alone on a second row of the
+  header. At 1440 px everything fits one row, in Turkish too.
 - A setting that is on shows one tick in the More and Export menus, not two,
   and keeps its own icon.
 - A web page that opened docwalk can no longer steer the slides or make them

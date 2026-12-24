@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { downloadBlob } from "../export/download";
 import type { FolderDeckSource, LoadedDocument } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
+import { flushDraft } from "../share/draft";
 import type { Notice, ReplaceGuard } from "../shell/useDocument";
 import {
   collectFiles,
@@ -70,6 +71,13 @@ const POLL_MS = 1000;
 /** Without `FileSystemObserver`, the tree of a local folder is listed this often while the page is visible. */
 const LIST_POLL_MS = 3000;
 
+/** A draft as the sidebar and the palette show it; `edited` is unknown for one from before decision 237. */
+export interface DraftEntry {
+  id: string;
+  title: string;
+  edited: number | null;
+}
+
 interface WorkspaceInputs {
   doc: LoadedDocument | null;
   openDocument: (doc: LoadedDocument) => void;
@@ -78,10 +86,11 @@ interface WorkspaceInputs {
   closeDocument: () => void;
   retarget: (source: WorkspaceSource | FolderDeckSource) => void;
   setNotice: (notice: Notice | null) => void;
-  /** Whether a saved draft exists that is not the open document. */
-  draftAvailable: boolean;
-  /** Shows the saved draft again. */
-  reopenDraft: () => void;
+  /** The saved drafts other than the open document (decision 237). */
+  drafts: readonly DraftEntry[];
+  /** Shows one of them. */
+  reopenDraft: (id: string) => void;
+  deleteDraft: (id: string) => void;
   /** Lets the document ask the workspace before a share link replaces it. */
   setReplaceGuard: (guard: ReplaceGuard | null) => void;
 }
@@ -93,6 +102,9 @@ type WorkspaceDialog =
   | { kind: "new-project" }
   | { kind: "rename"; node: WorkspaceNode }
   | { kind: "delete"; node: WorkspaceNode }
+  | { kind: "delete-draft"; draft: DraftEntry }
+  /** The browser cannot keep the open text, which what the user asked for would drop (decision 238). */
+  | { kind: "discard-draft"; proceed: () => void }
   /** Unsaved edits to a local-folder file would be lost by what the user asked for. */
   | { kind: "discard"; path: string; proceed: () => void }
   /** The file changed on disk while it has unsaved edits (decision 58). */
@@ -918,7 +930,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     return () => globalThis.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty, unsavedEdits, keepOwed]);
 
-  /** Runs `proceed` now, or after the user agrees to drop unsaved local edits. */
+  /** Runs `proceed` now, or after the user agrees to drop unsaved local edits or an unsaved text. */
   const guard = useCallback(
     (proceed: () => void) => {
       if (unsavedEdits && sourcePath !== null) {
@@ -932,7 +944,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
             proceed();
           },
         });
-      } else proceed();
+      } else if (!flushDraft()) setDialog({ kind: "discard-draft", proceed });
+      else proceed();
     },
     [unsavedEdits, sourcePath],
   );
@@ -943,8 +956,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     return () => setReplaceGuard(null);
   }, [enabled, guard, setReplaceGuard]);
 
-  /** "Open draft": the saved draft, after any unsaved local edits are saved or dropped. */
-  const openDraft = useCallback(() => guard(reopenDraft), [guard, reopenDraft]);
+  /** One of the drafts, after any unsaved local edits are saved or dropped. */
+  const openDraft = useCallback((id: string) => guard(() => reopenDraft(id)), [guard, reopenDraft]);
 
   // ---- Actions behind the panel ----------------------------------------------
   const guardNow = useRef(guard);
@@ -1493,9 +1506,10 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     useFolder: () => switchRoot("folder"),
     save,
     resolveConflict,
-    /** A saved draft exists that is not the open document (Files panel and palette offer it). */
-    draftAvailable: enabled && inputs.draftAvailable,
+    /** The drafts other than the open one, for the sidebar and the palette. */
+    drafts: inputs.drafts,
     openDraft,
+    deleteDraft: inputs.deleteDraft,
   };
 }
 
