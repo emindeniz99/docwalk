@@ -180,6 +180,9 @@ export function RecordPart({
   // A focus view opens outside the deck, so the picture moves to it and back.
   useEffect(() => {
     if (!recording) return;
+    // One can be open already: a phone or a click was faster than the recorder.
+    const open = document.querySelector(`.${FOCUS_VIEW_CLASS}`);
+    if (open) capture.current?.show(open);
     return observeFocus((event) => {
       const next =
         event.kind === "open"

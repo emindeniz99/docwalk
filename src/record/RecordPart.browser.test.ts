@@ -282,6 +282,16 @@ describe("during and after the talk", () => {
     expect(stopRecording).toBeNull();
   });
 
+  test("a focus view that was open before the first picture is in it", async () => {
+    await ready();
+    const view = document.createElement("div");
+    view.className = "docwalk-focus";
+    document.body.append(view);
+    await press("Start recording");
+    await expect.element(button("Stop recording")).toBeVisible();
+    await settled(() => expect(restricted.at(-1)).toBe(view));
+  });
+
   test("leaving the presentation ends the recording and saves it", async () => {
     // Exit and Escape: what follows the talk (the editor, the mail behind it) is not part of it.
     await recording();
