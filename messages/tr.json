@@ -648,6 +648,7 @@
   "ws_imported": "{count, plural, other {# dosya içe aktarıldı. Klasör: {target}.}}",
   "ws_imported_folder": "İçe aktarılanlar",
   "ws_keep_mine": "Düzenlemelerimi koru",
+  "ws_last_edits_copied": "Sayfa, {path} dosyasındaki son düzenlemeler kaydedilmeden kapandı ve dosya bu arada değişti. Düzenlemeler {copy} dosyasında.",
   "ws_load_disk": "Diskteki sürümü yükle",
   "ws_load_other_tab": "Diğer sekmenin sürümünü yükle",
   "ws_loading": "Dosyalar yükleniyor…",

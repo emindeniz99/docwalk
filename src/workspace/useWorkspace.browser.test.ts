@@ -543,6 +543,35 @@ describe("the last keystrokes of a browser-workspace file (review pass 2, findin
       "# Plan, last words\n",
     );
   });
+
+  test("stay with the next page when closing breaks off the write under way (decision 229)", async () => {
+    // The dying page still saw its write fail, and cleared the copy it had just handed on.
+    await writeText(await opfsRoot(), `${dir}/plan.md`, "# Plan\n");
+    const wired = await mount();
+    act(() => wired.current!.workspace.openFile(`${dir}/plan.md`));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    const { promise: closing, reject: breakOff } = Promise.withResolvers<never>();
+    const write = vi
+      .spyOn(FileSystemFileHandle.prototype, "createWritable")
+      .mockReturnValue(closing);
+    act(() => wired.current!.inputs.edit("# Plan, last words\n"));
+    await vi.waitFor(() => expect(write).toHaveBeenCalled());
+    act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+    await act(async () => {
+      breakOff(new DOMException("The page is closing", "AbortError"));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    const kept = Object.keys(localStorage).find((k) => k.includes("last-edits"));
+    expect(kept && localStorage.getItem(kept)).toContain("last words");
+
+    // The page came back after all, and its next write lands: nothing is owed.
+    write.mockRestore();
+    act(() => wired.current!.inputs.edit("# Plan, more words\n"));
+    await vi.waitFor(async () => expect(await opfsText(`${dir}/plan.md`)).toContain("more words"));
+    await vi.waitFor(() =>
+      expect(Object.keys(localStorage).some((k) => k.includes("last-edits"))).toBe(false),
+    );
+  });
 });
 
 describe("a folder file waiting for Reconnect (review pass 2, finding 8)", () => {

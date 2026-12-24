@@ -648,6 +648,7 @@
   "ws_imported": "{count, plural, one {Imported # file into {target}.} other {Imported # files into {target}.}}",
   "ws_imported_folder": "Imported",
   "ws_keep_mine": "Keep my edits",
+  "ws_last_edits_copied": "The page closed before the last edits of {path} were saved, and the file changed in between. They are in {copy}.",
   "ws_load_disk": "Load the disk version",
   "ws_load_other_tab": "Load the other tab's version",
   "ws_loading": "Loading files…",

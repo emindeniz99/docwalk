@@ -197,3 +197,6 @@ The first release.
   30 diagrams held 562,000 page elements, and now holds 24,000.
 - Saving a workspace file keeps its Windows line endings and byte order
   mark. One typed letter used to change every line of such a file.
+- What you type into a file of the browser workspace in the last half second
+  before a reload or a closed tab is kept. It comes back in the file, or in
+  a new file beside it when another tab changed the file in between.

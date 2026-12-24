@@ -1,4 +1,4 @@
-import { fc, test as property } from "@fast-check/vitest";
+import { fc, test as fcTest } from "@fast-check/vitest";
 import { describe, expect, test } from "vitest";
 import { inFormOf, toLineFeeds } from "./lineEndings";
 
@@ -43,7 +43,7 @@ describe("a saved file keeps the line endings and the byte order mark it had", (
 
   const line = fc.constantFrom("", "a", "b", "# c", "- d");
   const lines = fc.array(fc.tuple(line, fc.constantFrom("\n", "\r\n", "\r")), { maxLength: 12 });
-  property.prop([lines, fc.array(line, { maxLength: 12 }), fc.boolean()])(
+  fcTest.prop([lines, fc.array(line, { maxLength: 12 }), fc.boolean()])(
     "never changes the text itself, and a save without an edit writes the same bytes",
     (old, next, bom) => {
       const before = (bom ? "\uFEFF" : "") + old.map(([text, end]) => text + end).join("");
