@@ -81,6 +81,17 @@ test("a swipe over what is too wide for the slide scrolls it instead", async ({ 
   await expect(counter(page)).toHaveText("6 / 6");
 });
 
+test("a swipe that starts on the slide's arrow turns one slide", async ({ page }) => {
+  // The arrow took the touch for a press and the swipe counted as well: a thumb at the corner
+  // skipped a slide.
+  const cdp = await presentFrom(page, 1);
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-chrome", "shown");
+  const arrow = (await page.locator(".reveal .controls .navigate-right").boundingBox())!;
+  await drag(cdp, { x: arrow.x + arrow.width / 2, y: arrow.y + arrow.height / 2 }, -200, 0);
+  await page.waitForTimeout(300);
+  await expect(counter(page)).toHaveText("2 / 6");
+});
+
 test("with the pen, the highlighter or the laser a finger draws and turns nothing", async ({
   page,
 }) => {

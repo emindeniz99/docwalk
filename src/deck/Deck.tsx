@@ -306,6 +306,8 @@ export function Deck({
       // The copy in a code, table or image view belongs to one slide.
       deck.on("slidechanged", focusWiring.closeContent);
       localizeRevealChrome(revealEl);
+      // An arrow acts on the touch itself, so a swipe that starts on one turned two slides.
+      revealEl.querySelector(".controls")?.setAttribute("data-prevent-swipe", "");
 
       const overflowing: DeckReport["overflowing"] = [];
       flagPages(pages, SLIDE_SIZE).forEach((measured, i) => {

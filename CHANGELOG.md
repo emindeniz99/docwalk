@@ -294,3 +294,5 @@ The first release.
   black words over the text, unreadable in the dark theme.
 - Ctrl+K (⌘K) opens the command palette from Monaco. Monaco waited for a
   second key and swallowed the next letter you typed.
+- On a phone a swipe that starts on the slide's arrow turns one slide. It
+  turned two, so a thumb at the corner skipped one.
