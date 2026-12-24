@@ -192,3 +192,6 @@ The first release.
   place of a Git graph or an architecture diagram, and no diagram takes the
   title or the nodes of another. A diagram that never finishes gives way to
   the others after 20 seconds and says so.
+- Editing a long document no longer fills the tab's memory. Each pause in
+  typing left the previous slides behind; after 50 of them a document with
+  30 diagrams held 562,000 page elements, and now holds 24,000.
