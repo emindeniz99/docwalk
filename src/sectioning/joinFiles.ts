@@ -252,7 +252,8 @@ function closing(text: string, root: Root): string {
   let out = "";
   const last = root.children.at(-1);
   if (last && runsOn(text, last)) {
-    const source = text.slice(last.position!.start.offset);
+    // An HTML block starts at its indentation, a fence after it.
+    const source = text.slice(last.position!.start.offset).trimStart();
     const [start, end] = ENDS.find(([opens]) => opens.test(source))!;
     out = `\n${end(start.exec(source)![0])}`;
   }
