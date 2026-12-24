@@ -1,12 +1,14 @@
-import { fc, test as fcTest } from "@fast-check/vitest";
+import { fc } from "@fast-check/vitest";
 import type { Nodes, Root, RootContent } from "mdast";
 import { toString } from "mdast-util-to-string";
 import { visit } from "unist-util-visit";
 import { describe, expect, test } from "vitest";
 import { nodesToHtml } from "../render/toHtml";
+import { formatViewerUrl, parseViewerUrl } from "../url/state";
+import { fileAnchor, markedFile } from "./fileAnchors";
 import { joinFiles, type SourceFile } from "./joinFiles";
 import { speakerNotes } from "./notes";
-import { parseMarkdown, sectionize } from "./sectionize";
+import { anchoredHeadings, headingIds, parseMarkdown, sectionize } from "./sectionize";
 
 /**
  * A folder deck (decision 215) is one Markdown text, because the presenter
@@ -104,7 +106,7 @@ describe("slides of a joined folder", () => {
 
   test("a comment above a file's title is that file's note, not the one before it", () => {
     const d = deck(file("a.md", "# A\n\na\n"), file("b.md", "<!-- for b -->\n\n# B\n\nb\n"));
-    expect([...speakerNotes(d.plan)]).toEqual([["b", ["for b"]]]);
+    expect([...speakerNotes(d.plan)]).toEqual([["b~b", ["for b"]]]);
   });
 
   test("the start line of each file is where its own text starts in the deck", () => {
@@ -177,6 +179,7 @@ describe("what one file defines stays in it", () => {
 describe("links inside the deck", () => {
   const first = file("0001-a.md", "# One\n\n## Why\n\n[up](#one) [here](#why)\n");
   const second = file("0002 b.md", '# Two\n\n## Why\n\n[here](#why "t") [nowhere](#gone)\n');
+  const b = fileAnchor(second.name);
 
   test("a link to a file of the deck opens it there, at the heading it names", () => {
     const d = deck(
@@ -195,13 +198,13 @@ describe("links inside the deck", () => {
       second,
     );
     expect(links(d.root).slice(0, 9)).toEqual([
-      ["a", "#one"],
-      ["b", "#why-1"],
+      ["a", "#0001-a~one"],
+      ["b", `#${b}~why`],
       // Another folder's file: docwalk cannot know that `adr` is this folder.
       ["c", "../adr/0002 b.md"],
       // As on GitHub, a missing anchor opens the file at its top.
-      ["d", "#one"],
-      ["e", "#why"],
+      ["d", "#0001-a~one"],
+      ["e", "#0001-a~why"],
       ["f", "0003.md"],
       ["g", "https://x.example/0001-a.md"],
       ["h", "0001-a.md?raw=1"],
@@ -212,14 +215,14 @@ describe("links inside the deck", () => {
   test("a file's link to its own heading stays in the file when headings repeat", () => {
     const d = deck(first, second);
     expect(links(d.root)).toEqual([
-      ["up", "#one"],
-      ["here", "#why"],
-      ["here", "#why-1"],
+      ["up", "#0001-a~one"],
+      ["here", "#0001-a~why"],
+      ["here", `#${b}~why`],
       ["nowhere", "#gone"],
     ]);
     // Every target is a slide.
     const ids = d.plan.sections.map((s) => s.id);
-    expect(ids).toEqual(["one", "why", "two", "why-1"]);
+    expect(ids).toEqual(["0001-a~one", "0001-a~why", `${b}~two`, `${b}~why`]);
     const titled: (string | null | undefined)[] = [];
     visit(d.root, "link", (n) => void titled.push(n.title));
     expect(titled).toContain("t");
@@ -229,9 +232,68 @@ describe("links inside the deck", () => {
     const text = "# T\n\n## A\n\nx\n\n## A\n\n[second](#a-1)\n";
     const d = deck(file("1.md", text), file("2.md", text));
     expect(links(d.root)).toEqual([
-      ["second", "#a-1"],
-      ["second", "#a-3"],
+      ["second", "#1~a-1"],
+      ["second", "#2~a-1"],
     ]);
+  });
+});
+
+const adr = (name: string) => file(name, `# T\n\n## Context\n\n${name}\n\n## 🚀\n\n---\n\npart\n`);
+/** Each address of the deck and the text it shows. */
+const addresses = (...files: SourceFile[]) =>
+  new Map(
+    deck(...files).plan.sections.map((s) => [
+      s.id,
+      toString({ ...s, type: "root", children: s.nodes }),
+    ]),
+  );
+
+describe("addresses while the folder changes", () => {
+  const names = [
+    "README.md",
+    "a-b.md",
+    "a.md",
+    "B.md",
+    "b.md",
+    "x.markdown",
+    "x.md",
+    "My plan.md",
+    "my-plan.md",
+    "é.md",
+    `${"long-".repeat(40)}1.md`,
+    `${"long-".repeat(40)}2.md`,
+  ];
+
+  test("a file that comes or goes moves no other file's address", () => {
+    // The presenter, a follower, a link, a mark and a map place all hold an address. With anchors
+    // counted over the whole deck, `context-1` became another file's slide when one was added.
+    const all = addresses(...names.map(adr));
+    expect(all.size).toBe(names.length * 4);
+    for (const name of names) {
+      const alone = addresses(adr(name));
+      expect(alone.size).toBe(4);
+      for (const [id, shown] of alone) expect([id, all.get(id)]).toEqual([id, shown]);
+    }
+  });
+
+  test("a link can carry every one of them", () => {
+    for (const id of addresses(...names.map(adr)).keys()) {
+      const url = formatViewerUrl(new URL("https://docwalk.example/"), {
+        address: `${id}/2`,
+        sections: [id],
+      });
+      const back = parseViewerUrl(new URL(url.href));
+      expect([back.address, back.sections]).toEqual([`${id}/2`, [id]]);
+    }
+  });
+
+  test("a file saved from a deck's text keeps to its own place in the next deck", () => {
+    // Its comments name the files it was joined from, `b` among them.
+    const saved = joinFiles([file("b.md", "# Old\n\n## Context\n\n[up](#old)\n")]).markdown;
+    const b = file("b.md", "# New\n\n## Context\n\nx\n");
+    const d = deck(file("a.md", saved), b);
+    expect(d.plan.sections.map((s) => s.id)).toEqual(["a~old", "a~context", "b~new", "b~context"]);
+    expect(links(d.root)).toEqual([["up", "#a~old"]]);
   });
 });
 
@@ -347,29 +409,43 @@ const text = fc
   .chain((parts) => fc.constantFrom("\n\n", "\r\n\r\n", "\n").map((gap) => parts.join(gap)));
 
 describe("any files", () => {
-  fcTest.prop([fc.array(text, { minLength: 1, maxLength: 4 })], { numRuns: 300 })(
+  // A plain name, without the seed `fcTest` puts in it: Stryker finds a test by its name. 300
+  // folders take 2 s, and longer than the 5 s limit beside other suites.
+  test(
     "the joined text parses to the files' own trees, one after another",
-    (texts) => {
-      const files = texts.map((t, i) => file(`f${i}.md`, t));
-      const { markdown, lines } = joinFiles(files);
-      const joined = parseMarkdown(markdown);
-      const urls = definedUrls(joined);
-      for (const [i, { text: own }] of files.entries()) {
-        const alone = parseMarkdown(own);
-        const ownUrls = definedUrls(alone);
-        const expected = alone.children.map((c) => shape(c, ownUrls));
-        const part = joined.children.filter(({ position }) => {
-          const line = position!.start.line;
-          return line >= lines[i]! && line < (lines[i + 1] ?? Infinity);
-        });
-        // The join's own nodes: a title from the file's name before it, a break after it.
-        if (i + 1 < files.length) expect(part.pop()?.type).toBe("thematicBreak");
-        if (part.length > expected.length) {
-          const added = part.shift()!;
-          expect([added.type, toString(added)]).toEqual(["heading", `f${i}`]);
-        }
-        expect(part.map((c) => shape(c, urls))).toEqual(expected);
-      }
+    { timeout: 30_000 },
+    () => {
+      const folders = fc.array(text, { minLength: 1, maxLength: 4 });
+      fc.assert(fc.property(folders, readsAsAlone), { numRuns: 300 });
     },
   );
 });
+
+function readsAsAlone(texts: string[]) {
+  const files = texts.map((t, i) => file(`f${i}.md`, t));
+  const { markdown, lines } = joinFiles(files);
+  const joined = parseMarkdown(markdown);
+  const ids = headingIds(joined);
+  const urls = definedUrls(joined);
+  for (const [i, { text: own }] of files.entries()) {
+    const alone = parseMarkdown(own);
+    const ownUrls = definedUrls(alone);
+    const expected = alone.children.map((c) => shape(c, ownUrls));
+    const part = joined.children.filter((node) => {
+      const line = node.position!.start.line;
+      return line >= lines[i]! && line < (lines[i + 1] ?? Infinity) && markedFile(node) === null;
+    });
+    // The join's own nodes: a title from the file's name before it, a break after it.
+    const last = i + 1 === files.length ? [] : ["thematicBreak"];
+    const added = part.length - last.length > expected.length ? [["heading", `f${i}`]] : [];
+    const kept = part.slice(added.length, part.length - last.length);
+    expect(part.slice(kept.length + added.length).map((n) => n.type)).toEqual(last);
+    expect(part.slice(0, added.length).map((n) => [n.type, toString(n)])).toEqual(added);
+    expect(kept.map((c) => shape(c, urls))).toEqual(expected);
+    // No piece has the title a file's name gives, so each heading keeps its own anchor.
+    const headings = anchoredHeadings({ type: "root", children: kept });
+    expect(headings.map((n) => ids.get(n))).toEqual(
+      [...headingIds(alone).values()].map((id) => `f${i}~${id}`),
+    );
+  }
+}

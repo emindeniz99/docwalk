@@ -48,16 +48,20 @@ async function write(page: Page, files: Record<string, string>, folder = "adr") 
   );
 }
 
+/** Opens a folder's files as one deck from its menu, and waits for its slides. */
+async function openFolder(page: Page, folder: string, slides: number) {
+  await page.getByRole("treegrid").getByRole("row", { name: folder, exact: true }).hover();
+  await page.getByRole("button", { name: `Actions for ${folder}` }).click();
+  await page.getByRole("menuitem", { name: "Open files as one deck" }).click();
+  await expect(docTitle(page)).toHaveText(folder);
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(slides);
+}
+
 async function openDeck(page: Page) {
   await ready(page);
   await write(page, FILES);
   await page.reload();
-  const row = page.getByRole("treegrid").getByRole("row", { name: "adr", exact: true });
-  await row.hover();
-  await page.getByRole("button", { name: "Actions for adr" }).click();
-  await page.getByRole("menuitem", { name: "Open files as one deck" }).click();
-  await expect(docTitle(page)).toHaveText("adr");
-  await expect(page.locator(".docwalk-outline-item")).toHaveCount(TITLES.length);
+  await openFolder(page, "adr", TITLES.length);
 }
 
 const counter = (page: Page) => page.locator(".docwalk-preview-count strong");
@@ -89,7 +93,7 @@ test("a folder opens as one deck, links go to slides, and a press opens the file
   await slide(page).getByRole("link", { name: "Postgres" }).click();
   await expect(slide(page)).toContainText("Boring.");
   await expect(counter(page)).toHaveText("6 / 9");
-  await expect(page).toHaveURL(/#why-1\/1$/);
+  await expect(page).toHaveURL(/#0002-use-postgres~why\/1$/);
   await expect(files(page).locator('[aria-current="true"]')).toHaveText("0002-use-postgres.md");
 
   await files(page).getByRole("button", { name: "0010-drop-redis.md" }).click();
@@ -125,6 +129,88 @@ test("the deck follows a file changed in another tab, on the slide shown", async
   await expect(slide(page)).toContainText("Superseded nothing.");
 });
 
+const marks = (page: Page) => page.locator(".docwalk-annotate-draw > *").filter({ visible: true });
+
+/** One pen stroke on the slide or whiteboard on screen; the pen must be chosen. */
+async function draw(page: Page) {
+  const r = (await page.locator(".docwalk-annotate").boundingBox())!;
+  await page.mouse.move(r.x + r.width * 0.3, r.y + r.height * 0.6);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 0.6, r.y + r.height * 0.6, { steps: 12 });
+  await page.mouse.up();
+  await expect(marks(page)).toHaveCount(1);
+}
+
+/** One decision record; every one has the same headings. */
+const adr = (title: string, why: string) =>
+  `# ${title}\n\nIntro.\n\n## Context\n\n${why}\n\n## Decision\n\nDone.\n`;
+
+test("a file added before the one on screen leaves the presenter, marks and chosen slides there", async ({
+  page,
+}) => {
+  await ready(page);
+  await write(page, { "0001.md": adr("One", "why one"), "0003.md": adr("Three", "why three") });
+  await page.reload();
+  await openFolder(page, "adr", 6);
+  await page
+    .getByRole("option", { name: /^Context/ })
+    .nth(1)
+    .click();
+  await expect(slide(page)).toContainText("why three");
+  const url = page.url();
+  await page.getByRole("radio", { name: "Pen" }).click();
+  await draw(page);
+  await write(page, { "0002.md": adr("Two", "why two") });
+  await page.evaluate(() => globalThis.dispatchEvent(new Event("focus")));
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(9);
+  await expect(counter(page)).toHaveText("8 / 9");
+  await expect(slide(page)).toContainText("why three");
+  expect(page.url()).toBe(url);
+  await expect(marks(page)).toHaveCount(1);
+  // The new file's Context has the address this one's would have had by position.
+  await page
+    .getByRole("option", { name: /^Context/ })
+    .nth(1)
+    .click();
+  await expect(slide(page)).toContainText("why two");
+  await expect(marks(page)).toHaveCount(0);
+
+  // A link that chooses this slide shows it too, after one more file came in before it.
+  await write(page, { "0000.md": adr("Zero", "why zero") });
+  await page.goto(`${new URL(url).pathname}?sections=0003~context`);
+  await page.reload();
+  await expect(page.locator(".docwalk-outline-item")).toHaveCount(1);
+  await expect(slide(page)).toContainText("why three");
+});
+
+test("a frame moved on the map stays with its file's heading when a file comes in", async ({
+  page,
+}) => {
+  await ready(page);
+  await write(page, { "0001.md": adr("One", "why one"), "0003.md": adr("Three", "why three") });
+  await page.reload();
+  await openFolder(page, "adr", 6);
+  await page.getByRole("radio", { name: "Map" }).click();
+  const frame = (id: string) => page.locator(`[data-map-frame="${id}"]`);
+  /** How far right of its file's title a frame stands. */
+  const aside = async (id: string, title: string) =>
+    (await frame(id).boundingBox())!.x - (await frame(title).boundingBox())!.x;
+  await page
+    .getByRole("option", { name: /^Context/ })
+    .nth(1)
+    .click();
+  // The arrow keys move the current frame while arranging.
+  await page.getByRole("button", { name: "Arrange frames" }).click();
+  const before = await aside("0003~context", "0003~three");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowRight");
+  await expect.poll(() => aside("0003~context", "0003~three")).toBeGreaterThan(before);
+  await write(page, { "0002.md": adr("Two", "why two") });
+  await page.evaluate(() => globalThis.dispatchEvent(new Event("focus")));
+  await expect(frame("0002~context")).toBeVisible();
+  await expect.poll(() => aside("0003~context", "0003~three")).toBeGreaterThan(before);
+  expect(await aside("0002~context", "0002~two")).toBeCloseTo(before, 0);
+});
+
 test("the document view shows every file, though one leaves its fence open", async ({ page }) => {
   await openDeck(page);
   await page.getByRole("radio", { name: "Document" }).click();
@@ -145,7 +231,6 @@ test("marks and a whiteboard of one deck never show on another", async ({ page }
   await write(page, { "a.md": template, "b.md": "# End of one\n" }, "one");
   await write(page, { "a.md": template, "b.md": "# End of two\n" }, "two");
   await page.reload();
-  const marks = page.locator(".docwalk-annotate-draw > *").filter({ visible: true });
   const openContext = async (folder: string) => {
     await page.getByRole("treegrid").getByRole("row", { name: folder, exact: true }).hover();
     await page.getByRole("button", { name: `Actions for ${folder}` }).click();
@@ -154,16 +239,8 @@ test("marks and a whiteboard of one deck never show on another", async ({ page }
     await expect(page.getByRole("option", { name: `End of ${folder}` })).toBeVisible();
     await expect(page.locator(".reveal.ready")).toHaveCount(1);
     await page.getByRole("option", { name: /^Context/ }).click();
-    await expect(page).toHaveURL(/#context\/1$/);
+    await expect(page).toHaveURL(/#a~context\/1$/);
     await expect(slide(page)).toContainText("TBD");
-  };
-  const draw = async () => {
-    const r = (await page.locator(".docwalk-annotate").boundingBox())!;
-    await page.mouse.move(r.x + r.width * 0.3, r.y + r.height * 0.6);
-    await page.mouse.down();
-    await page.mouse.move(r.x + r.width * 0.6, r.y + r.height * 0.6, { steps: 12 });
-    await page.mouse.up();
-    await expect(marks).toHaveCount(1);
   };
   const board = async (open: number) => {
     await page.locator(".reveal").focus();
@@ -173,16 +250,16 @@ test("marks and a whiteboard of one deck never show on another", async ({ page }
 
   await openContext("one");
   await page.getByRole("radio", { name: "Pen" }).click();
-  await draw();
+  await draw(page);
   await page.getByRole("radio", { name: "Pen" }).click();
   await board(1);
-  await draw();
+  await draw(page);
   await board(0);
 
   await openContext("two");
-  await expect(marks).toHaveCount(0);
+  await expect(marks(page)).toHaveCount(0);
   await board(1);
-  await expect(marks).toHaveCount(0);
+  await expect(marks(page)).toHaveCount(0);
 });
 
 test("a shared link and the HTML export hold the same slides as the deck", async ({
@@ -239,5 +316,13 @@ test("the presenter window and a follower show the deck the presenter sees", asy
   const follower = await context.newPage();
   await ready(follower, followUrl);
   await expect(counter(follower)).toHaveText("5 / 9");
+  await expect(slide(follower)).toContainText("2. Use Postgres");
+
+  // A file that comes in before the slide on screen moves neither the presenter nor the follower.
+  await write(page, { "0001-a-new.md": adr("Between", "why between") });
+  await page.evaluate(() => globalThis.dispatchEvent(new Event("focus")));
+  await expect(counter(page)).toHaveText("8 / 12");
+  await expect(slide(page)).toContainText("2. Use Postgres");
+  await expect(counter(follower)).toHaveText("8 / 12", { timeout: 30_000 });
   await expect(slide(follower)).toContainText("2. Use Postgres");
 });

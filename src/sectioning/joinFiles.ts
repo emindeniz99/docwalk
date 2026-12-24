@@ -1,5 +1,6 @@
 import type { Heading, Html, Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
+import { fileAnchor, fileMark, markedFile } from "./fileAnchors";
 import { onlyComments } from "./notes";
 import { autoSlideLevel, headingIds, parseMarkdown, type HeadingDepth } from "./sectionize";
 
@@ -13,7 +14,8 @@ import { autoSlideLevel, headingIds, parseMarkdown, type HeadingDepth } from "./
  * numbered over all headings, and an open fence or comment runs to the end.
  * Each file is therefore parsed alone, and every edit below is made at an
  * offset the tree gives (rule 2). The result parses to the files' own trees,
- * one after another.
+ * one after another, each after a comment that names its file for the anchors
+ * (`fileAnchors.ts`).
  */
 
 export interface SourceFile {
@@ -53,9 +55,11 @@ export function joinFiles(files: readonly SourceFile[]): JoinedFiles {
   const label = freshLabels(files);
   const ids = headingIds({
     type: "root",
-    children: parts.flatMap(({ root, title }) =>
-      title ? [title, ...root.children] : root.children,
-    ),
+    children: parts.flatMap(({ file, root, title }): RootContent[] => [
+      { type: "html", value: fileMark(fileAnchor(file.name)) },
+      ...(title ? [title] : []),
+      ...root.children.filter((n) => markedFile(n) === null),
+    ]),
   });
   // Each file's own anchors, as its links spell them.
   const anchors = parts.map(
@@ -85,6 +89,7 @@ export function joinFiles(files: readonly SourceFile[]): JoinedFiles {
   };
   for (const [i, { file, root, title }] of parts.entries()) {
     if (i > 0) append(SEPARATOR);
+    append(`${fileMark(fileAnchor(file.name))}\n\n`);
     lines.push(line);
     if (title) append(`# ${escaped(stem(file.name))}\n\n`);
     append(
@@ -175,6 +180,11 @@ function edits(
       // `[text](url "title")`; an autolink has no such tail and names no file.
       if (url === null || tail === undefined || !text.startsWith("](", tail)) return;
       out.push({ start: tail, end, text: `](${url}${titleOf(node.title)})` });
+      return;
+    }
+    // A file saved from a deck's text: its headings are this file's now.
+    if (node.type === "html" && markedFile(node) !== null) {
+      out.push({ start, end, text: "<!-- -->" });
       return;
     }
     const key = keyOf(node);

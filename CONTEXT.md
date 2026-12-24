@@ -82,9 +82,11 @@ dialog, toolbar, Tab trap and focus return serve all four (87). Code:
 **Folder deck**: the Markdown files of one workspace folder shown as one
 read-only deck, a README first, then in the file list's order. Its text is
 **joined** from the files so that each reads as it does alone, and every
-file opens with an H1 slide. It has no document identity: comments are off,
+file opens with an H1 slide. An anchor in it is the **file's name**, a `~`
+and the heading's anchor in its file (`0003-read-replica~context`), so a
+file that comes or goes moves no other file's slides. It has no document identity: comments are off,
 and marks and moved frames last until the reader leaves it (215). Code:
-`joinFiles`, `src/workspace/folderDeck.ts`, document source
+`joinFiles`, `fileAnchor`, `src/workspace/folderDeck.ts`, document source
 `{ kind: "folder-deck" }`.
 
 **Frame**: one section of the map's plan, drawn as a box on the map: a
