@@ -309,6 +309,34 @@ describe("exportPng", () => {
     fetchSpy.mockRestore();
   });
 
+  test("an image that never arrives leaves its alt text in the picture, and the export says so", async () => {
+    // The fetch filter's own time limit starts only after the wait for the page's images.
+    const decode = HTMLImageElement.prototype.decode;
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(function (
+      this: HTMLImageElement,
+    ) {
+      return this.alt === "Queue" ? new Promise<void>(() => undefined) : decode.call(this);
+    });
+    const onMissing = vi.fn<() => void>();
+    let shown = "";
+    await exportPng(
+      {
+        title: "T",
+        slides: [slide("a", "Image", `<img alt="Queue" src="/favicon.svg">`)],
+        size: SIZE,
+        onMissing,
+      },
+      {
+        save: () => {
+          shown = document.querySelector(".docwalk-export-capture img")!.outerHTML;
+        },
+      },
+    );
+    vi.restoreAllMocks();
+    expect(shown).toBe('<img alt="Queue" class="docwalk-blocked-image">');
+    expect(onMissing).toHaveBeenCalled();
+  });
+
   test("while a slide is captured, its links cannot take keyboard focus from the off-screen copy", async () => {
     let focusedHiddenLink = true;
     await exportPng(

@@ -260,6 +260,7 @@
   "export_print_view": "Baskı görünümü",
   "export_rendering_slide": "Slayt işleniyor: {current}/{total}…",
   "export_pdf_notes": "Konuşmacı notlarıyla yazdır",
+  "export_missing": "Bazı yazı tipleri veya görseller gelmedi ve dışarıda bırakıldı. Yeniden denemek için tekrar dışa aktarın.",
   "export_notes_label": "Konuşmacı notları: {title}",
   "focus_fit": "Sığdır",
   "focus_fit_title": "Ekrana sığdır",

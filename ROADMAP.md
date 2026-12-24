@@ -988,8 +988,13 @@ smallest first; each needs a failing test before code:
   failed on CI's Firefox (5 of 27 here under load). A product fault: the deck
   measured before it had asked for its fonts, so a follower opened the code
   view at another Fit and cut its pages elsewhere than the presenter (up to
-  27 of 42 pages). Open: print, PNG and the diagram tour still wait for a
-  hung font with no bound.
+  27 of 42 pages). Open, found 2026-12-24 beside decision 221: an image that
+  never answers keeps the deck closed for good ("Rendering…"), since
+  `settled` in `src/deck/measure.ts` waits for each image with no limit. A
+  limit needs a rebuild when the image comes, or its slide overflows without
+  a note, and a slow server must not make that a loop. Two waits outside the
+  slides have no limit either: Excalifont in `SketchDialog.tsx`, and the
+  code of an exporter on its first use.
 - Mixed diagrams, fixed 2026-12-24 on `fix/mermaid-race` (decision 216,
   merged): the hidden deck and the document view or the map parsed into
   Mermaid's shared state at once, so Git graphs and architecture diagrams

@@ -34,6 +34,8 @@ The first release.
   follow screen fills the screen like the presenter's, with its status in a
   bar that hides when idle and stays while the connection is down.
 - Export to PDF, a single self-contained HTML file, PowerPoint and PNG images.
+  On a stalled connection an export waits 5 s for a font or an image, goes on
+  without it and says so.
 - Speaker notes: the HTML comments of a section show under the current
   slide in the presenter window, as plain text, on every page of the
   section. Comments that address a tool (`prettier-ignore`,

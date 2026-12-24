@@ -260,6 +260,7 @@
   "export_print_view": "Print view",
   "export_rendering_slide": "Rendering slide {current} of {total}…",
   "export_pdf_notes": "Print with speaker notes",
+  "export_missing": "Some fonts or images did not arrive and were left out. Export again to retry.",
   "export_notes_label": "Speaker notes: {title}",
   "focus_fit": "Fit",
   "focus_fit_title": "Fit to screen",

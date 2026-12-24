@@ -130,24 +130,32 @@ export function ExportMenu({
   // modern-screenshot stay out of the first load (decision 43).
   const run = async (job: Job) => {
     setBusy(true);
+    let missing = false;
+    // What was left out stays on the screen, as a failure does (decision 221).
+    const sayDone = (text: string) =>
+      missing ? say(`${text} ${m.export_missing()}`.trim()) : say(text, true);
     const stop = new AbortController();
     try {
       // Inside the try: collecting the slides can throw too, and the viewer must hear about it.
       const collected = getOptions(hasMarks && withMarks, WITH_NOTES.has(job));
-      const options = collected && { ...collected, footer: withFooter };
+      const options = collected && {
+        ...collected,
+        footer: withFooter,
+        onMissing: () => (missing = true),
+      };
       if (!options || options.slides.length === 0) {
         say(m.export_empty(), true);
       } else if (job === "pdf" || job === "pdf-notes") {
         say(m.export_preparing_print());
         const { printDeck } = await import("./print");
         await printDeck(options);
-        say("");
+        sayDone("");
       } else if (job === "html") {
         say(m.export_building_html());
         const { exportHtml } = await import("./html");
         const name = htmlFileName(options.title);
         downloadBlob(await exportHtml(options), name);
-        say(m.export_downloaded({ name }), true);
+        sayDone(m.export_downloaded({ name }));
       } else if (job === "pptx" || job === "pptx-notes") {
         say(m.export_preparing_images());
         setStoppable(stop);
@@ -158,14 +166,14 @@ export function ExportMenu({
           signal: stop.signal,
         });
         downloadBlob(file, name);
-        say(m.export_downloaded({ name }), true);
+        sayDone(m.export_downloaded({ name }));
       } else {
         say(m.export_preparing_images());
         const { exportPng } = await import("./png");
         const files = await exportPng(options, {
           onSlide: (current, total) => say(m.export_rendering_slide({ current, total })),
         });
-        say(m.export_downloaded_png({ count: files.length }), true);
+        sayDone(m.export_downloaded_png({ count: files.length }));
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
