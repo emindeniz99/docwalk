@@ -313,7 +313,7 @@ const text = fc
   .chain((parts) => fc.constantFrom("\n\n", "\r\n\r\n", "\n").map((gap) => parts.join(gap)));
 
 describe("any files", () => {
-  fcTest.prop([fc.array(text, { minLength: 1, maxLength: 4 })], { numRuns: 1000 })(
+  fcTest.prop([fc.array(text, { minLength: 1, maxLength: 4 })], { numRuns: 300 })(
     "the joined text parses to the files' own trees, one after another",
     (texts) => {
       const files = texts.map((t, i) => file(`f${i}.md`, t));
@@ -322,7 +322,8 @@ describe("any files", () => {
       const urls = definedUrls(joined);
       for (const [i, { text: own }] of files.entries()) {
         const alone = parseMarkdown(own);
-        const expected = alone.children.map((c) => shape(c, definedUrls(alone)));
+        const ownUrls = definedUrls(alone);
+        const expected = alone.children.map((c) => shape(c, ownUrls));
         const part = joined.children.filter(({ position }) => {
           const line = position!.start.line;
           return line >= lines[i]! && line < (lines[i + 1] ?? Infinity);

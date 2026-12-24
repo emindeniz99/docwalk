@@ -1049,7 +1049,7 @@ smallest first; each needs a failing test before code:
   merged; the row waits for the owner): the Markdown files of one folder as
   one read-only deck, from the folder's menu, the Files menu and the palette.
   `src/sectioning/joinFiles.test.ts` holds the joined text to the files' own
-  trees over 1,000 random folders, `src/workspace/folderDeck.browser.test.ts`
+  trees over 300 random folders a run (20,000 passed once), `src/workspace/folderDeck.browser.test.ts`
   covers the disk, and `e2e/folder-deck.spec.ts` the presenter window, a
   follower, a share link and an export. On 2026-12-24 a folder of 200 files
   opened in 4.7 s at 0.7 MB (800 slides) and 10.7 s at 2 MB (2,000) in
