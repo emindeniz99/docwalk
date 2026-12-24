@@ -9,7 +9,7 @@
 import { describeLoadError, loadFromFile } from "../inputs/load";
 import { m } from "../paraglide/messages.js";
 import { WorkspaceError } from "./errors";
-import { isDocumentName, joinPath, validateName } from "./names";
+import { isDocumentName, isMarkdownName, joinPath, validateName } from "./names";
 import { MAX_LISTED_ENTRIES, type WorkspaceListing, type WorkspaceNode } from "./types";
 
 export { WorkspaceError };
@@ -93,6 +93,9 @@ function skipped(name: string): boolean {
   return name.startsWith(".") || name === "node_modules";
 }
 
+/** The order of names in a listing: `2.md` before `10.md`, whatever the case. */
+const nameOrder = () => new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 /**
  * The tree of folders and document files (`.md`, `.markdown`, `.txt`),
  * sorted folders first then by name. Other files are left out: docwalk
@@ -101,7 +104,7 @@ function skipped(name: string): boolean {
 export async function listTree(root: FileSystemDirectoryHandle): Promise<WorkspaceListing> {
   let seen = 0;
   let truncated = false;
-  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const collator = nameOrder();
   const walk = async (dir: FileSystemDirectoryHandle, base: string): Promise<WorkspaceNode[]> => {
     const nodes: WorkspaceNode[] = [];
     for await (const [name, handle] of dir.entries()) {
@@ -152,6 +155,27 @@ export async function documentPathsUnder(
   };
   await walk(await directoryAt(root, path), path);
   return out;
+}
+
+const readme = (name: string) => (/^readme\./i.test(name) ? 0 : 1);
+
+/**
+ * The paths of the Markdown files in the folder at `path`, without its
+ * subfolders: the files of a folder deck (decision 215). In the listing's
+ * order, with a README first, since it introduces the folder.
+ */
+export async function markdownPathsIn(
+  root: FileSystemDirectoryHandle,
+  path: string,
+): Promise<string[]> {
+  const names: string[] = [];
+  for await (const [name, handle] of (await directoryAt(root, path)).entries()) {
+    if (handle.kind === "file" && isMarkdownName(name)) names.push(name);
+  }
+  const collator = nameOrder();
+  return names
+    .toSorted((a, b) => readme(a) - readme(b) || collator.compare(a, b))
+    .map((name) => joinPath(path, name));
 }
 
 /** Whether two listings show the same tree, so a poll that finds nothing new changes nothing on screen. */

@@ -4,6 +4,7 @@
  * share link. Nothing here renders HTML: loaded text goes through the same
  * sanitizing pipeline as pasted text.
  */
+import type { HeadingDepth } from "../sectioning/sectionize";
 
 export type DocumentSource =
   | { kind: "sample" }
@@ -18,7 +19,24 @@ export type DocumentSource =
   /** A file in the workspace (decisions 57, 58): the browser's private file system or a picked folder. */
   | { kind: "workspace"; root: "opfs"; path: string }
   /** `folder`: which picked folder, by its id in this browser (src/workspace/store.ts `folderId`). */
-  | { kind: "workspace"; root: "folder"; folder: string; path: string };
+  | { kind: "workspace"; root: "folder"; folder: string; path: string }
+  /** The Markdown files of one workspace folder as one deck, read-only (decision 215). */
+  | FolderDeckSource;
+
+export interface FolderDeckSource {
+  kind: "folder-deck";
+  root: "opfs" | "folder";
+  /** Which picked folder, as for a workspace file; `null` in the browser workspace. */
+  folder: string | null;
+  /** The folder's path from the root; `""` for the top. */
+  path: string;
+  /** The folder's name, the deck's title; `""` for the top of the browser workspace. */
+  name: string;
+  /** The files in deck order: each one's path from the root, and the line of the joined text it starts at. */
+  files: readonly { path: string; line: number }[];
+  /** What the slide level `auto` means for this deck. */
+  levels: readonly HeadingDepth[];
+}
 
 export interface LoadedDocument {
   markdown: string;

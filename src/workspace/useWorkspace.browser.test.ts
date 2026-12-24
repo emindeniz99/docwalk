@@ -890,6 +890,100 @@ describe("a local folder's tree without FileSystemObserver (decision 91)", () =>
   });
 });
 
+describe("a deck of a local folder's files (decision 215)", () => {
+  async function deckOfA() {
+    await writeText(await disk("fa"), "a.md", "# A\n\nfirst\n");
+    await writeText(await disk("fa"), "b.md", "# B\n");
+    const wired = await mount();
+    await openInFolder(wired, "fa", "a.md");
+    act(() => wired.current!.workspace.openDeck(""));
+    await vi.waitFor(() =>
+      expect(wired.current!.inputs.doc?.source).toMatchObject({ kind: "folder-deck", name: "fa" }),
+    );
+    return wired;
+  }
+
+  test("follows a save made in another program, with and without FileSystemObserver", async () => {
+    pickNext("fa");
+    const edited = (wired: { current: Wired | null }, text: string, timeout: number) =>
+      vi.waitFor(() => expect(wired.current!.inputs.doc?.markdown).toContain(text), { timeout });
+    await withoutObserver(async () => {
+      const wired = await deckOfA();
+      await writeText(await disk("fa"), "a.md", "# A\n\npolled\n");
+      await edited(wired, "polled", 9000);
+      act(() => root!.unmount());
+    });
+    const observer = fakeObserver();
+    try {
+      const wired = await deckOfA();
+      await writeText(await disk("fa"), "a.md", "# A\n\nobserved\n");
+      await observer.notify();
+      await edited(wired, "observed", 2000);
+    } finally {
+      observer.restore();
+    }
+  });
+
+  test("asks about unsaved edits before it opens, since a deck shows the files on disk", async () => {
+    pickNext("fa");
+    await writeText(await disk("fa"), "a.md", "# A\n");
+    await writeText(await disk("fa"), "b.md", "# B\n");
+    const wired = await mount();
+    await openInFolder(wired, "fa", "a.md");
+    act(() => wired.current!.inputs.edit("# A\n\nunsaved\n"));
+    act(() => wired.current!.workspace.openDeck(""));
+    expect(wired.current!.workspace.dialog?.kind).toBe("discard");
+    act(() => alertButton("Save").click());
+    await vi.waitFor(() => expect(wired.current!.inputs.doc?.source.kind).toBe("folder-deck"));
+    expect(wired.current!.inputs.doc?.markdown).toContain("unsaved");
+    expect(await readDisk("fa", "a.md")).toContain("unsaved");
+  });
+
+  test("closes when another folder opens: that folder never shows under the old deck", async () => {
+    pickNext("fa");
+    const wired = await deckOfA();
+    await writeText(await disk("fb"), "x.md", "# X\n");
+    pickNext("fb");
+    await act(() => wired.current!.workspace.openFolder());
+    await vi.waitFor(() => expect(wired.current!.workspace.folderName).toBe("fb"));
+    expect(wired.current!.inputs.doc?.source.kind).toBe("sample");
+  });
+
+  test("closes with its folder", async () => {
+    pickNext("fa");
+    const wired = await deckOfA();
+    act(() => wired.current!.workspace.closeFolder());
+    expect(wired.current!.inputs.doc?.source.kind).toBe("sample");
+  });
+
+  test("comes back after Reconnect, when the browser asks for the folder again", async () => {
+    pickNext("fa");
+    await writeText(await disk("fa"), "a.md", "# A\n");
+    await writeText(await disk("fa"), "b.md", "# B\n");
+    await saveFolderHandle(await disk("fa"));
+    rememberFile({ root: "folder", path: "", deck: true });
+    const proto = FileSystemHandle.prototype as unknown as Record<string, unknown>;
+    const query = Object.getOwnPropertyDescriptor(proto, "queryPermission");
+    Object.defineProperty(proto, "queryPermission", {
+      configurable: true,
+      value: async () => "prompt",
+    });
+    proto["requestPermission"] = async () => "granted";
+    try {
+      const wired = await mount();
+      await vi.waitFor(() => expect(wired.current!.workspace.folderPermission).toBe("prompt"));
+      await act(() => wired.current!.workspace.reconnect());
+      await vi.waitFor(() =>
+        expect(wired.current!.inputs.doc?.source).toMatchObject({ kind: "folder-deck", path: "" }),
+      );
+    } finally {
+      delete proto["requestPermission"];
+      if (query) Object.defineProperty(proto, "queryPermission", query);
+      else delete proto["queryPermission"];
+    }
+  });
+});
+
 describe("keeping the browser workspace (decision 91)", () => {
   test("is asked for after the first save, not at start-up, and a refusal shows as a note", async () => {
     const persist = vi.spyOn(navigator.storage, "persist").mockResolvedValue(false);

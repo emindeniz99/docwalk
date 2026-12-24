@@ -74,11 +74,14 @@ function leaveLink(): void {
   if (next.href !== location.href) history.replaceState(history.state, "", next);
 }
 
-/** Whether `next` is the open workspace file read again (a disk reload), not another document. */
+/** Whether `next` is the open workspace file or folder deck read again (a reload), not another document. */
 function sameWorkspaceFile(
   open: LoadedDocument["source"] | undefined,
   next: LoadedDocument["source"],
 ): boolean {
+  if (open?.kind === "folder-deck" && next.kind === "folder-deck") {
+    return open.root === next.root && open.folder === next.folder && open.path === next.path;
+  }
   if (open?.kind !== "workspace" || next.kind !== "workspace") return false;
   if (open.path !== next.path) return false;
   if (open.root === "opfs") return next.root === "opfs";
@@ -371,6 +374,8 @@ export function useDocument({ follow }: { follow: boolean }) {
   const edit = useCallback(
     (markdown: string) => {
       const before = docRef.current?.source.kind;
+      // A folder deck is read-only (decision 215): its text is in no file.
+      if (before === "folder-deck") return;
       // A workspace file is saved by the workspace (src/workspace), never into the draft slot.
       if (before === "workspace") {
         setDoc((prev) => ({ markdown, source: prev?.source ?? { kind: "paste" } }));

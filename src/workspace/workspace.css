@@ -240,6 +240,58 @@
   color: var(--fg);
 }
 
+/* The files of a folder deck, where a file has its editor (decision 215). */
+.docwalk-deck-files {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--dw-space-md);
+}
+
+.docwalk-deck-files p {
+  max-width: 60ch;
+  margin: 0 0 var(--dw-space-md);
+  color: var(--muted);
+}
+
+.docwalk-deck-files ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docwalk-deck-file {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-sm);
+  width: 100%;
+  min-height: 34px;
+  padding: 0 var(--dw-space-sm);
+  border: 0;
+  border-radius: var(--dw-radius-sm);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.docwalk-deck-file[data-hovered] {
+  background: var(--bg);
+}
+
+.docwalk-deck-file[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* The file on screen, marked as the open file is in the tree. */
+.docwalk-deck-file[aria-current] {
+  background: var(--bg);
+  box-shadow: inset 2px 0 0 var(--dw-color-primary);
+  font-weight: 600;
+}
+
 .docwalk-files-separator {
   height: 1px;
   margin: var(--dw-space-xs) 0;
@@ -249,7 +301,8 @@
 
 @media (pointer: coarse), (max-width: 640px) {
   .docwalk-files-row,
-  .docwalk-files-draft {
+  .docwalk-files-draft,
+  .docwalk-deck-file {
     min-height: var(--dw-space-target);
   }
 

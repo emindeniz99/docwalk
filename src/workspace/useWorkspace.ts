@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { downloadBlob } from "../export/download";
-import type { LoadedDocument } from "../inputs/types";
+import type { FolderDeckSource, LoadedDocument } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
 import type { Notice, ReplaceGuard } from "../shell/useDocument";
 import {
@@ -19,6 +19,7 @@ import {
   WorkspaceError,
   type FileText,
 } from "./fs";
+import type { DeckFile, DeckPlace } from "./folderDeck";
 import {
   ancestorsOf,
   baseName,
@@ -117,8 +118,17 @@ interface Baseline {
 
 const keyOf = (s: WorkspaceSource) =>
   s.root === "folder" ? `folder:${s.folder}:${s.path}` : `opfs:${s.path}`;
+const keyOfDeck = (d: DeckPlace) => `${d.root}:${d.folder}:${d.path}`;
 const workspaceSource = (doc: LoadedDocument | null): WorkspaceSource | null =>
   doc?.source.kind === "workspace" ? doc.source : null;
+
+const deckSource = (doc: LoadedDocument | null): FolderDeckSource | null =>
+  doc?.source.kind === "folder-deck" ? doc.source : null;
+/** The picked folder a document comes from, as a file or a deck; `null` for any other document. */
+const localFolder = (doc: LoadedDocument | null): string | null => {
+  const source = workspaceSource(doc) ?? deckSource(doc);
+  return source?.root === "folder" ? source.folder : null;
+};
 
 /**
  * The row that takes focus when `path` is deleted: the next row beside it,
@@ -263,6 +273,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
   const initialFile = useRef(rememberedFile());
 
   const source = workspaceSource(doc);
+  const deck = deckSource(doc);
+  const deckKey = deck && keyOfDeck(deck);
   const sourceRoot = source?.root ?? null;
   const sourcePath = source?.path ?? null;
   const sourceKey = source ? keyOf(source) : null;
@@ -277,7 +289,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
    * the same path is a different file.
    */
   const handleOf = useCallback(
-    (s: WorkspaceSource): FileSystemDirectoryHandle | null =>
+    (s: WorkspaceSource | FolderDeckSource): FileSystemDirectoryHandle | null =>
       s.root === "opfs" ? opfs : folder?.id === s.folder ? handleFor("folder") : null,
     [opfs, folder, handleFor],
   );
@@ -379,11 +391,18 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
   // remembered until a workspace file is opened, so "Reconnect" still finds
   // it after another reload.
   const folderWaiting = !folderChecked || (folder !== null && folder.permission !== "granted");
+  const shownRoot = sourceRoot ?? deck?.root ?? null;
+  const shownPath = sourcePath ?? deck?.path ?? null;
+  const showsDeck = deck !== null;
   useEffect(() => {
     if (!docKnown) return;
-    if (sourceRoot === null && folderWaiting && rememberedFile()?.root === "folder") return;
-    rememberFile(sourceRoot && sourcePath !== null ? { root: sourceRoot, path: sourcePath } : null);
-  }, [docKnown, sourceRoot, sourcePath, folderWaiting]);
+    if (shownRoot === null && folderWaiting && rememberedFile()?.root === "folder") return;
+    rememberFile(
+      shownRoot && shownPath !== null
+        ? { root: shownRoot, path: shownPath, ...(showsDeck ? { deck: true } : {}) }
+        : null,
+    );
+  }, [docKnown, shownRoot, shownPath, showsDeck, folderWaiting]);
 
   // ---- The text the open file holds on disk --------------------------------
   useEffect(() => {
@@ -648,19 +667,74 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     void checkDisk();
   }, [dialog, checkDisk]);
 
+  // ---- A folder deck: read again when its folder changes (decision 215) -----
+  /** The files the open deck was joined from, so a check that finds the same ones joins nothing. */
+  const deckFiles = useRef<{ key: string; files: DeckFile[] } | null>(null);
+  /** The deck whose folder could not be read at the last check; the reader is told once. */
+  const deckLost = useRef<string | null>(null);
+  const deckCheck = useRef<Promise<void>>(Promise.resolve());
+  const deckQueued = useRef(false);
+  const checkDeckNow = useCallback(async () => {
+    const open = deckSource(docRef.current);
+    const handle = open && handleOf(open);
+    if (!open || !handle) return;
+    const key = keyOfDeck(open);
+    const { deckDocument, readDeckFiles, sameDeckFiles } = await import("./folderDeck");
+    const files = await readDeckFiles(handle, open.path).catch(() => null);
+    // The reader opened something else while the folder was read.
+    const current = deckSource(docRef.current);
+    if (!current || keyOfDeck(current) !== key) return;
+    if (!files) {
+      // A deck in front of an audience stays on screen; only its age is worth a word.
+      if (deckLost.current !== key) {
+        setNotice({
+          message: m.ws_deck_stale({ name: open.name || m.ws_workspace() }),
+          tone: "error",
+        });
+      }
+      deckLost.current = key;
+      return;
+    }
+    deckLost.current = null;
+    const known = deckFiles.current?.key === key ? deckFiles.current.files : null;
+    if (known && sameDeckFiles(known, files)) return;
+    const next = deckDocument(files, handle, open);
+    deckFiles.current = { key, files };
+    if (known || next.markdown !== docRef.current?.markdown) openDocument(next);
+  }, [handleOf, openDocument, setNotice]);
+  /** One check at a time, and one more for the changes that arrive while it reads. */
+  const checkDeck = useCallback((): Promise<void> => {
+    if (deckQueued.current) return deckCheck.current;
+    deckQueued.current = true;
+    deckCheck.current = deckCheck.current
+      .then(() => {
+        deckQueued.current = false;
+        return checkDeckNow();
+      })
+      // The deck's code did not load: the next change tries again.
+      .catch(() => undefined);
+    return deckCheck.current;
+  }, [checkDeckNow]);
+  // A file or folder made, renamed or deleted here shows in the listing first.
+  useEffect(() => {
+    if (deckKey !== null) void checkDeck();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [deckKey, listing, checkDeck]);
+
   // Other tabs of the browser workspace say when they changed it (decision 90).
   useEffect(() => {
     if (!enabled || !opfs) return;
     const channel = openTabChannel((kind) => {
       if (kind === "tree" && root === "opfs") void refresh();
       if (workspaceSource(docRef.current)?.root === "opfs") void checkDisk();
+      if (deckSource(docRef.current)?.root === "opfs") void checkDeck();
     });
     tab.current = channel;
     return () => {
       channel?.close();
       if (tab.current === channel) tab.current = null;
     };
-  }, [enabled, opfs, root, refresh, checkDisk]);
+  }, [enabled, opfs, root, refresh, checkDisk, checkDeck]);
 
   // Files added by other tabs or other programs, and a notice that never arrived, show on return.
   useEffect(() => {
@@ -668,6 +742,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       if (document.visibilityState === "hidden") return;
       void refresh();
       void checkDisk();
+      void checkDeck();
     };
     globalThis.addEventListener("focus", onReturn);
     document.addEventListener("visibilitychange", onReturn);
@@ -675,7 +750,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       globalThis.removeEventListener("focus", onReturn);
       document.removeEventListener("visibilitychange", onReturn);
     };
-  }, [refresh, checkDisk]);
+  }, [refresh, checkDisk, checkDeck]);
 
   const folderHandle = handleFor("folder");
   const watchedPath =
@@ -702,29 +777,31 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     };
   }, [enabled, folderHandle, watchedPath, checkDisk]);
 
-  // The tree of an open folder follows the disk too, where the browser can tell us.
+  // The tree of an open folder and its deck follow the disk too, where the browser can tell us.
+  const deckWatched = deck !== null && deck.folder !== null && deck.folder === folder?.id;
   useEffect(() => {
-    if (!enabled || root !== "folder" || !folderHandle) return;
+    if (!enabled || !folderHandle || (root !== "folder" && !deckWatched)) return;
+    const reread = () => Promise.all([root === "folder" && refresh(), deckWatched && checkDeck()]);
     let stop: (() => void) | null = null;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     void observe(folderHandle, () => {
       clearTimeout(timer);
-      timer = setTimeout(() => void refresh(), 300);
+      timer = setTimeout(() => void reread(), 300);
     }).then((disconnect) => {
       if (!live) {
         disconnect?.();
         return;
       }
       // Without an observer, list again every few seconds while the page is visible.
-      stop = disconnect ?? pollWhileVisible(refresh, LIST_POLL_MS);
+      stop = disconnect ?? pollWhileVisible(reread, LIST_POLL_MS);
     });
     return () => {
       live = false;
       clearTimeout(timer);
       stop?.();
     };
-  }, [enabled, root, folderHandle, refresh]);
+  }, [enabled, root, folderHandle, refresh, deckWatched, checkDeck]);
 
   // Ctrl/Cmd+S saves a workspace file instead of opening the browser's "Save page".
   useEffect(() => {
@@ -809,6 +886,39 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       guard(() => void load(root, path));
     },
     [openPath, root, guard, load],
+  );
+
+  /** Shows the Markdown files of the folder at `path` as one read-only deck (decision 215). */
+  const openDeck = useCallback(
+    (path: string) =>
+      guard(async () => {
+        const where: DeckPlace = {
+          root,
+          folder: root === "folder" ? (folder?.id ?? null) : null,
+          path,
+        };
+        if (!active || (await flush()) === "held") return;
+        try {
+          const { deckDocument, readDeckFiles } = await import("./folderDeck");
+          const files = await readDeckFiles(active, path);
+          const next = deckDocument(files, active, where);
+          deckFiles.current = { key: keyOfDeck(where), files };
+          deckLost.current = null;
+          setHeldKey(null);
+          setFailed(false);
+          openDocument(next);
+        } catch (error) {
+          setNotice({ message: message(error, m.ws_deck_failed()), tone: "error" });
+        }
+      }),
+    [guard, root, folder, active, flush, openDocument, setNotice],
+  );
+  /** Opens a file of the deck on screen, which may not be of the tree on screen. */
+  const openDeckFile = useCallback(
+    (path: string) => {
+      if (deck) void load(deck.root, path);
+    },
+    [deck, load],
   );
 
   const expand = useCallback((paths: string[]) => {
@@ -1082,12 +1192,12 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
         setFolder({ handle, id, permission });
         switchRoot("folder");
       };
-      const open = workspaceSource(docRef.current);
-      if (open?.root !== "folder" || open.folder === id) {
+      const open = localFolder(docRef.current);
+      if (open === null || open === id) {
         show();
         return;
       }
-      // A file of the other folder is open. Its edits are saved or dropped
+      // A file or deck of the other folder is open. Its edits are saved or dropped
       // first, and it closes: the new folder may hold a different file at
       // the same path, which a save would overwrite.
       guard(() => {
@@ -1117,6 +1227,13 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     initialFile.current = null;
     if (last?.root === "folder" && !workspaceSource(docRef.current)) {
       try {
+        if (last.deck) {
+          const { deckDocument, readDeckFiles } = await import("./folderDeck");
+          const files = await readDeckFiles(folder.handle, last.path);
+          const where: DeckPlace = { root: "folder", folder: folder.id, path: last.path };
+          openDocument(deckDocument(files, folder.handle, where));
+          return;
+        }
         const { text, lastModified: lm } = await readText(folder.handle, last.path);
         const next: WorkspaceSource = {
           kind: "workspace",
@@ -1137,7 +1254,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       void forgetFolderHandle();
       setFolder(null);
       switchRoot("opfs");
-      if (workspaceSource(docRef.current)?.root === "folder") {
+      if (localFolder(docRef.current) !== null) {
         setBaseline(null);
         closeDocument();
       }
@@ -1202,6 +1319,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     /** Whether the browser promises to keep the browser workspace; `null` while unknown or unsupported. */
     persistent,
     folderName,
+    /** What the top of the tree on screen is called. */
+    rootName: (root === "folder" ? folderName : null) ?? m.ws_workspace(),
     folderPermission: folder?.permission ?? null,
     listing,
     /** The last attempt to list the tree on screen failed; with no tree yet, the panel says so. */
@@ -1217,6 +1336,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     focusTarget,
     focusDone,
     openFile,
+    openDeck,
+    openDeckFile,
     /** Runs a replacement of the open document after any unsaved local edits are saved or dropped. */
     guard,
     newFile,
