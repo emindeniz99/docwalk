@@ -20,6 +20,7 @@ import {
   setAgendaSlide,
   setPresentFrame,
   setSectionProgress,
+  setSlideTone,
   type PresentFrame,
 } from "./presentChrome";
 import type { ThemeChoice } from "./theme";
@@ -63,6 +64,8 @@ export function appCommands({
   coarse,
   storedEditor,
   share,
+  exportDeck,
+  hasNotes,
   comments,
   saved,
   clearMarks,
@@ -76,6 +79,7 @@ export function appCommands({
   frame,
   agenda,
   sectionProgress,
+  slideTone,
   resolved,
   setLevel,
   locale,
@@ -102,6 +106,8 @@ export function appCommands({
   coarse: boolean;
   storedEditor: EditorKind;
   share: Opener;
+  exportDeck: ((job: "pptx" | "pptx-notes") => void) | null;
+  hasNotes: boolean;
   comments: { command: Command | null; selectionCommand: Command | null };
   saved: { count: number };
   clearMarks: Opener;
@@ -115,6 +121,7 @@ export function appCommands({
   frame: PresentFrame;
   agenda: boolean;
   sectionProgress: boolean;
+  slideTone: boolean;
   resolved: string;
   setLevel: (level: LevelOption) => void;
   locale: Locale;
@@ -180,6 +187,19 @@ export function appCommands({
               },
         ]),
     { id: "share", label: m.cmd_share(), run: share.open },
+    // The Export menu's two PowerPoint jobs (decision 207), with the menu's settings.
+    ...(exportDeck
+      ? [{ id: "export-pptx", label: m.export_pptx(), run: () => exportDeck("pptx") }]
+      : []),
+    ...(exportDeck && hasNotes
+      ? [
+          {
+            id: "export-pptx-notes",
+            label: m.export_pptx_notes(),
+            run: () => exportDeck("pptx-notes"),
+          },
+        ]
+      : []),
     ...(comments.command ? [comments.command] : []),
     ...(comments.selectionCommand ? [comments.selectionCommand] : []),
     ...(saved.count > 0
@@ -203,6 +223,10 @@ export function appCommands({
     sectionProgress
       ? { id: "progress-off", label: m.cmd_progress_off(), run: () => setSectionProgress(false) }
       : { id: "progress-on", label: m.cmd_progress_on(), run: () => setSectionProgress(true) },
+    // Here too, so a presenter can switch it during the talk (decision 209).
+    slideTone
+      ? { id: "tone-off", label: m.cmd_tone_off(), run: () => setSlideTone(false) }
+      : { id: "tone-on", label: m.cmd_tone_on(), run: () => setSlideTone(true) },
     {
       id: "level-auto",
       label: m.level_command({ level: m.level_auto_resolved({ resolved }) }),

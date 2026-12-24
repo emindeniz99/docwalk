@@ -63,9 +63,14 @@ lists every settled design decision.
   fade out after three idle seconds; they lie over the slide, or, on the
   card, the slide grows into their room. Move the mouse, tap beside the
   slide or at the top of the screen, or press Tab to bring them back, or
-  keep them with More actions › Always show presenting controls. Safari on
+  keep them with More actions › Always show presenting controls. A mouse
+  cursor left on the slide goes too, until you move the mouse. Safari on
   iPhone cannot show a web page full screen: tap Share › Add to Home Screen
   and present from the home-screen icon for a full-screen deck.
+- More actions › Play a tone on each slide change: a soft tone while you
+  present, low on the first slide and higher towards the last, for a
+  presenter who cannot see the screen. It comes from the computer that shows
+  the slides. Off by default.
 - Drawing: a pen (P), a see-through highlighter (H), an arrow (A), a
   straight line (S; Shift keeps it level, upright or at 45 degrees), a
   rectangle (R), an ellipse (C), an eraser (E) and a laser (L). W opens a whiteboard, a blank page over the
@@ -101,8 +106,10 @@ lists every settled design decision.
   you open in focus, in the same place on its own screen size; the
   presenter window shows the laser and marks too. Nothing a follower does
   reaches you or other followers.
-- Export to PDF through the print view, to one self-contained HTML file, or
-  to a PNG per slide.
+- Export to PDF through the print view, to one self-contained HTML file, to
+  a PowerPoint file, or to a PNG per slide. A PowerPoint slide is a picture
+  with the slide's title; its text cannot be edited. Download PowerPoint
+  with speaker notes adds the notes.
 - GitHub alerts, footnotes on the slide that cites them, raw HTML filtered
   by GitHub's own sanitizer rules, and heading anchors that match GitHub's.
 - Code blocks coloured by language with GitHub's colours, on slides, in
@@ -129,7 +136,7 @@ lists every settled design decision.
   link and export to a `<name>.comments.json` sidecar.
 - Pen and arrow marks stay with the document in your browser. Reopen it and
   each slide shows its marks again, as long as its text has not changed.
-  The PDF, HTML and PNG exports draw them over the slides; untick Export ›
+  The PDF, HTML, PowerPoint and PNG exports draw them over the slides; untick Export ›
   Include marks for clean slides, or remove them with More actions › Delete
   saved marks.
 - A workspace of files and folders in the browser's private file system,
@@ -197,7 +204,7 @@ pnpm dev
 Open the address Vite prints. docwalk starts with a sample deck: paste your
 own Markdown into the editor, drop a `.md` file on the page, or open
 `/?src=<raw GitHub URL>`. Press **Present** to start. **Export** next to
-**Share** saves PDF, HTML or PNG; More actions opens the presenter window,
+**Share** saves PDF, HTML, PowerPoint or PNG; More actions opens the presenter window,
 the phone remote, the editor choice and the language.
 
 ## Self-hosting

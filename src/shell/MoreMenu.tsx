@@ -4,6 +4,7 @@ import {
   ImageOff,
   ListOrdered,
   Maximize,
+  Music,
   PanelTopDashed,
   PenLine,
   Signpost,
@@ -29,10 +30,12 @@ import {
   setKeepChromeVisible,
   setPresentFrame,
   setSectionProgress,
+  setSlideTone,
   useAgendaSlide,
   useKeepChromeVisible,
   usePresentFrame,
   useSectionProgress,
+  useSlideToneOn,
 } from "./presentChrome";
 import { useMediaQuery } from "./useMediaQuery";
 
@@ -49,6 +52,7 @@ const FILL_SCREEN = "present-fill-screen";
 const STYLUS_DRAWS = "stylus-draws";
 const AGENDA_SLIDE = "agenda-slide";
 const SECTION_PROGRESS = "section-progress";
+const SLIDE_TONE = "slide-tone";
 
 /** Secondary header actions in one React Aria menu, so the header fits a phone. */
 export function MoreMenu({ actions }: { actions: MoreAction[] }) {
@@ -58,6 +62,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
   const stylusDraws = useStylusDraws();
   const agendaSlide = useAgendaSlide();
   const sectionProgress = useSectionProgress();
+  const slideTone = useSlideToneOn();
   const editor = useStoredEditorChoice();
   const coarse = useMediaQuery(COARSE_POINTER);
   const locale = useLocale();
@@ -82,7 +87,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
           </MenuSection>
           {/* Checkbox items (decision 33's "always load" setting, decision 75's
               presenting controls, decision 77's frame, decision 183's agenda and
-              progress mark), so their state is announced. */}
+              progress mark, decision 209's tone), so their state is announced. */}
           <MenuSection
             selectionMode="multiple"
             selectedKeys={[
@@ -92,6 +97,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
               ...(stylusDraws ? [STYLUS_DRAWS] : []),
               ...(agendaSlide ? [AGENDA_SLIDE] : []),
               ...(sectionProgress ? [SECTION_PROGRESS] : []),
+              ...(slideTone ? [SLIDE_TONE] : []),
             ]}
             onSelectionChange={(keys) => {
               const on = (key: string) => keys === "all" || keys.has(key);
@@ -104,6 +110,7 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
               if (on(AGENDA_SLIDE) !== agendaSlide) setAgendaSlide(on(AGENDA_SLIDE));
               if (on(SECTION_PROGRESS) !== sectionProgress)
                 setSectionProgress(on(SECTION_PROGRESS));
+              if (on(SLIDE_TONE) !== slideTone) setSlideTone(on(SLIDE_TONE));
             }}
           >
             <MenuItem
@@ -192,6 +199,18 @@ export function MoreMenu({ actions }: { actions: MoreAction[] }) {
                     <Signpost size={16} aria-hidden="true" />
                   )}
                   {m.more_section_progress()}
+                </>
+              )}
+            </MenuItem>
+            <MenuItem id={SLIDE_TONE} textValue={m.more_tone()} className="docwalk-menu-item">
+              {({ isSelected }) => (
+                <>
+                  {isSelected ? (
+                    <Check size={16} aria-hidden="true" />
+                  ) : (
+                    <Music size={16} aria-hidden="true" />
+                  )}
+                  {m.more_tone()}
                 </>
               )}
             </MenuItem>

@@ -66,7 +66,7 @@ exports (181, 195); agenda slide and section progress (183, 194); `next_slide` a
 in `docwalk-mcp` (179). Map mode (136, 174) is docwalk's own and has no row here.
 
 Confirmed **absent** on 2026-12-10: transitions (`transition: "none"` in `src/deck/Deck.tsx`); idle
-cursor hiding (`cursor: none` only while the laser is on); line numbers in code (ROADMAP, focus view);
+cursor hiding (wrong: reveal.js hid it over the slide's text after 5 s, decision 210); line numbers in code (ROADMAP, focus view);
 highlighter and plain line tools (`AnnotationMode` in `src/annotate/types.ts`); a follower switching to
 the document view (a follow screen has no view switch, decision 113; the follow map lets it roam);
 PPTX export; comments on a text range (comments anchor to headings and Mermaid nodes, decision 55).

@@ -1002,6 +1002,27 @@ smallest first; each needs a failing test before code:
   double-click on a word in a table or code block opens the focus view (87)
   before the word is selected, so there you drag; footnotes take no
   comments on words.
+- PowerPoint export, built 2026-12-23 on `feat/pptx-export` (decision 207,
+  not merged; the row waits for the owner): Export › Download PowerPoint and
+  the palette save one `.pptx` with a 2x picture and a title per slide; a
+  second item adds the speaker notes. `src/export/pptx.browser.test.ts`
+  unzips the file and follows every relationship; the parts passed the
+  ISO/IEC 29500 schemas, python-pptx and LibreOffice by hand. Open: nobody
+  opened a file in PowerPoint, Keynote or Google Slides; how PowerPoint's
+  outline, accessibility checker and "use destination theme" treat the title
+  above the slide; a Cancel for the PNG export.
+- Slide tone and idle cursor, built 2026-12-23 on `feat/presenter-polish`
+  (decisions 209 and 210, not merged; the rows wait for the owner): an
+  opt-in tone on each slide change while presenting, from C4 on the first
+  slide to C6 on the last, and a cursor that goes after three idle seconds on
+  slides, the presented map and follow screens. A guard against clickers that
+  fire twice was left out: nobody has published the fault's timing, so row
+  210 waits for a `keydown` log from such a clicker. Tests:
+  `src/shell/slideTone.browser.test.ts`, `src/shell/idleCursor.browser.test.ts`,
+  `e2e/slide-tone.spec.ts`, `e2e/idle-cursor.spec.ts`. Open: nobody listened
+  to the tone, beside a screen reader or at all; Safari on a Mac or iPhone,
+  its silent switch included; Firefox with a sound card; a tone for the
+  map's frames.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
@@ -1047,10 +1068,8 @@ smallest first; each needs a failing test before code:
   - Fixed 2026-12-10 in PR #17: a stage constructor that throws
     left the page inert under an overlay with no toolbar and no key handler.
     `mountView` in `src/deck/focus.ts` now removes the overlay, clears the
-    `inert` it set and rethrows. A code block of 150,000 lines or more makes
-    the real code stage throw in Chromium (each line is one `replaceChildren`
-    argument), and `focus.browser.test.ts` opens a 300,000-line listing. Left:
-    such a listing still cannot open, and the code stage's window listeners
+    `inert` it set and rethrows. Listings of 150,000 lines or more, which made
+    it throw, open since decision 204. Left: the code stage's window listeners
     stay behind when it throws.
   - Checked 2026-12-10, not a defect: saved marks and an export after a text
     change. The export and the annotation layer both fingerprint the pages of

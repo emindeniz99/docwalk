@@ -29,7 +29,7 @@ The first release.
   links through end-to-end encrypted rooms on the Cloudflare Worker. A
   follow screen fills the screen like the presenter's, with its status in a
   bar that hides when idle and stays while the connection is down.
-- Export to PDF, a single self-contained HTML file and PNG images.
+- Export to PDF, a single self-contained HTML file, PowerPoint and PNG images.
 - Speaker notes: the HTML comments of a section show under the current
   slide in the presenter window, as plain text, on every page of the
   section. Comments that address a tool (`prettier-ignore`,
@@ -39,9 +39,9 @@ The first release.
   first one.
 - Saved marks: pen and arrow marks stay in this browser per document and
   come back when you reopen it, on slides whose text has not changed. The
-  PDF, HTML and PNG exports draw them unless you untick Export › Include
-  marks; More actions › Delete saved marks removes them after a
-  confirmation.
+  PDF, HTML, PowerPoint and PNG exports draw them unless you untick
+  Export › Include marks; More actions › Delete saved marks removes them
+  after a confirmation.
 - Math and emoji shortcodes as GitHub renders them: `$…$`, ``$`…`$``,
   `$$…$$`, ` ```math ` fences and `:rocket:`. Formulas are drawn as MathML
   in a worker that stops after 500 ms, and a dollar amount such as
@@ -59,6 +59,11 @@ The first release.
   wait in More tools in the edit preview too.
 - Export › Print with speaker notes prints each chosen section's notes on a
   page after its last slide. The HTML file and PNG images never carry notes.
+- Export › Download PowerPoint, also in the command palette: one `.pptx`
+  made in the browser, with a full-slide picture per slide and the slide's
+  title for PowerPoint's outline and screen readers. The text on a slide
+  cannot be edited. While the document has notes, Download PowerPoint with
+  speaker notes puts them in the notes pane. Cancel export stops a long one.
 - A diagram tour: in a diagram's focus view, press T or Tour to step
   through a flowchart, class, state or ER diagram node by node along its
   edges. Nodes and edges off the path fade, and a status line names what the
@@ -76,6 +81,13 @@ The first release.
   Code blocks are searched; diagrams and speaker notes are not.
 - The screen stays awake while you present and while the presenter window is
   open, where the browser supports the Screen Wake Lock API.
+- A slide tone for blind and low-vision presenters: with More actions › Play
+  a tone on each slide change, or Slide tone in the palette, each slide you
+  move to while presenting plays a soft tone that rises through the deck.
+  Off by default; followers hear it only if they turn it on themselves.
+- While you present slides or the map, a mouse cursor that stays still for
+  three seconds disappears, on follow screens too; move the mouse and it is
+  back.
 - Inputs: paste, file drop, `?src=` links, `?repo=&path=` links, pasted
   fine-grained tokens and GitHub App sign-in.
 - Share links with the document compressed into the URL fragment.

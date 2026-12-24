@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { htmlFileName, slideFileName, slugify } from "./filename";
+import { htmlFileName, pptxFileName, slideFileName, slugify } from "./filename";
 
 describe("slide file names", () => {
   test("the index is zero-padded to the slide count, so files sort in deck order", () => {
@@ -35,9 +35,11 @@ describe("slide file names", () => {
   });
 });
 
-describe("HTML file name", () => {
-  test("comes from the deck title, with a fallback for a title that slugs to nothing", () => {
+describe("HTML and PowerPoint file names", () => {
+  test("come from the deck title, with a fallback for a title that slugs to nothing", () => {
     expect(htmlFileName("Ledger redesign: v2")).toBe("ledger-redesign-v2.html");
     expect(htmlFileName("???")).toBe("docwalk.html");
+    expect(pptxFileName("Ledger redesign: v2")).toBe("ledger-redesign-v2.pptx");
+    expect(pptxFileName("???")).toBe("docwalk.pptx");
   });
 });
