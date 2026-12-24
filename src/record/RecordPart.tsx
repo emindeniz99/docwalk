@@ -151,6 +151,8 @@ export function RecordPart({
         deck,
         {
           onEnded: (by) => ended.current(by),
+          // On the presenter's screen only, as every notice.
+          onFrozen: () => setNotice({ message: m.record_frozen(), tone: "error" }),
         },
         wait.signal,
       );

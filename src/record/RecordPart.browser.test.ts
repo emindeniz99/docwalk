@@ -358,6 +358,23 @@ describe("during and after the talk", () => {
     expect(options[0]!["videoKeyFrameIntervalDuration"]).toBeLessThanOrEqual(10_000);
   });
 
+  test("a picture that the browser will not move is said while the presenter can still act", async () => {
+    // The voice goes on, so nothing else tells them that the file shows the old slide.
+    await recording();
+    const view = document.createElement("div");
+    view.className = "docwalk-focus";
+    document.body.append(view);
+    const refused = () => Promise.reject(new DOMException("Invalid target."));
+    Object.assign(tab, { restrictTo: refused });
+    emitFocus({ kind: "open", slide: "summary/1", block: "code", n: 1 });
+    await settled(() =>
+      expect(notices.at(-1)).toMatchObject({
+        message: expect.stringContaining("stands still"),
+        tone: "error",
+      }),
+    );
+  });
+
   test("leaving the presentation ends the recording and saves it", async () => {
     // Exit and Escape: what follows the talk (the editor, the mail behind it) is not part of it.
     await recording();

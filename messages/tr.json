@@ -714,6 +714,7 @@
   "record_other_surface": "Seçtiğiniz bu sekme değildi. Devam edip docwalk’un açık olduğu sekmeyi seçin.",
   "record_mic_refused": "Bu sayfa için mikrofon engellenmiş. Tarayıcınızın site ayarlarından izin verip devam edin.",
   "record_mic_refused_system": "Bilgisayarınızın sistem ayarları mikrofonu bu tarayıcıya kapatmış. Oradan ve tarayıcının site ayarlarından izin verip devam edin.",
+  "record_frozen": "Kayıttaki görüntü bu noktada dondu; sesiniz kaydedilmeye devam ediyor. Kaydı durdurup bu slayttan yeniden başlatın.",
   "record_mic_missing": "docwalk mikrofon bulamadı. Bir mikrofon bağlayıp devam edin.",
   "record_failed": "Kayıt başlatılamadı: {reason}",
   "record_saved": "Kayıt dosyası: {name}",

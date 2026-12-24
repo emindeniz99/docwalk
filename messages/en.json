@@ -714,6 +714,7 @@
   "record_other_surface": "That was not this tab. Continue and pick the tab docwalk is in.",
   "record_mic_refused": "The microphone is blocked for this page. Allow it in your browser's site settings, then continue.",
   "record_mic_refused_system": "Your computer's system settings keep the microphone from this browser. Allow it there, and in the browser's site settings, then continue.",
+  "record_frozen": "The picture in the recording stands still from here; your voice is still recorded. Stop recording and start again from this slide.",
   "record_mic_missing": "docwalk found no microphone. Connect one, then continue.",
   "record_failed": "The recording could not start: {reason}",
   "record_saved": "Recording saved: {name}",

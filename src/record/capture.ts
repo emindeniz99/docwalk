@@ -44,6 +44,8 @@ export type EndedBy = "tab" | "microphone" | "recorder";
 export interface CaptureEvents {
   /** The tab, the microphone or the recorder ended by itself. */
   onEnded: (by: EndedBy) => void;
+  /** The browser refused to move the picture to the element on show, so it stands still from here. */
+  onFrozen: () => void;
 }
 
 export interface Walkthrough {
@@ -85,7 +87,7 @@ const named = (error: unknown, ...names: string[]) =>
  */
 export async function openCapture(
   stage: Element,
-  { onEnded }: CaptureEvents,
+  { onEnded, onFrozen }: CaptureEvents,
   signal: AbortSignal,
 ): Promise<Capture> {
   const options: TabOptions = {
@@ -142,7 +144,12 @@ export async function openCapture(
   let turn = Promise.resolve();
   const show = (element: Element) => {
     shown = element;
-    turn = turn.then(() => restrict(element)).catch(() => {});
+    turn = turn
+      .then(() => restrict(element))
+      .catch(() => {
+        // A view that is gone again is not on show any more, and the next restriction is on its way.
+        if (shown === element) onFrozen();
+      });
   };
 
   const screen = document.createElement("video");
