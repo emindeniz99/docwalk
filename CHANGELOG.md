@@ -276,3 +276,6 @@ The first release.
 - Printing the document view with the browser (Ctrl+P) gives the whole
   document in the light colours. It printed the window: one page, cut off
   where the screen ended.
+- A file dropped on a sketch stays in the sketch. A picture also raised
+  "Choose a .md…" on the page behind it, and a Markdown file replaced the
+  document there.
