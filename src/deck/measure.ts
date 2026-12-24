@@ -272,6 +272,8 @@ function fillsWidth(img: HTMLImageElement): boolean {
   const { naturalWidth: width, naturalHeight: height } = img;
   // Leaving a <picture> would make the browser choose and load the source again.
   if ((width !== 300 && height !== 150) || img.closest("picture")) return false;
+  // On a slide that shows, it is laid out where it stands, and moving it would take its focus.
+  if (img.offsetWidth > 0) return img.offsetWidth > width;
   const place = document.createComment("");
   img.replaceWith(place);
   const [fills] = withOffscreenBox({ width: 1000, height: 1000 }, (box) => {

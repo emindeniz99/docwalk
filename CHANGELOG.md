@@ -282,3 +282,6 @@ The first release.
 - "Back to top" and other links to no heading leave the address alone in the
   document view and on the map. They replaced a shared document in it, so a
   reload showed the sample.
+- A slide says so when a picture you load pushes text off it. The pages are
+  cut around the small placeholder, and the text below the picture went out
+  of sight without a note.

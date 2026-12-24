@@ -37,6 +37,26 @@ test("an SVG with neither a size nor a shape shows at 300 by 150, with no note",
   await expect(pages.locator(".docwalk-overflow")).toHaveAttribute("hidden", "");
 });
 
+test("a picture that the reader loads says when it pushes text off the slide", async ({ page }) => {
+  // The pages were cut around its small placeholder: "Omega" went below the edge without a word.
+  await page.route("https://pictures.example/**", (route) =>
+    route.fulfill(svg('width="300" height="900" viewBox="0 0 300 900"')),
+  );
+  await ready(
+    page,
+    docLink("# T\n\n## Chart\n\n![Chart](https://pictures.example/chart.svg)\n\nOmega.\n"),
+  );
+  await page.locator(".docwalk-outline-item").nth(1).click();
+  const slide = page.locator(".reveal .slides > section.present");
+  await expect(slide.locator(".docwalk-overflow")).toBeHidden();
+  await slide.getByRole("button", { name: /Load image "Chart"/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(slide.locator(".docwalk-overflow")).toBeVisible();
+  await expect(slide.locator(".docwalk-overflow")).toContainText(/\d{3} px too tall/);
+  // The page's own size is the picture's again, with no trace of the measuring.
+  await expect(slide.locator("img")).not.toHaveAttribute("width", /./);
+});
+
 test("a picture wider than the document view's column is scaled to it, as on GitHub", async ({
   page,
 }) => {

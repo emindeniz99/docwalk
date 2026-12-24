@@ -193,6 +193,19 @@ export function Deck({
     };
     revealEl.addEventListener("click", onClick);
     const stopClickToLoad = enableClickToLoad(revealEl);
+    // An image that the reader loads is taller than its placeholder, which the page was cut for:
+    // what it pushes off the slide gets the note (rule 3).
+    const onLoad = (event: Event) => {
+      if (!controller || !(event.target instanceof HTMLImageElement)) return;
+      const page = event.target.closest<HTMLElement>("section[data-docwalk-id]");
+      if (!page) return;
+      void settled(page).then(() => {
+        if (cancelled) return;
+        flagPages([page], SLIDE_SIZE);
+        releaseImageSizes([page]);
+      });
+    };
+    revealEl.addEventListener("load", onLoad, true);
 
     // A new build closes a code, table or image view and ends a stroke, so it waits for both.
     let pressed = false;
@@ -320,6 +333,7 @@ export function Deck({
       // Only this deck's: a view opened from the document view is not (decision 129).
       focusWiring.closeContent();
       revealEl.removeEventListener("click", onClick);
+      revealEl.removeEventListener("load", onLoad, true);
       // A diagram view stays open over a rebuild (decision 87), so only the listeners go.
       focusWiring.stop();
       stopClickToLoad();
