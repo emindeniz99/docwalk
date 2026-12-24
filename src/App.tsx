@@ -762,7 +762,7 @@ export function App() {
         </div>
         {!follow && !phone && (
           <Button className="docwalk-palette-trigger" onPress={() => setPaletteOpen(true)}>
-            {m.cmd_palette_trigger()}
+            <span className="docwalk-palette-label">{m.cmd_palette_trigger()}</span>
             <kbd>
               <ModShortcut keyName="K" />
             </kbd>

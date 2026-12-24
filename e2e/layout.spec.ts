@@ -39,6 +39,24 @@ test("at 1280 px the header holds Edit, Document and Map without widening the pa
   expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
 });
 
+// At 1440 px the label did not give way, and "Ctrl K" stood on the button's border and past it.
+test("the search button keeps its key hint inside, in both languages", async ({ page }) => {
+  await ready(page);
+  for (const locale of ["en", "tr"]) {
+    await page.evaluate((l) => localStorage.setItem("docwalk.locale", l), locale);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    for (const width of [1100, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 800 });
+      const gap = await page.locator(".docwalk-palette-trigger").evaluate((button) => {
+        const hint = button.querySelector("kbd")!.getBoundingClientRect();
+        return button.getBoundingClientRect().right - hint.right;
+      });
+      expect(gap, `${locale} at ${width} px`).toBeGreaterThanOrEqual(8);
+    }
+  }
+});
+
 test("on a 390 px phone the header fits, actions keep their names, and targets are 44 px", async ({
   page,
 }) => {
