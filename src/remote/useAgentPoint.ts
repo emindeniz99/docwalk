@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { MirrorFeed } from "../annotate/mirrorFeed";
 import { MirrorStore } from "../annotate/mirrorStore";
 import { pointStroke } from "../annotate/mirrorTypes";
@@ -41,9 +41,10 @@ export function useAgentPoint({
   const [said, setSaid] = useState("");
   const clear = useRef<(() => void) | null>(null);
 
-  // The box belongs to one deck: a rebuild moves what it was around.
+  // The box belongs to one deck: a rebuild moves what it was around. In the commit that brings
+  // the new deck: an effect that ran later would take a box already drawn on it.
   // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  useEffect(() => () => clear.current?.(), [controller, mirror]);
+  useLayoutEffect(() => () => clear.current?.(), [controller, mirror]);
 
   const point = useCallback(
     (place: AgentPlace, name: string): PointRefusal | null => {

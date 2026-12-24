@@ -1,4 +1,4 @@
-import { act, createElement as h } from "react";
+import { act, createElement as h, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import "virtual:docwalk-tokens.css";
@@ -73,8 +73,16 @@ async function mount(markdown = DOC) {
   const mirror = new MirrorFeed();
   const follower = new MirrorStore();
   mirror.addSink((op) => follower.apply(op));
-  const now: { controller: DeckController | null; point: Point; said: string } = {
+  const now: {
+    /** The deck the hook has, which is a render later than the one that is ready. */
+    controller: DeckController | null;
+    /** Runs in the commit, before any effect that waits for the paint. */
+    committed: () => void;
+    point: Point;
+    said: string;
+  } = {
     controller: null,
+    committed: () => {},
     point: () => null,
     said: "",
   };
@@ -82,6 +90,10 @@ async function mount(markdown = DOC) {
     const { point, said } = useAgentPoint({ controller, index, mirror });
     now.point = point;
     now.said = said;
+    useLayoutEffect(() => {
+      now.controller = controller;
+      now.committed();
+    });
     return null;
   }
   // The same function on every render: a new one would rebuild the deck.
@@ -91,7 +103,6 @@ async function mount(markdown = DOC) {
   const reactRoot = createRoot(container);
   root = reactRoot;
   const show = (controller: DeckController | null) => {
-    now.controller = controller;
     reactRoot.render(
       h(
         "div",
@@ -111,7 +122,7 @@ async function mount(markdown = DOC) {
     });
     return answer as ReturnType<Point>;
   };
-  return { container, controller, mirror, follower, now, at };
+  return { container, controller, mirror, follower, now, at, show };
 }
 
 /** The presenter's box, or null. */
@@ -226,6 +237,26 @@ describe("pointing", () => {
     act(() => controller.goTo("flow"));
     expect(box()).toBeNull();
     expect(follower.strokes("ledger/1")).toEqual([]);
+  });
+
+  test("goes with the deck it was drawn on: a rebuild moves what it was around", async () => {
+    // An edit during the 5 s builds a new deck. The box would stay where the place was.
+    const { controller, follower, now, at, show } = await mount();
+    at({ heading: "ledger" });
+    expect(box()).not.toBeNull();
+    expect(follower.strokes("ledger/1")).toHaveLength(1);
+    act(() => show({ ...controller }));
+    expect(box()).toBeNull();
+    expect(now.said).toBe("");
+    expect(follower.strokes("ledger/1")).toEqual([]);
+    // Cleared as the new deck comes in and not after it: a point drawn at once on that deck stays.
+    now.committed = () => {
+      now.committed = () => {};
+      expect(now.point({ heading: "ledger" }, "codex")).toBeNull();
+    };
+    act(() => show({ ...controller }));
+    expect(box()).not.toBeNull();
+    expect(follower.strokes("ledger/1")).toHaveLength(1);
   });
 
   test("with the deck hidden, or the whiteboard over it, the agent hears that nobody saw it", async () => {
