@@ -1,13 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { CORS, fakeRelay, ready } from "./helpers";
+import { CORS, docLink, fakeRelay, ready } from "./helpers";
 
 /**
  * Text beside a diagram (decision 203) in the built app. The rule itself is
  * tested in src/deck/columns.browser.test.ts; here real Mermaid diagrams go
  * through every place that shows a slide. Nothing sends the layout from one
  * to the other: each works it out from the document, so each must arrive at
- * the same picture, or a presenter's mark lands on other words.
+ * the same picture, or a presenter's mark lands on other words. A diagram that
+ * fills its page (decision 214) is worked out the same way.
  */
 
 /** One column needs two pages for "Status rules": the diagram moves to a second one. */
@@ -30,6 +31,18 @@ flowchart TB
 
 1. The rules above, as a table.
 `;
+/** Its one diagram ends the page. */
+const GROWN = `## Parcel life
+
+\`\`\`mermaid
+flowchart TB
+  P[Parcel] --> Q[Depot] --> S[Van] --> U[Door] --> V[Signature] --> W[Archive]
+\`\`\`
+
+## After
+
+Text.
+`;
 const RAW = "https://raw.githubusercontent.com/acme/docs/main/parcels.md";
 const link = (hash: string, query = "") => `/?src=${encodeURIComponent(RAW)}${query}#${hash}`;
 
@@ -39,8 +52,8 @@ test.beforeEach(({ context }) =>
   ),
 );
 
-const deckSlide = (page: Page) =>
-  page.locator('.reveal .slides > section[data-docwalk-id="status-rules"] > .docwalk-slide');
+const deckSlide = (page: Page, id = "status-rules") =>
+  page.locator(`.reveal .slides > section[data-docwalk-id="${id}"] > .docwalk-slide`);
 
 interface Placed {
   columns: string | undefined;
@@ -143,6 +156,41 @@ test("the presenter window places the blocks where the deck does", async ({ page
   await page.getByRole("menuitem", { name: "Open presenter view" }).click();
   const presenter = await popup;
   const now = presenter.locator(".docwalk-slide", { hasText: "Status rules" }).first();
+  await expect(now.locator("figure svg")).toBeVisible({ timeout: 30_000 });
+  await expectSamePlaces(now, deck);
+});
+
+test("a diagram that fills its page fills it in the overview, the HTML file and the presenter window too", async ({
+  page,
+  context,
+}) => {
+  await ready(page, docLink(GROWN));
+  const slide = deckSlide(page, "parcel-life");
+  await expect(slide.locator(".docwalk-slide-body")).toHaveAttribute("data-grown", "");
+  const deck = await placed(slide);
+  // More than the 60% of the body a diagram stops at when anything may follow it.
+  expect(deck.boxes["svg"]![3]).toBeGreaterThan(450);
+
+  await page.locator(".reveal").focus();
+  await page.keyboard.press("o");
+  const copies = page.locator(".docwalk-overview-canvas .docwalk-slide");
+  await expectSamePlaces(copies.filter({ hasText: "Parcel life" }), deck);
+  await page.keyboard.press("Escape");
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("menuitem", { name: "Download HTML" }).click();
+  const html = await readFile(await (await download).path(), "utf8");
+  const file = await context.newPage();
+  await file.setContent(html);
+  await expectSamePlaces(file.locator(".docwalk-slide", { hasText: "Parcel life" }), deck);
+
+  const popup = context.waitForEvent("page");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("presenter");
+  await page.getByRole("menuitem", { name: "Open presenter view" }).click();
+  const presenter = await popup;
+  const now = presenter.locator(".docwalk-slide", { hasText: "Parcel life" }).first();
   await expect(now.locator("figure svg")).toBeVisible({ timeout: 30_000 });
   await expectSamePlaces(now, deck);
 });

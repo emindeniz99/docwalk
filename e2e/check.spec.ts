@@ -185,7 +185,7 @@ test("a document whose slides all fit passes with exit 0", async () => {
   expect(run.code).toBe(0);
 });
 
-test("a tall diagram that stands beside its text is readable, so it is no finding (decision 203)", async () => {
+test("a tall diagram that stands beside its text or fills its page is readable, so it is no finding (decisions 203, 214)", async () => {
   // Why: the check must agree with what the audience sees. Under its text
   // this diagram is too small to read; beside it, it is not.
   const steps = "  A[One] --> B[Two] --> C[Three] --> D[Four] --> E[Five] --> F[Six] --> G[Seven]";
@@ -195,10 +195,18 @@ test("a tall diagram that stands beside its text is readable, so it is no findin
   expect(beside.stdout).toBe("beside.md: no findings in 2 slides\n");
   expect(beside.code).toBe(0);
 
-  // The same diagram with nothing beside it keeps one column and its warning.
+  // The same diagram with nothing below it takes the free height.
   writeFileSync(`${dir}/alone.md`, `# Columns fixture\n\n## Flow\n\n${flow}`);
   const alone = await check(["alone.md"], dir);
-  expect(alone.stdout).toContain("1 diagram is too small to read here.");
+  expect(alone.stdout).toBe("alone.md: no findings in 2 slides\n");
+
+  // With a table below it, it can do neither, and keeps its warning.
+  writeFileSync(
+    `${dir}/table.md`,
+    `# Columns fixture\n\n## Flow\n\n${flow}\n| Step |\n|---|\n| One |\n`,
+  );
+  const table = await check(["table.md"], dir);
+  expect(table.stdout).toContain("1 diagram is too small to read here.");
 });
 
 test("the JSON form carries the same findings for a script to read", async () => {
