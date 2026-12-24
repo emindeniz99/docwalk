@@ -1,6 +1,7 @@
 import mermaid from "mermaid";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { renderDiagram } from "./mermaid";
+import { svgOnly } from "./svgOnly";
 import { DIAGRAM_PAIRS } from "./testDiagrams";
 
 // Mermaid writes some labels as HTML in a <foreignObject> and links nodes with
@@ -169,4 +170,59 @@ describe("a label that is long for its box", () => {
       }
     },
   );
+});
+
+describe("a hostile label cannot freeze the tab", () => {
+  // The first version measured the growing line again for every word and each
+  // of its 30 sizes: 4,000 characters took 34 s, and Mermaid lets 50,000 in.
+  // Counted, not timed, so a busy machine cannot fail it: `measureText` throws
+  // once it was handed more than `limit` characters.
+  function limitMeasuring(limit: number) {
+    const measure = CanvasRenderingContext2D.prototype.measureText;
+    let measured = 0;
+    vi.spyOn(CanvasRenderingContext2D.prototype, "measureText").mockImplementation(function (
+      this: CanvasRenderingContext2D,
+      text,
+    ) {
+      measured += text.length;
+      if (measured > limit) throw new Error(`measured more than ${limit} characters`);
+      return measure.call(this, text);
+    });
+  }
+  const word = (i: number) => `w${i.toString(36)}`;
+  const label = (html: string, width: number, height: number) =>
+    `<foreignObject width="${width}" height="${height}"><div>${html}</div></foreignObject>`;
+  const inSvg = (content: string) =>
+    `<svg id="m"><style>#m{font-family:serif;font-size:16px}</style>${content}</svg>`;
+
+  test("a journey with 40,000 characters over a section as wide as its 100 tasks", async () => {
+    // Different words, so that none is measured for another.
+    const title = Array.from({ length: 9_000 }, (_, i) => word(i)).join(" ");
+    const tasks = Array.from({ length: 100 }, (_, i) => `    t${i}: 3: Me\n`).join("");
+    const source = `journey\n  section ${title}\n${tasks}`;
+    expect(source.length).toBeGreaterThan(40_000);
+    expect(source.length).toBeLessThan(50_000);
+    const host = document.createElement("div");
+    document.body.append(host);
+    limitMeasuring(source.length);
+    expect(await renderDiagram(host, source, { reuse: false })).toEqual({ ok: true });
+    for (const last of [word(8_999), "t99"]) expect(host.textContent).toContain(last);
+  });
+
+  const labels = {
+    "one flat, wide box": label("a ".repeat(25_000), 1e6, 1),
+    "one narrow box": label("a ".repeat(25_000), 150, 50),
+    "bold inside bold": label("<b>a ".repeat(4_000), 1e6, 1),
+    "1,000 labels": label("some words here", 9, 1).repeat(1_000),
+    "1,000 labels inside each other": '<foreignObject width="9" height="1"><div>a <svg>'.repeat(
+      1_000,
+    ),
+  };
+  test.each(Object.entries(labels))("%s: each word is measured once", (_name, content) => {
+    // "some", "words", "here" and a space are the most any of them holds.
+    limitMeasuring(14);
+    const canvases = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
+    expect(() => svgOnly(inSvg(content))).not.toThrow();
+    expect(canvases).toHaveBeenCalledTimes(1);
+  });
 });
