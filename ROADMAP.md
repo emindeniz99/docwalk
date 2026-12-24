@@ -1222,11 +1222,25 @@ then code.
    `paginate.browser.test.ts`, three in `controller.browser.test.ts`.
    - Fixed on the way: a diagram on a split slide had lost its edges, so its
      tour (109) linked no nodes.
-   - Left open: a diagram alone on its page still stops at 60% of the height
-     (the note, "A second gain"); images beside text.
+   - Left open: images beside text. A diagram alone on its page: item 6.
    - Not verified: a right-to-left document, a real phone or projector.
    - Speed (43): no difference on the sample at a load average under 4. Both
      budgets were over before this change and still are (the note).
+5. Preview 2026-12-24 (decision 213; waits for the owner): **diagram labels in
+   the slides' font.** Mermaid measures and draws labels in Inter, so two
+   devices with other system fonts get the same boxes and page breaks (9 of 324
+   generated sections differed, now 0). Numbers and what gets smaller:
+   `docs/research/2026-12-24-diagram-look.md`. Tests:
+   `src/deck/diagramFont.browser.test.ts` (28), `e2e/diagram-font.spec.ts` (3,
+   three engines).
+   - Not verified: a real Mac, Windows or phone, whose Trebuchet MS or Roboto
+     this machine lacks; labels in Chinese, Japanese or Korean, which still use
+     the device's font.
+6. Preview 2026-12-24 (decision 214; waits for the owner): **a diagram that
+   ends its page fills it.** It grows into the free height below it, up to
+   labels of the slide's text size. Tests: 14 more in
+   `src/deck/columns.browser.test.ts`, 1 each in `e2e/columns.spec.ts` and
+   `markKeys.browser.test.ts`.
 
 The survey was re-checked on 2026-12-10 (`docs/feature-gaps.md`): every
 feature it ranked on 2026-11-06 is built, with the CI check, export page
