@@ -486,6 +486,7 @@
   "render_another_site": "başka bir site",
   "render_footnote_back": "{reference} numaralı göndermeye dön",
   "render_footnotes": "Dipnotlar",
+  "render_front_matter": "Belge bilgileri",
   "render_load_image": "Görseli yükle: {host}",
   "render_load_image_alt": "“{alt}” görselini yükle: {host}",
   "render_task_done": "Görev tamamlandı",

@@ -25,6 +25,7 @@ import {
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 import { m } from "../paraglide/messages.js";
+import { frontMatter } from "../sectioning/frontMatter";
 import type { LineNotes } from "./sync";
 
 /** Marks a transaction that applies the parent's value, so it is not echoed back as an edit. */
@@ -47,6 +48,24 @@ const markdownHighlight = HighlightStyle.define([
   { tag: [t.processingInstruction, t.contentSeparator, t.labelName], class: "dw-tok-mark" },
   { tag: t.comment, class: "dw-tok-mark" },
 ]);
+
+/* ---- Front matter (decision 217) ------------------------------------------ */
+
+/** The lines of the block, which the Markdown grammar reads as a rule and a heading. */
+function frontMatterLines(state: EditorState): DecorationSet {
+  if (!state.doc.line(1).text.startsWith("---")) return Decoration.none;
+  const end = frontMatter(state.doc.toString())?.end ?? 0;
+  const lines = [];
+  for (let pos = 0; pos < end; pos = state.doc.lineAt(pos).to + 1)
+    lines.push(Decoration.line({ class: "dw-front-matter" }).range(pos));
+  return Decoration.set(lines);
+}
+
+const frontMatterField = StateField.define<DecorationSet>({
+  create: frontMatterLines,
+  update: (value, tr) => (tr.docChanged ? frontMatterLines(tr.state) : value),
+  provide: (f) => EditorView.decorations.from(f),
+});
 
 /* ---- Diagnostics: line class, gutter marker, screen-reader text --------- */
 
@@ -185,6 +204,7 @@ export function editorExtensions({ label, onUpdate }: SetupOptions): Extension[]
     EditorView.lineWrapping,
     markdown({ base: markdownLanguage }),
     syntaxHighlighting(markdownHighlight),
+    frontMatterField,
     search({ top: true }),
     keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap]),
     notesField,

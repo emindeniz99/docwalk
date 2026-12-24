@@ -978,7 +978,7 @@ smallest first; each needs a failing test before code:
     request to the Vitest server that took up to 1.03 s against a 1 s poll.
     The test waits for that request's answer, then for the preview.
 - Highlighter and straight line, built 2026-12-23 on `feat/highlighter`
-  (decision 205, not merged; the row waits for the owner): H draws a 28 px
+  (decision 205, merged; the row waits for the owner): H draws a 28 px
   see-through stroke, S a line that Shift holds to 45 degree steps. Both are
   mirrored, saved and exported. `e2e/shapes.spec.ts` covers them. Open: two
   separate strokes over each other still add up; the tint on a real
@@ -1010,8 +1010,12 @@ smallest first; each needs a failing test before code:
 - Flaky candidate, found 2026-12-23: `src/render/highlight.browser.test.ts`,
   "keywords, strings, comments and numbers each get their own colour", failed
   1 of 12 runs at load 27 with eight spinners on two cores, after 12.5 s.
+- Flaky candidate, found 2026-12-24: `e2e/editor-choice.spec.ts`, "a pick
+  made in one tab switches the other open tab", on WebKit at load 18: Monaco
+  was not up after the default 5 s in the second tab (0 of 4 when run again
+  at load 16).
 - Line numbers in the code focus view, built 2026-12-23 on
-  `feat/line-numbers` (decision 204, not merged; the row waits for the
+  `feat/line-numbers` (decision 204, merged; the row waits for the
   owner): always on, in the code focus view alone, pinned at the start edge
   with the bar of a mark. `e2e/focus-view.spec.ts` checks the copy, the
   sideways scroll and forced colours on three engines. Open: a real phone,
@@ -1019,7 +1023,7 @@ smallest first; each needs a failing test before code:
   with an image taller than a line shows the image's top beside the number
   when it scrolls sideways.
 - Comments on selected words, built 2026-12-23 on `feat/text-comments`
-  (decision 208, not merged; the row waits for the owner): on slides and in
+  (decision 208, merged; the row waits for the owner): on slides and in
   the document view, by a button beside the selection, Ctrl/⌘+Alt+M or the
   palette; the words are tinted without touching the page.
   `e2e/text-comments.spec.ts` covers three engines,
@@ -1035,7 +1039,7 @@ smallest first; each needs a failing test before code:
   carry; a writer's name can end its `<bdi>` early with U+2069, as an
   orphan's quote could.
 - PowerPoint export, built 2026-12-23 on `feat/pptx-export` (decision 207,
-  not merged; the row waits for the owner): Export › Download PowerPoint and
+  merged; the row waits for the owner): Export › Download PowerPoint and
   the palette save one `.pptx` with a 2x picture and a title per slide; a
   second item adds the speaker notes. `src/export/pptx.browser.test.ts`
   unzips the file and follows every relationship; the parts passed the
@@ -1044,7 +1048,7 @@ smallest first; each needs a failing test before code:
   outline, accessibility checker and "use destination theme" treat the title
   above the slide; a Cancel for the PNG export.
 - Slide tone and idle cursor, built 2026-12-23 on `feat/presenter-polish`
-  (decisions 209 and 210, not merged; the rows wait for the owner): an
+  (decisions 209 and 210, merged; the rows wait for the owner): an
   opt-in tone on each slide change while presenting, from C4 on the first
   slide to C6 on the last, and a cursor that goes after three idle seconds on
   slides, the presented map and follow screens. A guard against clickers that
@@ -1055,6 +1059,15 @@ smallest first; each needs a failing test before code:
   to the tone, beside a screen reader or at all; Safari on a Mac or iPhone,
   its silent switch included; Firefox with a sound card; a tone for the
   map's frames.
+- Front matter, built 2026-12-24 on `feat/front-matter` (decision 217,
+  merged; the row waits for the owner): a YAML block at the top of a file is
+  a table in the document view and on the map's first frame, and no slide.
+  Tests: `src/sectioning/frontMatter.test.ts` (51, two properties),
+  `src/shell/frontMatterView.browser.test.ts` (7),
+  `e2e/front-matter.spec.ts` (4, three engines). Open: a mapping in braces or
+  with `?` keys stays Markdown, a URL in a value is no link (GitHub makes
+  it one), and Monaco does not mute the block. The folder deck
+  (`feat/folder-deck`) has to cut the block off each file it joins.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
@@ -1079,7 +1092,7 @@ smallest first; each needs a failing test before code:
   - Fixed (186): an IndexedDB open that never answers left comments without a
     key and the annotation layer unbuilt. Each store gives the open 5 seconds,
     then keeps to memory for the page.
-  - Built 2026-12-04 on `feat/comment-text-approval` (not merged; decisions
+  - Built 2026-12-04 on `feat/comment-text-approval` (merged; decisions
     188 and 196): a link or file that carries a comment's id with a later
     `updated` and another text no longer replaces the text here.
     `mergeKeepingLocal` holds the copy back, the notice says so, and the
@@ -1091,7 +1104,7 @@ smallest first; each needs a failing test before code:
     a newer copy with the same text still moves a comment's anchor, name and
     resolved state at once, and the same link or file opened again offers a
     refused text again.
-  - Done 2026-12-04 on `feat/refused-offers` (not merged; decision 200): a
+  - Done 2026-12-04 on `feat/refused-offers` (merged; decision 200): a
     text the reader refused stays refused in this browser. "Keep my text"
     stores a hash of the offered text per comment in the document's IndexedDB
     record, and a link or file that brings the same text again holds it back

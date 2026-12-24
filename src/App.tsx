@@ -271,6 +271,13 @@ export function App() {
   const resolved = plan.levels.length > 0 ? `H${plan.levels.join(", H")}` : m.app_breaks_only();
   const docTitle = !doc ? m.app_loading_document() : documentTitle(root, plan) || m.app_untitled();
   const slides = useMemo(() => controller?.slides() ?? [], [controller]);
+  // The outline keeps the last deck's sections while the next is built: it stood empty then,
+  // and a click on a section hit nothing.
+  const [lastDeck, setLastDeck] = useState({ slides, current, openedId: inputs.openedId });
+  if (current && (lastDeck.current !== current || lastDeck.slides !== slides))
+    setLastDeck({ slides, current, openedId: inputs.openedId });
+  const outlined =
+    !controller && lastDeck.openedId === inputs.openedId ? lastDeck : { slides, current };
 
   // Document mode reads the whole file: the outline scrolls it to a section,
   // and entering it opens at the section the outline marks as current. A
@@ -503,7 +510,7 @@ export function App() {
     show,
   });
 
-  const { diagnostics, onCursorLine } = useEditorSync({
+  const { diagnostics, onCursorLine, onBrowse } = useEditorSync({
     controller,
     plan,
     slides,
@@ -530,9 +537,19 @@ export function App() {
   if (mapArrange && (view !== "map" || follow || mapPresented)) setMapArrange(false);
   if (mapMoved > 0 && view !== "map") setMapMoved(0);
   if (mapResetOpen && view !== "map") setMapResetOpen(false);
+  // A section chosen while the deck is rebuilt: the next deck goes there.
+  const chosen = useRef<{ address: string; openedId: number } | null>(null);
+  useEffect(() => {
+    if (!controller || !chosen.current) return;
+    const { address, openedId } = chosen.current;
+    chosen.current = null;
+    if (openedId === inputs.openedId) controller.goTo(address);
+  }, [controller, inputs.openedId]);
   const goToAddress = useCallback(
     (address: string, fromMap: boolean) => {
-      controller?.goTo(address);
+      onBrowse();
+      if (controller) controller.goTo(address);
+      else chosen.current = { address, openedId: inputs.openedId };
       if (view === "document" || view === "map") {
         // A reader stays in the reading view, which scrolls to the section. The map
         // moves to the chosen section's frame, unless the choice was its own.
@@ -548,7 +565,7 @@ export function App() {
       setRevealLine(null);
       if (line) requestAnimationFrame(() => setRevealLine(line));
     },
-    [controller, view, plan, sectionLines, setOutlineOpen],
+    [controller, inputs.openedId, onBrowse, view, plan, sectionLines, setOutlineOpen],
   );
   const goTo = useCallback((address: string) => goToAddress(address, false), [goToAddress]);
 
@@ -731,8 +748,8 @@ export function App() {
       <OutlineSheet isOpen={outlineOpen} onOpenChange={setOutlineOpen}>
         {workspace.available && <FilesPanel workspace={workspace} />}
         <Outline
-          slides={slides}
-          current={current}
+          slides={outlined.slides}
+          current={outlined.current}
           onSelect={goTo}
           commentCounts={comments.outlineCounts}
         />
@@ -873,8 +890,8 @@ export function App() {
           <aside className="docwalk-sidebar">
             {workspace.available && <FilesPanel workspace={workspace} />}
             <Outline
-              slides={slides}
-              current={current}
+              slides={outlined.slides}
+              current={outlined.current}
               onSelect={goTo}
               commentCounts={comments.outlineCounts}
             />
