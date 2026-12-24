@@ -290,3 +290,5 @@ The first release.
 - A remote picture with an `http:` address shows its alt text and no "Load
   image" button. The button did nothing, since docwalk loads pictures over
   https alone.
+- Monaco's right-click menu has a background and the theme's colours. It was
+  black words over the text, unreadable in the dark theme.

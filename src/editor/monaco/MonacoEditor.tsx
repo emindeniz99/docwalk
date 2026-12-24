@@ -328,7 +328,9 @@ export function MonacoEditor({
 
   return (
     <div className="docwalk-editor docwalk-monaco">
-      <div ref={hostRef} className="docwalk-editor-host" />
+      {/* Monaco sets its theme's variables on its own class. Its context menu hangs from this
+          element, beside the editor: without the class it was see-through, in black. */}
+      <div ref={hostRef} className="docwalk-editor-host monaco-component" />
       {/* Filled by the diagnostics effect, so an unchanged text is not re-announced. */}
       <div ref={statusRef} role="status" className="dw-visually-hidden" />
     </div>
