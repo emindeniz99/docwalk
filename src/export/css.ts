@@ -1,3 +1,4 @@
+import { FONT_TIMEOUT_MS } from "../deck/measure";
 import { parseUnicodeRange, rangeCoversText } from "./cssText";
 
 /**
@@ -68,6 +69,8 @@ interface InlinedFonts {
   css: string;
   /** A CSS comment saying what happened, for the reader of an exported file. */
   note: string;
+  /** A font the text needs could not be read, or not in time. */
+  missing: boolean;
 }
 
 /** Font file signatures: WOFF2, WOFF, OpenType (CFF), TrueType. */
@@ -85,6 +88,7 @@ const FONT_MAGIC: Record<string, string> = {
  * origin, and only when the bytes are really a font: a static host answers
  * a missing file with its HTML fallback and a 200. When the total passes
  * `budget` bytes nothing is embedded and the system font stack applies.
+ * All of them share one time limit, the deck's own (decision 221).
  */
 export async function inlineFonts(
   rules: SheetRule[],
@@ -95,6 +99,7 @@ export async function inlineFonts(
   const faces: string[] = [];
   let bytes = 0;
   let failed = 0;
+  const signal = AbortSignal.timeout(FONT_TIMEOUT_MS);
   for (const { fontFace: face, base } of rules) {
     if (!face || !rangeCoversText(parseUnicodeRange(face.unicodeRange), text)) continue;
     const first = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)\s*(format\([^)]*\))?/i.exec(
@@ -112,7 +117,7 @@ export async function inlineFonts(
         failed++;
         continue;
       }
-      const font = await fetchFont(url);
+      const font = await fetchFont(url, signal);
       if (!font) {
         failed++;
         continue;
@@ -122,6 +127,7 @@ export async function inlineFonts(
         return {
           css: "",
           note: `/* Fonts are not embedded: they total more than ${formatBytes(budget)}. The system font stack applies. */`,
+          missing: false,
         };
       }
       dataUrl = await blobToDataUrl(font);
@@ -134,6 +140,7 @@ export async function inlineFonts(
     return {
       css: "",
       note: "/* No self-hosted fonts were found to embed. The system font stack applies. */",
+      missing: failed > 0,
     };
   }
   const skipped =
@@ -143,6 +150,7 @@ export async function inlineFonts(
   return {
     css: faces.join("\n"),
     note: `/* Fonts embedded as data: URLs (${formatBytes(bytes)}).${skipped} */`,
+    missing: failed > 0,
   };
 }
 
@@ -155,9 +163,9 @@ function safeUrl(raw: string, base: string): URL | null {
   }
 }
 
-async function fetchFont(url: URL): Promise<Blob | null> {
+async function fetchFont(url: URL, signal: AbortSignal): Promise<Blob | null> {
   try {
-    const response = await fetch(url, { credentials: "same-origin" });
+    const response = await fetch(url, { credentials: "same-origin", signal });
     if (!response.ok) return null;
     const buffer = await response.arrayBuffer();
     const magic = String.fromCharCode(...new Uint8Array(buffer.slice(0, 4)));

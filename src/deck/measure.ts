@@ -126,6 +126,18 @@ function withOffscreenBox<T>(
 /** How long the slides' fonts may hold a deck back, as for code colours, formulas and emoji. */
 export const FONT_TIMEOUT_MS = 5000;
 
+/** Whether `work` ended, well or badly, before that time was up; past it, a caller goes on without it (decision 221). */
+export function inTime(work: Promise<unknown>): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), FONT_TIMEOUT_MS);
+    const done = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    work.then(done, done);
+  });
+}
+
 /** The DESIGN.md type levels that name every font family a slide's stylesheet uses. */
 export const SLIDE_TYPE = ["slide-title", "slide-body", "mono"];
 

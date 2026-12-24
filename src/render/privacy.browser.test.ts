@@ -165,6 +165,40 @@ describe("a diagram never fetches an image (decision 26)", () => {
     });
   }
 
+  // No request leaves the origin for these, but the sanitizer removes every
+  // <image>: the diagram came without its picture and nothing said so (decision 222).
+  const PIXEL = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+  const actor = (icon: string) =>
+    `sequenceDiagram\n  participant A\n  properties A: {"icon": "${icon}"}\n  A->>A: hi`;
+  const own: Record<string, string> = {
+    "a node's image of this origin": `flowchart LR\n  A@{ img: "/icons/icon.svg", label: "A" } --> B`,
+    "a node's data: image": `flowchart LR\n  A@{ img: "${PIXEL}", label: "A" } --> B`,
+    "a node's image beside the document, which is not here": `flowchart LR\n  A@{ img: "./logo.png", label: "A" } --> B`,
+    "an actor's icon of this origin": actor("/icons/icon.svg"),
+  };
+
+  for (const [name, diagram] of Object.entries(own)) {
+    test(`${name}: the diagram says why it is not shown`, async () => {
+      const body = document.createElement("div");
+      body.innerHTML = `<pre><code class="language-mermaid"></code></pre>`;
+      body.querySelector("code")!.textContent = diagram;
+      document.body.append(body);
+      await renderDiagrams(body);
+      expect(body.querySelector(".docwalk-diagnostic")?.textContent).toBe(
+        "This diagram could not be rendered: it has an image in it, and docwalk draws no images in diagrams",
+      );
+      expect(body.querySelector("pre")?.textContent).toContain(diagram);
+    });
+  }
+
+  test("an actor's icon that names a part of the diagram itself is no image", async () => {
+    const body = document.createElement("div");
+    body.innerHTML = `<pre><code class="language-mermaid"></code></pre>`;
+    body.querySelector("code")!.textContent = actor("@computer");
+    document.body.append(body);
+    expect(await renderDiagrams(body)).toEqual([{ ok: true }]);
+  });
+
   test("shape data without an image still renders", async () => {
     // The gate reads what Mermaid parsed, so ordinary shapes are untouched.
     const body = document.createElement("div");
