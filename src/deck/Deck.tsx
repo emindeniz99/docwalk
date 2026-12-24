@@ -263,6 +263,9 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         // On by default: reveal takes focus to <body> each time the reader comes back to the tab.
         // The editor lost its caret there, so what was typed next was lost, and the clicker went dead.
         focusBodyOnPageVisibilityChange: false,
+        // On by default: reveal runs a message from any window as a call of its API and checks no
+        // origin, so a page that opened docwalk could turn the slides or load a remote image.
+        postMessage: false,
         // reveal switches to its scroll view when the deck is 435px wide or
         // less (a phone, a narrow preview pane): every slide stacked at full
         // size. Pages are measured for the 1280x720 stage, so keep scaling it.
