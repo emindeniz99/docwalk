@@ -346,9 +346,8 @@ function moveSlot(old: string, id: string, raw: string): boolean {
 
 // ---- React --------------------------------------------------------------------
 
-/** Another tab saved or deleted a draft, or the browser's storage was cleared (`key` is null). */
-function onStorage({ key }: StorageEvent): void {
-  if (key !== null && !isDraftKey(key)) return;
+/** Another tab may have saved or deleted a draft: what this page says of its own is checked again. */
+function checkStorage(): void {
   if (held && rawRecord(held.id) !== held.raw) {
     // The tab still remembers the draft: a reload shows what became of it.
     const { markdown } = held;
@@ -359,12 +358,27 @@ function onStorage({ key }: StorageEvent): void {
   if (state.failed) flushDraft();
 }
 
+/** `key` is null when the browser's storage was cleared. */
+function onStorage({ key }: StorageEvent): void {
+  if (key === null || isDraftKey(key)) checkStorage();
+}
+
+/** A page the Back button brings back heard of no change while it was away. */
+function onPageShow({ persisted }: PageTransitionEvent): void {
+  if (persisted) checkStorage();
+}
+
 function subscribe(listener: () => void): () => void {
-  if (listeners.size === 0) globalThis.addEventListener("storage", onStorage);
+  if (listeners.size === 0) {
+    globalThis.addEventListener("storage", onStorage);
+    globalThis.addEventListener("pageshow", onPageShow);
+  }
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) globalThis.removeEventListener("storage", onStorage);
+    if (listeners.size > 0) return;
+    globalThis.removeEventListener("storage", onStorage);
+    globalThis.removeEventListener("pageshow", onPageShow);
   };
 }
 

@@ -228,6 +228,18 @@ describe("two tabs (decision 237)", () => {
     expect(texts()).toEqual(["# Plan\n\nStart. Theirs."]);
   });
 
+  test("a page the Back button brings back finds out what it missed", () => {
+    put("x", "# Plan\n\nStart.", 1_000);
+    openDraft(X);
+    render("# Plan\n\nStart.", PASTE);
+    put("x", "# Plan\n\nStart. Theirs.", 2_000);
+    // No storage event reaches a page in the back/forward cache.
+    act(
+      () => void globalThis.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+    );
+    expect(header).toBe("unsaved");
+  });
+
   test("words typed just before the other tab's save are kept too", () => {
     put("x", "# Plan\n\nStart.", 1_000);
     openDraft(X);
