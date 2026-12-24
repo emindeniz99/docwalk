@@ -1073,7 +1073,7 @@ export function App() {
               </IconButton>
             )}
             {comments.chip}
-            <span ref={setRecordSlot} className="docwalk-record-slot" />
+            {view === "present" && <span ref={setRecordSlot} className="docwalk-record-slot" />}
             {view === "present" && (
               <ExitButton
                 onPress={() => {
