@@ -78,6 +78,8 @@ export function joinFiles(files: readonly SourceFile[]): JoinedFiles {
   const lines: number[] = [];
   let line = 1;
   const append = (text: string) => {
+    // A `\r` that ends one piece and the `\n` that starts the next are one line end.
+    if (markdown.endsWith("\r") && text.startsWith("\n")) line--;
     markdown += text;
     line += text.match(/\r\n|\r|\n/g)?.length ?? 0;
   };
@@ -259,7 +261,7 @@ function closing(text: string, root: Root): string {
     // An HTML block starts at its indentation, a fence after it.
     const source = text.slice(last.position!.start.offset).trimStart();
     const [start, end] = ENDS.find(([opens]) => opens.test(source))!;
-    out = `\n${end(start.exec(source)![0])}`;
+    out = `${/[\r\n]$/.test(text) ? "" : "\n"}${end(start.exec(source)![0])}`;
   }
   // Slides render one by one, but the document view renders the deck whole, and an open
   // `<details>` there would fold away every file after it.

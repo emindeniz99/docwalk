@@ -108,10 +108,16 @@ describe("slides of a joined folder", () => {
   });
 
   test("the start line of each file is where its own text starts in the deck", () => {
-    const files = [file("a.md", "# A\r\n\r\na"), file("b.md", "no title"), file("c.md", "# C\n")];
+    const files = [
+      file("a.md", "# A\r\n\r\na"),
+      file("b.md", "no title"),
+      // An old Mac's line end, which the line end after it must not turn into two.
+      file("c.md", "# C\r"),
+      file("d.md", "# D\n"),
+    ];
     const d = deck(...files);
     const lines = d.markdown.split(/\r\n|\r|\n/);
-    expect(d.lines.map((l) => lines[l - 1])).toEqual(["# A", "# b", "# C"]);
+    expect(d.lines.map((l) => lines[l - 1])).toEqual(["# A", "# b", "# C", "# D"]);
   });
 });
 
@@ -267,6 +273,17 @@ describe("an unfinished file ends where it ends", () => {
     const count = (tag: string) => before.split(tag).length - 1;
     expect(count("<details")).toBe(count("</details>"));
   });
+});
+
+test("closing an open fence adds no blank line to the code", () => {
+  const code = (text: string) => {
+    const { root } = deck(file("a.md", text), file("b.md", "# B\n"));
+    const nodes: string[] = [];
+    visit(root, "code", (n) => void nodes.push(n.value));
+    return nodes;
+  };
+  expect(code("# A\n\n```sql\nselect 1;\n")).toEqual(["select 1;"]);
+  expect(code("# A\n\n```sql\nselect 1;")).toEqual(["select 1;"]);
 });
 
 /** A node without what the join may change: where it stands, its label, and a link's target. */
