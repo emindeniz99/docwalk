@@ -469,8 +469,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
    * another tab deleted is not created again (`recreate`, an explicit Save,
    * does), and one it changed to other text is asked about, never overwritten.
    */
-  const flush = useCallback(
-    async (recreate = false): Promise<Flushed> => {
+  const writePending = useCallback(
+    async (recreate: boolean): Promise<Flushed> => {
       const job = pending.current;
       pending.current = null;
       if (!job || !opfs) return "saved";
@@ -517,6 +517,8 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
         return "saved";
       } catch (error) {
         setFailed(true);
+        // The text is only on screen now: replacing it asks first, as for an edit held back.
+        setHeldKey(key);
         setNotice({
           message: await failure(error, m.ws_err_save_browser({ path }), true),
           tone: "error",
@@ -525,6 +527,19 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       }
     },
     [opfs, announce, noteSaved, setBaseline, setNotice],
+  );
+  /** The write under way, for a caller that finds nothing pending because this has taken it. */
+  const writing = useRef<Promise<Flushed> | null>(null);
+  const flush = useCallback(
+    (recreate = false): Promise<Flushed> => {
+      if (!pending.current && writing.current) return writing.current;
+      const write = writePending(recreate).finally(() => {
+        if (writing.current === write) writing.current = null;
+      });
+      writing.current = write;
+      return write;
+    },
+    [writePending],
   );
 
   const markdown = doc?.markdown;
@@ -536,10 +551,10 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       if (pending.current) void flush();
       return;
     }
-    if (markdown === undefined || markdown === baseText) return;
     const target: WorkspaceSource = { kind: "workspace", root: "opfs", path: sourcePath };
     // Switching files saves the previous one at once instead of dropping its last edits.
     if (pending.current && keyOf(pending.current.source) !== keyOf(target)) void flush();
+    if (markdown === undefined || markdown === baseText) return;
     pending.current = { source: target, text: markdown };
     const timer = setTimeout(() => void flush(), AUTOSAVE_MS);
     return () => clearTimeout(timer);
@@ -880,13 +895,18 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
    */
   const replaceOpen = useCallback(
     async (read: () => Promise<() => void>): Promise<boolean> => {
-      const agreed = docRef.current?.markdown;
-      // Edits held back for a question are not dropped for another document.
-      if ((await flush()) === "held") return false;
+      let seen = docRef.current?.markdown;
       const newest = startOpening();
+      // Edits that are not on the disk are not dropped for another document.
+      if ((await flush()) !== "saved") return false;
       const show = await read();
-      const typed = docRef.current?.markdown !== agreed;
-      if (typed && (await flush()) === "held") return false;
+      let typed = false;
+      // Again for what is typed while that is written.
+      while (docRef.current?.markdown !== seen) {
+        seen = docRef.current?.markdown;
+        typed = true;
+        if ((await flush()) !== "saved") return false;
+      }
       if (!newest()) return false;
       let shown = false;
       const proceed = () => {

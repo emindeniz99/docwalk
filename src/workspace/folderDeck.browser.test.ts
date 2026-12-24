@@ -12,7 +12,7 @@ import { readDeckFiles } from "./folderDeck";
 import { listTree, readText, remove, rename, writeText } from "./fs";
 import { restoreFile } from "./restore";
 import { opfsRoot, rememberedFile, rememberFile } from "./store";
-import { openTabChannel } from "./tabs";
+import { openTabChannel, withWriteLock } from "./tabs";
 import { offersDeck } from "./types";
 import { useWorkspace, type Workspace } from "./useWorkspace";
 
@@ -271,6 +271,64 @@ describe("opening a folder as one deck", () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(app.doc().markdown).toContain("mine");
     expect(app.doc().source.kind).toBe("workspace");
+  });
+
+  test("what is typed while the text before it is written is saved too", async () => {
+    await fill();
+    const app = await mount();
+    const path = `${dir}/2-sooner.md`;
+    act(() => app.workspace().openFile(path));
+    await vi.waitFor(() => expect(app.doc().markdown).toBe(TEXTS["2-sooner.md"]));
+    const release = holdReading("10-later.md");
+    act(() => app.workspace().openFile(`${dir}/10-later.md`));
+    await new Promise((r) => setTimeout(r, 100));
+    act(() => app.inputs().edit("# Sooner\n\nfirst\n"));
+    // Another tab holds the write lock, so the write of "first" waits.
+    let unlock = () => {};
+    void withWriteLock(() => new Promise<void>((resolve) => (unlock = resolve)));
+    release();
+    await new Promise((r) => setTimeout(r, 100));
+    act(() => app.inputs().edit("# Sooner\n\nfirst second\n"));
+    unlock();
+    await vi.waitFor(() => expect(app.doc().markdown).toBe(TEXTS["10-later.md"]));
+    await vi.waitFor(async () =>
+      expect((await readText(await opfsRoot(), path)).text).toContain("second"),
+    );
+  });
+
+  test("a second press while the first one saves drops no edit another tab made impossible to save", async () => {
+    await fill();
+    const app = await mount();
+    const path = `${dir}/2-sooner.md`;
+    act(() => app.workspace().openFile(path));
+    await vi.waitFor(() => expect(app.doc().markdown).toBe(TEXTS["2-sooner.md"]));
+    act(() => app.inputs().edit("# Sooner\n\nmine\n"));
+    await writeText(await opfsRoot(), path, "# Sooner\n\ntheirs, and longer\n");
+    act(() => {
+      app.workspace().openFile(`${dir}/10-later.md`);
+      app.workspace().openDeck(dir);
+    });
+    await vi.waitFor(() => expect(app.workspace().dialog?.kind).toBe("conflict"));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(app.doc().markdown).toContain("mine");
+  });
+
+  test("text the browser cannot save stays on screen, and the next press asks about it", async () => {
+    await fill();
+    const app = await mount();
+    act(() => app.workspace().openFile(`${dir}/2-sooner.md`));
+    await vi.waitFor(() => expect(app.doc().markdown).toBe(TEXTS["2-sooner.md"]));
+    act(() => app.inputs().edit("# Sooner\n\nmine\n"));
+    vi.spyOn(FileSystemFileHandle.prototype, "createWritable").mockRejectedValue(
+      new DOMException("", "QuotaExceededError"),
+    );
+    act(() => app.workspace().openDeck(dir));
+    await vi.waitFor(() => expect(app.inputs().notice?.message).toContain("full"));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(app.doc().markdown).toContain("mine");
+    act(() => app.workspace().openDeck(dir));
+    await vi.waitFor(() => expect(app.workspace().dialog?.kind).toBe("discard"));
+    expect(app.doc().markdown).toContain("mine");
   });
 
   test("what is typed while the deck is still read is saved, and in the deck", async () => {
