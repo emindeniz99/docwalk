@@ -1,5 +1,14 @@
 import { expect, test } from "@playwright/test";
-import { CORS, docTitle, outline, ready, REMOTE_DOC, replaceSource, SHORT_DOC } from "./helpers";
+import {
+  CORS,
+  docLink,
+  docTitle,
+  outline,
+  ready,
+  REMOTE_DOC,
+  replaceSource,
+  SHORT_DOC,
+} from "./helpers";
 
 /**
  * Sharing and drafts (decision 7). A pasted document exists only in this
@@ -97,4 +106,18 @@ test("the tab whose draft another tab replaced says so, and can save its text ag
   await expect(other.locator(".docwalk-doc-title")).toContainText("not saved in this browser");
   await ready(page);
   await expect(docTitle(page)).toHaveText("First tab");
+});
+
+test("edits of a shared document are still there after a reload", async ({ page }) => {
+  // The header says "saved in this browser", and they were; but the address still held the
+  // link, which a reload loads before the draft, so the old text came back with no word.
+  await ready(page, docLink("# Shared\n\n## Alpha\n\nFrom a colleague.\n"));
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText("\nAn hour of my own work.\n");
+  await expect(page.locator(".docwalk-doc-title")).toContainText("Pasted · saved in this browser");
+
+  await page.reload();
+  await expect(page.locator(".cm-content")).toContainText("An hour of my own work.");
+  await expect(page.locator(".cm-content")).toContainText("From a colleague.");
 });

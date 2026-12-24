@@ -217,3 +217,28 @@ The first release.
   again.
 - Exported files keep İ and the vowel signs of scripts such as Hindi and
   Thai in their names: "İstanbul" is `istanbul`, and was `i-stanbul`.
+- A clicker's Page Up, Page Down and black-screen keys work while you present
+  wherever focus is: after a click on a tool in the bar, and after a diagram
+  or a code block closes its full-screen view.
+- Coming back to docwalk's browser tab leaves the caret in the editor and the
+  keys with the deck. Focus used to be taken away on each return, and what you
+  typed next was lost.
+- Opening a file keeps an earlier file that you had edited in docwalk. The
+  next file used to take its place in the saved draft, and the edits, which
+  the file on disk never had, were gone. "Open draft" brings them back.
+- Edits of a document you opened from a link are there after a reload. The
+  header said they were saved, but the address still named the link, and the
+  link's own text came back.
+- A document with a long title no longer pushes the header's buttons off a
+  phone's screen.
+- F puts the whole page in full screen, not the slides alone: the palette, the
+  tools and Exit stay visible. `?`, F1 and G no longer open pages of the slide
+  library's own over a talk.
+- A table wider than the slide splits by its height and no longer into one
+  slide per row, and a list with one long address stays on one slide.
+- A document opens on its first slide. The preview kept following the line the
+  cursor had in the document before it, and opened the next one in the middle.
+- On a phone a swipe over the slide's text, code or diagram turns the slide.
+  Only a swipe beside the slide did. Code and tables too wide for the slide
+  scroll under the finger as before.
+- Pointing with the laser by finger no longer turns the slide.

@@ -93,6 +93,12 @@ function sameWorkspaceFile(
   return next.root === "folder" && next.folder === open.folder;
 }
 
+/** Where an edited document's text is now; the same object on every edit after the first. */
+function editedSource(source: LoadedDocument["source"]): LoadedDocument["source"] {
+  if (source.kind === "file") return source.edited ? source : { ...source, edited: true };
+  return source.kind === "paste" ? source : { kind: "paste" };
+}
+
 /** The saved draft, which this page then holds (src/share/draft.ts). */
 function openDraft(): LoadedDocument | null {
   const draft = loadDraft();
@@ -131,7 +137,22 @@ export function useDocument({ follow }: { follow: boolean }) {
   useLayoutEffect(() => {
     docRef.current = doc;
   });
+  /** The open text was edited from a link's document, and the address still names that link. */
+  const linkEdited = useRef(false);
+  /**
+   * Saves an edited linked document at once, and only then takes the link out of the address: a
+   * reload loads a link before the draft, so with the link in place it showed the text without
+   * the edits, and with neither saved it would show nothing of the document at all.
+   */
+  const saveOverLink = useCallback((markdown: string) => {
+    // An empty text is no draft.
+    if (!linkEdited.current || !draftHeld() || markdown.trim() === "") return;
+    if (!saveDraft(markdown, { kind: "paste" })) return;
+    linkEdited.current = false;
+    leaveLink();
+  }, []);
   const show = useCallback((next: LoadedDocument) => {
+    linkEdited.current = false;
     setDocId((n) => n + 1);
     if (!sameWorkspaceFile(docRef.current?.source, next.source)) setOpenedId((n) => n + 1);
     setDoc(next);
@@ -155,10 +176,11 @@ export function useDocument({ follow }: { follow: boolean }) {
     holdDraft();
     if (current && (current.source.kind === "paste" || current.source.kind === "file")) {
       saveDraft(current.markdown, current.source);
+      saveOverLink(current.markdown);
     }
     setDraftChoices((n) => n + 1);
     setNotice(null);
-  }, []);
+  }, [saveOverLink]);
 
   const applyResult = useCallback(
     (result: LoadResult, repo: RepoRequest | null = null) => {
@@ -168,11 +190,14 @@ export function useDocument({ follow }: { follow: boolean }) {
         setNotice(null);
         if (result.doc.source.kind === "file") {
           // An opened file has a copy on disk and becomes the draft, unless
-          // the draft is a paste: that exists nowhere else, so it stays, and
-          // replacing it is the user's choice.
+          // the draft is a paste or a file edited here: that text exists
+          // nowhere else, so it stays, and replacing it is the user's choice.
           flushDraft();
           const saved = loadDraft();
-          if (saved?.source.kind === "paste" && saved.markdown !== result.doc.markdown) {
+          const onlyCopy =
+            saved?.source.kind === "paste" ||
+            (saved?.source.kind === "file" && saved.source.edited);
+          if (saved && onlyCopy && saved.markdown !== result.doc.markdown) {
             releaseDraft();
             setNotice({
               message: FILE_DRAFT_KEPT(),
@@ -389,22 +414,24 @@ export function useDocument({ follow }: { follow: boolean }) {
         return;
       }
       const own = before === "paste" || before === "file";
-      if (!own && draftWouldBeReplaced()) {
-        setNotice({
-          message: DRAFT_KEPT(),
-          tone: "info",
-          action: { label: m.doc_replace_draft(), run: replaceDraft },
-        });
+      if (!own) {
+        // The sample also stands in for a link that waits for an answer or did not load.
+        linkEdited.current = before !== "sample";
+        if (draftWouldBeReplaced()) {
+          setNotice({
+            message: DRAFT_KEPT(),
+            tone: "info",
+            action: { label: m.doc_replace_draft(), run: replaceDraft },
+          });
+        } else holdDraft();
       }
+      saveOverLink(markdown);
       setDoc((prev) => ({
         markdown,
-        source:
-          prev && (prev.source.kind === "paste" || prev.source.kind === "file")
-            ? prev.source
-            : { kind: "paste" },
+        source: prev ? editedSource(prev.source) : { kind: "paste" },
       }));
     },
-    [replaceDraft],
+    [replaceDraft, saveOverLink],
   );
 
   /** After "Save token" in the dialog: retry the repository load that was refused. */

@@ -1,4 +1,5 @@
 import { m as msg } from "../paraglide/messages.js";
+import { MATH_DISPLAY_CLASS } from "../render/math";
 import { measureOffscreen, type SlideMeasurement } from "./measure";
 
 /**
@@ -70,7 +71,27 @@ export function flagPages(
   }
   // Whatever the last pass measured is what the note says.
   for (const i of pending) showNote(pages[i], measurements[i]);
+  bodies.forEach((body, i) => {
+    const m = measurements[i];
+    if (m) markWide(body, m);
+  });
   return measurements;
+}
+
+/**
+ * Marks the slide body, code blocks and equations that are wider than their
+ * box: a finger scrolls those sideways, and turns the slide everywhere else
+ * (`touch-action` in styles.css).
+ */
+function markWide(body: HTMLElement, m: SlideMeasurement): void {
+  for (const [boxes, overflows] of [
+    [[body], [m.body]],
+    [body.querySelectorAll("pre"), m.code],
+    [body.querySelectorAll(`.${MATH_DISPLAY_CLASS}`), m.math],
+  ] as const) {
+    for (const [i, box] of [...boxes].entries())
+      box.toggleAttribute("data-docwalk-wide", (overflows[i]?.x ?? 0) > 0);
+  }
 }
 
 /**

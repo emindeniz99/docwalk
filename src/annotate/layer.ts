@@ -476,6 +476,8 @@ export function createAnnotationLayer(
 
   function onLaserMove(event: PointerEvent) {
     if (mode !== "laser" || fingerSwipes(event)) return;
+    // reveal.js, above this surface, would read a finger's drag as a swipe and leave the slide.
+    if (event.pointerType === "touch") event.stopPropagation();
     const { x, y } = toLocal(event);
     const unit = unitPoint(x, y);
     if (unit) {

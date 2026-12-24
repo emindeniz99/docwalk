@@ -235,8 +235,18 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         keyboardCondition: () => revealEl.contains(document.activeElement),
         // Escape belongs to the app (pen off, then leave present mode). O
         // opens the app's own slide overview (keyboard navigable, named)
-        // instead of reveal's.
-        keyboard: { 27: () => undefined, 79: () => undefined },
+        // instead of reveal's. F puts the page in full screen, as Present does: reveal's F
+        // takes the deck alone, which hides Exit, the tools, the palette and every dialog, and
+        // the next rebuild, which removes that deck, ended the talk.
+        keyboard: {
+          27: () => undefined,
+          79: () => undefined,
+          70: () => void document.documentElement.requestFullscreen?.().catch(() => undefined),
+        },
+        // Its help (? and F1) is in English, lists keys docwalk changed, and only a mouse closes
+        // it; its jump box (G) has no style here, so it takes the keys unseen.
+        help: false,
+        jumpToSlide: false,
         width: SLIDE_SIZE.width,
         height: SLIDE_SIZE.height,
         ...frameOptions(revealEl, fillRef.current),
@@ -250,6 +260,9 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         // The app hides the idle cursor (decision 210): only while presenting, and over
         // links and diagrams too, which reveal's own version leaves out.
         hideInactiveCursor: false,
+        // On by default: reveal takes focus to <body> each time the reader comes back to the tab.
+        // The editor lost its caret there, so what was typed next was lost, and the clicker went dead.
+        focusBodyOnPageVisibilityChange: false,
         // reveal switches to its scroll view when the deck is 435px wide or
         // less (a phone, a narrow preview pane): every slide stacked at full
         // size. Pages are measured for the 1280x720 stage, so keep scaling it.
