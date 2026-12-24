@@ -168,6 +168,16 @@ describe("the selection", () => {
     expect(String(getSelection())).toBe("every entry");
   });
 
+  test("goes with its pane when another view takes the screen", async () => {
+    // Left in hand, the shortcut and the palette would comment on words nobody sees.
+    await show();
+    select("every entry");
+    await vi.waitFor(() => expect(picked).not.toBeNull());
+    stage.parentElement!.style.display = "none";
+    changeSlide!();
+    await vi.waitFor(() => expect(picked).toBeNull());
+  });
+
   test("stays the palette's when its search field takes it", async () => {
     await show();
     select("every entry");
@@ -301,6 +311,16 @@ describe("the button beside the words", () => {
       ),
     );
     expect(boxes().words.top).toBeCloseTo(before.words.top - 20, 0);
+
+    // The deck scales its slide after its pane has its new size, and says so with a resize.
+    stage.style.transform = "translateY(60px)";
+    window.dispatchEvent(new Event("resize"));
+    await vi.waitFor(() =>
+      expect(boxes().button.top - boxes().words.top).toBeCloseTo(
+        before.button.top - before.words.top,
+        0,
+      ),
+    );
     pane().scrollTop = 1000;
     await vi.waitFor(() => expect(shown()).toBe("hidden"));
   });
