@@ -11,6 +11,7 @@ import "../styles.css";
 import { fitDiagrams, measureOffscreen, settled, slideBodySize } from "./measure";
 import { diagramEdges, renderDiagrams } from "./mermaid";
 import { fragmentTarget } from "../render/fragments";
+import { flagPages } from "./pages";
 import { paginateSlide } from "./paginate";
 import { buildSlide, buildSlides } from "./slides";
 
@@ -32,6 +33,18 @@ const headingsOn = (p: HTMLElement) =>
   [...bodyOf(p).querySelectorAll("h2:not(.docwalk-part-title), h3")].map((h) => h.textContent);
 const fitsAll = (pages: HTMLElement[]) =>
   measureOffscreen(pages.map(bodyOf), SIZE).map((m) => m.overflows);
+
+/** A cell no split can make narrower: 160 characters with nowhere to break. */
+const WIDE = `\`${"x".repeat(160)}\``;
+const tableOf = (rows: string[]) => `## Wide\n\n| Key | Value |\n|---|---|\n${rows.join("\n")}\n`;
+const rowsOn = (pages: HTMLElement[]) =>
+  pages.map((p) => items([p], "tbody td:first-child").map(Number));
+
+const wideRow = (name: string) =>
+  `| ${Array.from({ length: 14 }, (_, i) => `\`${name}_identifier_${i}\``).join(" | ")} |\n`;
+
+const wideTable = (rows: number) =>
+  `## Wide\n\n${wideRow("head")}${"|---".repeat(14)}|\n${Array.from({ length: rows }, (_, i) => wideRow(`r${i}`)).join("")}`;
 
 describe("semantic pagination", () => {
   test("a slide that fits is returned unchanged", () => {
@@ -64,6 +77,55 @@ describe("semantic pagination", () => {
       true,
     );
     expect(pages.map((p) => p.dataset["page"])).toEqual(pages.map((_, i) => String(i + 1)));
+  });
+
+  test("a table wider than the slide splits by height, not into one row per page", () => {
+    // No split makes a table narrower. A 12-row table used to become 12 slides, each with one
+    // row under the same header and the same "too wide" note.
+    const short = paginateSlide(slideFor(wideTable(5)), { size: SIZE });
+    expect(short).toHaveLength(1);
+    expect(measureOffscreen(short.map(bodyOf), SIZE)[0]?.body.x).toBeGreaterThan(0);
+
+    const long = paginateSlide(slideFor(wideTable(60)), { size: SIZE });
+    const rows = long.map((p) => bodyOf(p).querySelectorAll("tbody > tr").length);
+    expect(rows.reduce((a, b) => a + b, 0)).toBe(60);
+    // Every page but the last is full, and none is too tall with its note in place.
+    expect(Math.min(...rows.slice(0, -1))).toBeGreaterThan(5);
+    flagPages(long, SIZE);
+    expect(measureOffscreen(long.map(bodyOf), SIZE).map((m) => m.body.y > 0)).toEqual(
+      long.map(() => false),
+    );
+  });
+
+  test("one wide row in a long table takes no row that fits without it", () => {
+    // Beside it, the columns to the right of its wide cell would start past the slide's edge.
+    const pages = paginateSlide(
+      slideFor(
+        tableOf(Array.from({ length: 40 }, (_, i) => `| ${i} | ${i === 20 ? WIDE : "v"} |`)),
+      ),
+      { size: SIZE },
+    );
+    const overflows = fitsAll(pages);
+    expect(rowsOn(pages).flat()).toEqual(Array.from({ length: 40 }, (_, i) => i));
+    expect(rowsOn(pages).filter((_, i) => overflows[i])).toEqual([[20]]);
+  });
+
+  test("wide rows with rows that fit between them share a page, not one slide each", () => {
+    const pages = paginateSlide(
+      slideFor(tableOf(Array.from({ length: 40 }, (_, i) => `| ${i} | ${i % 2 ? "v" : WIDE} |`))),
+      { size: SIZE },
+    );
+    expect(rowsOn(pages).flat()).toEqual(Array.from({ length: 40 }, (_, i) => i));
+    expect(pages.length).toBeLessThanOrEqual(6);
+  });
+
+  test("a list with an item wider than the slide keeps its other items beside it", () => {
+    // Items wrap at the slide's width whatever their neighbour does, so nothing else moves out.
+    const url = `https://example.com/${"averylongpathsegment".repeat(8)}`;
+    const pages = paginateSlide(slideFor(`## Links\n\n- ${url}\n- one\n- two\n- three\n`), {
+      size: SIZE,
+    });
+    expect(pages).toHaveLength(1);
   });
 
   test("a long table splits by row and repeats its header on every page", () => {
@@ -330,6 +392,20 @@ const contentOf = (page: HTMLElement) =>
     (c) => !/^H[1-6]$/.test(c.tagName) && !c.matches("[data-footnotes]"),
   );
 
+/** The items of a list or the rows of a table. */
+const partsOf = (block: Element) => [
+  ...block.querySelectorAll(block.tagName === "TABLE" ? "tbody > tr" : ":scope > li"),
+];
+
+/** A copy of the page with only these items or rows of its block. */
+function withParts(page: HTMLElement, keep: number[]): HTMLElement {
+  const copy = page.cloneNode(true) as HTMLElement;
+  for (const [n, part] of partsOf(contentOf(copy)[0]!).entries())
+    if (!keep.includes(n)) part.remove();
+  return copy;
+}
+const tooWide = (page: HTMLElement) => measureOffscreen([bodyOf(page)], SIZE)[0]!.body.x > 0;
+
 /** A block pagination cannot split any further. */
 const indivisible = (b: Element) =>
   /^(UL|OL)$/.test(b.tagName)
@@ -350,11 +426,13 @@ const indivisible = (b: Element) =>
 describe("pagination properties", () => {
   /** Which of the generated footnotes the block cites, if any (its last leaf does). */
   type Note = { note: number | null };
+  /** The rows or items with a word wider than the slide, which no split makes narrower. */
+  type Wide = number[] | "all";
   type Block =
     | ({ kind: "p"; words: number } & Note)
     | { kind: "code"; lines: number }
-    | ({ kind: "table"; rows: number } & Note)
-    | ({ kind: "list"; ordered: boolean; items: number[] } & Note)
+    | ({ kind: "table"; rows: number; wide: Wide } & Note)
+    | ({ kind: "list"; ordered: boolean; items: number[]; wide: Wide } & Note)
     | { kind: "h3" };
 
   const NOTES = 4;
@@ -362,10 +440,21 @@ describe("pagination properties", () => {
     { weight: 2, arbitrary: fc.constant(null) },
     fc.integer({ min: 0, max: NOTES - 1 }),
   );
+  const wide: fc.Arbitrary<Wide> = fc.oneof(
+    { weight: 4, arbitrary: fc.constant([]) },
+    { weight: 1, arbitrary: fc.array(fc.integer({ min: 0, max: 34 }), { maxLength: 12 }) },
+    { weight: 1, arbitrary: fc.constant("all" as const) },
+  );
+  const isWide = (at: Wide, n: number) => at === "all" || at.includes(n);
   const block: fc.Arbitrary<Block> = fc.oneof(
     fc.record({ kind: fc.constant("p" as const), words: fc.integer({ min: 1, max: 60 }), note }),
     fc.record({ kind: fc.constant("code" as const), lines: fc.integer({ min: 1, max: 45 }) }),
-    fc.record({ kind: fc.constant("table" as const), rows: fc.integer({ min: 1, max: 35 }), note }),
+    fc.record({
+      kind: fc.constant("table" as const),
+      rows: fc.integer({ min: 1, max: 35 }),
+      wide,
+      note,
+    }),
     fc.record({
       kind: fc.constant("list" as const),
       ordered: fc.boolean(),
@@ -377,6 +466,7 @@ describe("pagination properties", () => {
           maxLength: 30,
         },
       ),
+      wide,
       note,
     }),
     fc.record({ kind: fc.constant("h3" as const) }),
@@ -391,12 +481,16 @@ describe("pagination properties", () => {
   function render(
     blocks: Block[],
     words: number[],
-  ): { md: string; tokens: string[]; cites: Map<string, number> } {
+  ): { md: string; tokens: string[]; cites: Map<string, number>; blockOf: Map<string, number> } {
     const tokens: string[] = [];
     const cites = new Map<string, number>();
+    /** Which block each token is in. */
+    const blockOf = new Map<string, number>();
+    let current = 0;
     const tok = () => {
       const t = `t${tokens.length}`;
       tokens.push(t);
+      blockOf.set(t, current);
       return t;
     };
     /** A token whose leaf cites footnote `k`, when `k` is given. */
@@ -414,6 +508,7 @@ describe("pagination properties", () => {
       ].join("\n");
     const parts = ["## Slide"];
     for (const [i, b] of blocks.entries()) {
+      current = i;
       if (b.kind === "p") {
         const t = tok();
         const leaf = [t, ...Array.from({ length: b.words - 1 }, () => "word")];
@@ -427,14 +522,15 @@ describe("pagination properties", () => {
       if (b.kind === "table") {
         const rows = Array.from({ length: b.rows }, (_, n) => {
           const key = n === b.rows - 1 ? citing(b.note) : tok();
-          return `| ${key} | value |`;
+          return `| ${key} | ${isWide(b.wide, n) ? WIDE : "value"} |`;
         });
         parts.push(["| Key | Value |", "|---|---|", ...rows].join("\n"));
       }
       if (b.kind === "list") {
         const marker = (n: number) => (b.ordered ? `${n + 1}.` : "-");
         const lines = b.items.map((code, n) => {
-          const head = `${marker(n)} ${n === b.items.length - 1 ? citing(b.note) : tok()}`;
+          const text = n === b.items.length - 1 ? citing(b.note) : tok();
+          const head = `${marker(n)} ${text}${isWide(b.wide, n) ? ` ${WIDE}` : ""}`;
           const indent = " ".repeat(marker(n).length + 1);
           return code > 0 ? `${head}\n\n${fence(code, indent)}\n` : head;
         });
@@ -451,13 +547,13 @@ describe("pagination properties", () => {
         `[^n${k}]: ${[`f${k}`, ...Array.from({ length: n - 1 }, () => "note")].join(" ")}`,
       );
     }
-    return { md: `${parts.join("\n\n")}\n`, tokens, cites };
+    return { md: `${parts.join("\n\n")}\n`, tokens, cites, blockOf };
   }
 
   fcTest.prop([fc.array(block, { minLength: 1, maxLength: 8 }), noteWords], { numRuns: 100 })(
     "no content is lost or duplicated; a page either fits or holds one block that cannot be split; no page is a bare title; each page shows exactly the footnotes it cites",
     (blocks, words) => {
-      const { md, tokens, cites } = render(blocks, words);
+      const { md, tokens, cites, blockOf } = render(blocks, words);
       // Slide level 2 forced, so `###` parts stay inside this one slide.
       const plan = sectionize(parseMarkdown(md), 2);
       const slide = buildSlide(plan.sections[0] as never, { definitions: plan.definitions });
@@ -486,18 +582,49 @@ describe("pagination properties", () => {
 
       // An overflowing page carries the diagnostic, so it must be as small as
       // pagination can make it: one block that cannot be split further.
-      const overflows = fitsAll(pages);
+      // Measured with its note in place, as the audience sees it.
+      flagPages(pages, SIZE);
+      const sizes = measureOffscreen(pages.map(bodyOf), SIZE);
+      const overflows = sizes.map((m) => m.overflows);
       const problems = pages.flatMap((page, i) => {
         const content = contentOf(page);
         if (content.length === 0) return [`page ${i + 1} is title-only`];
         if (!overflows[i]) return [];
         if (content.length > 1) return [`page ${i + 1} overflows with ${content.length} blocks`];
         const only = content[0] as Element;
-        return indivisible(only)
+        if (indivisible(only)) return [];
+        // Several rows or items together may only be too wide, not too tall; and a page of a table
+        // starts with a wide row and is not wide for the sake of a few.
+        const problem = `page ${i + 1} overflows with a splittable ${only.tagName}`;
+        if (sizes[i]!.body.y > 0) return [`${problem}, too tall`];
+        const parts = partsOf(only);
+        if (!parts.some((_, n) => tooWide(withParts(page, [n])))) return [problem];
+        if (only.tagName !== "TABLE") return [];
+        const wideRows = parts.flatMap((_, n) => (tooWide(withParts(page, [n])) ? [n] : []));
+        return wideRows[0] === 0 && wideRows.at(-1)! + 1 > parts.length / 2
           ? []
-          : [`page ${i + 1} overflows with a splittable ${only.tagName}`];
+          : [`${problem}: half its rows or more would fit without the rest`];
       });
       expect(problems).toEqual([]);
+
+      // Nor may a block that is only too wide turn into a slide per row: a page of it that is
+      // not full leaves out nothing but rows that fit without it.
+      const halfEmpty = pages.flatMap((page, i) => {
+        const next = pages[i + 1];
+        const [only, following] = [contentOf(page)[0], next && contentOf(next)[0]];
+        if (!next || !only || !following || !overflows[i]) return [];
+        if (!/^(TABLE|UL|OL)$/.test(only.tagName) || sizes[i]!.body.y > 0) return [];
+        const [last, first] = [tokensOf([page]).at(-1)!, tokensOf([next])[0]!];
+        const part = partsOf(following)[0];
+        if (blockOf.get(last) !== blockOf.get(first) || !part) return [];
+        if (part.querySelector("a[data-footnote-ref], pre")) return [];
+        if (only.tagName === "TABLE" && !tooWide(withParts(next, [0]))) return [];
+        const fuller = page.cloneNode(true) as HTMLElement;
+        partsOf(contentOf(fuller)[0]!).at(-1)!.after(part.cloneNode(true));
+        const size = measureOffscreen([bodyOf(fuller)], SIZE)[0]!;
+        return size.body.y > 0 ? [] : [`page ${i + 1} has room for more of its block`];
+      });
+      expect(halfEmpty).toEqual([]);
     },
     60_000,
   );
