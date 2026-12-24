@@ -267,3 +267,6 @@ The first release.
 - Arabic and Hebrew paragraphs, headings and lists run from right to left,
   as on GitHub. A sentence with an English word, a number or code in it
   showed its parts in the wrong order. Code stays left to right.
+- Undoing an agent's change takes back the agent's change alone. In Monaco
+  it took what you had typed before it as well, and in CodeMirror when the
+  change came within half a second, in the same place.

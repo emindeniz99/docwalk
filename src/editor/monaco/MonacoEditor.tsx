@@ -290,7 +290,10 @@ export function MonacoEditor({
     const range = new Range(start.lineNumber, start.column, end.lineNumber, end.column);
     applyingParent.current = true;
     try {
+      // An undo step of its own, or one Ctrl+Z took the words typed before along.
+      editor.pushUndoStop();
       editor.executeEdits("docwalk-parent", [{ range, text: change.insert }]);
+      editor.pushUndoStop();
     } finally {
       applyingParent.current = false;
     }
