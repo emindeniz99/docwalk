@@ -69,6 +69,7 @@ import { useSlideTone } from "./shell/slideTone";
 import type { View } from "./shell/view";
 import { readInitialSection, readInitialSections, useUrlSync } from "./url/useUrlSync";
 import { m } from "./paraglide/messages.js";
+import { DeckBanner, DeckFiles } from "./workspace/DeckFiles";
 import { FilesPanel } from "./workspace/FilesPanel";
 import { useWorkspace } from "./workspace/useWorkspace";
 import type { MapHandle, MapRequest } from "./map/MapView";
@@ -197,8 +198,12 @@ export function App() {
   // Files in OPFS or a local folder (decisions 57, 58); an empty workspace changes nothing else.
   const workspace = useWorkspace({ inputs, enabled: !follow });
   const markdown = doc?.markdown ?? "";
+  // The files of a folder as one read-only deck (decision 215).
+  const folderDeck = doc?.source.kind === "folder-deck" ? doc.source : null;
 
   const [level, setLevel] = useState<LevelOption>("auto");
+  // `auto` in a folder deck is the level its files use, which the joined text no longer tells.
+  const slideLevel = level === "auto" && folderDeck ? folderDeck.levels : level;
   const [view, setView] = useState<View>("edit");
   const [theme, setTheme] = useTheme();
   const [report, setReport] = useState<DeckReport | null>(null);
@@ -232,6 +237,7 @@ export function App() {
     };
   }, []);
   const deckRef = useRef<HTMLDivElement>(null);
+  const sourceRef = useRef<HTMLElement>(null);
   // What this tab mirrors: the laser, pen marks and diagram focus view. Followers (through
   // RemotePresenter) and the presenter window (through the bridge) subscribe (decision 88).
   const [mirrorFeed] = useState(() => new MirrorFeed());
@@ -245,7 +251,7 @@ export function App() {
 
   const root = useMemo(() => parseMarkdown(markdown), [markdown]);
   // Every section of the document: document mode, the editor and the comments keep all of them.
-  const plan = useMemo(() => sectionize(root, level), [root, level]);
+  const plan = useMemo(() => sectionize(root, slideLevel), [root, slideLevel]);
   // The sections to present, from the link (decision 100). A follower ignores it, so it counts
   // every slide and always has the presenter's current address.
   const [sections, setSections] = useState<string[] | null>(() =>
@@ -270,7 +276,11 @@ export function App() {
     [plan, locale],
   );
   const resolved = plan.levels.length > 0 ? `H${plan.levels.join(", H")}` : m.app_breaks_only();
-  const docTitle = !doc ? m.app_loading_document() : documentTitle(root, plan) || m.app_untitled();
+  const docTitle = !doc
+    ? m.app_loading_document()
+    : folderDeck
+      ? folderDeck.name || m.ws_workspace()
+      : documentTitle(root, plan) || m.app_untitled();
   const slides = useMemo(() => controller?.slides() ?? [], [controller]);
   // The outline keeps the last deck's sections while the next is built: it stood empty then,
   // and a click on a section hit nothing.
@@ -439,7 +449,7 @@ export function App() {
   const { presenterCountdown, openPresenter } = usePresenterWindow({
     controller,
     markdown,
-    level,
+    level: slideLevel,
     mirrorFeed,
     setNotice,
   });
@@ -597,7 +607,7 @@ export function App() {
     plan,
     controller,
     current,
-    enabled: !follow && !presenting,
+    enabled: !follow && !presenting && !folderDeck,
     asked: agents.asking > 0,
     picking: mode === "off" && boardPage === null,
     phone,
@@ -610,6 +620,7 @@ export function App() {
   // Saved marks (decision 105) and the annotation layer that draws them.
   const { saved, savedMarks, clearMarks, deleteSavedMarks } = useSavedMarksLayer({
     comments,
+    documentId: inputs.openedId,
     follow,
     controller,
     mirrorFeed,
@@ -724,6 +735,8 @@ export function App() {
     </>
   ) : !doc ? null : doc.source.kind === "workspace" ? (
     <WorkspaceBanner workspace={workspace} />
+  ) : folderDeck ? (
+    <DeckBanner deck={folderDeck} />
   ) : doc.source.kind === "sample" ? (
     <p className="docwalk-source-banner">
       {/* Truncated like every other source line, so a longer translation never wraps the header. */}
@@ -949,8 +962,24 @@ export function App() {
           </div>
         )}
         {view === "edit" && !follow && (
-          <section className="docwalk-source" aria-label={m.app_markdown_source()}>
-            {doc ? (
+          <section
+            ref={sourceRef}
+            // Takes focus when the file button that had it is replaced by the editor.
+            tabIndex={-1}
+            className="docwalk-source"
+            aria-label={folderDeck ? m.ws_deck_files() : m.app_markdown_source()}
+          >
+            {folderDeck ? (
+              <DeckFiles
+                deck={folderDeck}
+                line={current ? sectionLines.get(current.sectionId) : undefined}
+                onOpen={(path) =>
+                  void workspace.openDeckFile(path).then((opened) => {
+                    if (opened) requestAnimationFrame(() => sourceRef.current?.focus());
+                  })
+                }
+              />
+            ) : doc ? (
               <Suspense fallback={<p className="docwalk-loading">{m.app_loading_editor()}</p>}>
                 <EditorSlot
                   Editor={Editor}
@@ -1211,7 +1240,7 @@ export function App() {
           <RemotePresenter
             controller={controller}
             doc={doc}
-            level={level}
+            level={slideLevel}
             mirror={mirrorFeed}
             countdown={presenterCountdown}
             mapView={view === "map"}

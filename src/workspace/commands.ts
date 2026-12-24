@@ -1,5 +1,7 @@
 import { m } from "../paraglide/messages.js";
 import type { Command } from "../shell/CommandPalette";
+import { baseName } from "./names";
+import { offersDeck } from "./types";
 import type { Workspace } from "./useWorkspace";
 
 /**
@@ -33,6 +35,17 @@ export function workspaceCommands(w: Workspace): Command[] {
             label: m.ws_cmd_new_project(),
             run: () => w.setDialog({ kind: "new-project" }),
           },
+          ...(offersDeck(w.listing, w.currentDir)
+            ? [
+                {
+                  id: "ws-deck",
+                  label: m.ws_cmd_deck({
+                    name: baseName(w.currentDir) || w.rootName,
+                  }),
+                  run: () => w.openDeck(w.currentDir),
+                },
+              ]
+            : []),
           { id: "ws-export", label: m.ws_cmd_export(), run: () => void w.exportZip() },
         ]
       : []),

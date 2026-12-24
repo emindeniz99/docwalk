@@ -25,7 +25,8 @@ The first release.
   repeated table headers. Code blocks, diagrams and images stay whole, and
   one taller than a slide gets a visible note.
 - Mermaid diagrams in strict mode, fitted from their viewBox, with diagram
-  focus: zoom, pan, pen and laser.
+  focus: zoom, pan, pen and laser. Labels that Mermaid writes as HTML show
+  as SVG text, and a formula in a label shows its source.
 - An editor view with live preview, outline, command palette and slide
   overview; a GitHub-style document view; presentation mode.
 - A presenter window on the same machine; a phone remote and follow-along
@@ -158,6 +159,15 @@ The first release.
   a file another tab changed or deleted. Save refuses to write over a local
   file it cannot read, and the zip export refuses to leave out files past the
   listing cap.
+- "Open files as one deck" in a folder's menu, the Files menu and the
+  palette presents the Markdown files of one folder together, a README first
+  and then in the list's order, without subfolders. Each file opens with its
+  title and without its front matter, links between the files go to their slides, and what one file
+  defines or leaves open does not reach the next. The deck follows its files,
+  and a file that comes or goes leaves the slide on screen, marks and shared
+  links where they are. A file that cannot be read is left out and named. The
+  deck is read-only: comments are off, marks last until you leave it and stay
+  out of exports, and a press on a file in the source pane opens it.
 - `docwalk-mcp`, a local MCP server through which a coding agent reads the
   presenter's document, moves the deck and, when allowed, edits it. It can
   box a heading, a diagram node or a line of code on the presenter's slide

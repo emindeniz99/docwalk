@@ -643,6 +643,54 @@ test("what an agent points at is boxed on the presenter's slide and a follower's
 });
 
 opfsTest(
+  "an agent reads a folder deck but never writes it, whatever the switch says",
+  async ({ context }) => {
+    // The deck's text is in no file (decision 215), so a write would be lost with the next reload.
+    const relay = await startRelay();
+    await fullMode(context, relay.port);
+    const page = await context.newPage();
+    await ready(page);
+    await page.evaluate(async () => {
+      const top = await navigator.storage.getDirectory();
+      const root = await top.getDirectoryHandle("docwalk-workspace", { create: true });
+      const adr = await root.getDirectoryHandle("adr", { create: true });
+      for (const name of ["one", "two"]) {
+        const file = await adr.getFileHandle(`${name}.md`, { create: true });
+        const stream = await file.createWritable();
+        await stream.write(`# File ${name}\n`);
+        await stream.close();
+      }
+    });
+    await page.reload();
+    await page.getByRole("treegrid").getByRole("row", { name: "adr", exact: true }).hover();
+    await page.getByRole("button", { name: "Actions for adr" }).click();
+    await page.getByRole("menuitem", { name: "Open files as one deck" }).click();
+    await expect(page.locator(".docwalk-outline-item")).toHaveCount(2);
+    const link = await agentLink(page, relay.port);
+    await switchLabel(page).click();
+    await dialogOf(page).getByRole("button", { name: "Close" }).click();
+
+    const agent = await startAgent(link, "e2e-agent");
+    try {
+      expect((await agent.call("get_document")).content[0]?.text).toContain("# File two");
+      expect((await agent.call("write_document", { markdown: "# Mine\n" })).isError).toBe(true);
+      await expect(page.locator(".docwalk-notice")).toContainText(
+        "“e2e-agent” tried to change the deck.",
+      );
+      // Comments belong to a file: the presenter is not even asked about the deck's.
+      const listed = await agent.call("list_comments");
+      expect(listed.isError).toBe(true);
+      expect(listed.content[0]?.text).toContain("a folder's files as one deck");
+      await expect(page.locator(".docwalk-statusbar-agents")).toHaveCount(0);
+      expect(await outline(page)).toHaveLength(2);
+    } finally {
+      agent.stop();
+      relay.close();
+    }
+  },
+);
+
+opfsTest(
   "an agent's write to a workspace file edits that file and autosaves it",
   async ({ context }) => {
     // Agent writes take the editor's path, so a workspace file stays the

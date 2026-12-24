@@ -86,6 +86,29 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("a folder deck (decision 215)", () => {
+  test("has no identity: nothing written on it is stored, under its own key or a file's", async () => {
+    const api = mount({
+      markdown: "# T\n\n## Goals\n",
+      source: {
+        kind: "folder-deck",
+        root: "opfs",
+        folder: null,
+        path: "adr",
+        name: "adr",
+        files: [{ path: "adr/a.md", line: 1 }],
+        leftOut: [],
+        levels: [1],
+      },
+    });
+    // Saved marks wait for a key or for this answer, which keeps them for the page (105).
+    await expect.poll(() => api.current?.unidentified).toBe(true);
+    expect(api.current!.key).toBeNull();
+    act(() => void api.current!.add(heading, "Lost?"));
+    expect(api.current!.comments).toEqual([]);
+  });
+});
+
 describe("deleting a comment", () => {
   test("leaves a tombstone, so the same comment in an older sidecar does not return", async () => {
     const doc = freshDoc();

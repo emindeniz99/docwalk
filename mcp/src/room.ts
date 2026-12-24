@@ -49,7 +49,7 @@ const ERROR_TEXT: Record<AgentError, string> = {
   conflict:
     "The document changed since you read it. Call get_document again and make your edit on the new text.",
   "no-document":
-    "The presenter's document is still loading. Try again in a moment. If it stays so for the comments, the presenter's browser cannot keep any for this document.",
+    "The presenter's document is still loading. Try again in a moment. If it stays so for the comments, the presenter's browser cannot keep any for this document, or the presenter shows a folder's files as one deck, whose comments belong to the files.",
   "too-large": "The document is over docwalk's 2 MB limit, or the comments are too long to send.",
   "comments-off":
     "The presenter stopped sharing the comments with you, or opened another document. Call this tool again to ask for the document that is open now.",

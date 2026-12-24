@@ -138,16 +138,20 @@ export async function answerAgent(
       };
     }
     case "doc-write": {
-      if (!ctx.allowEdits()) {
+      const off = (): RemoteMessage => {
         ctx.limits.notices.run(() => {
           ctx.refused(request.name);
           return null;
         });
         return { type: "result", ...reply, ok: false, error: "edits-off" };
-      }
+      };
+      if (!ctx.allowEdits()) return off();
       const markdown = ctx.markdown();
       if (markdown === null) return { type: "result", ...reply, ok: false, error: "no-document" };
-      if (request.base !== null && request.base !== (await revisionOf(markdown))) {
+      const seen = request.base === null || request.base === (await revisionOf(markdown));
+      // The presenter may have opened something else while the hash was computed.
+      if (!ctx.allowEdits()) return off();
+      if (!seen || ctx.markdown() !== markdown) {
         return { type: "result", ...reply, ok: false, error: "conflict" };
       }
       ctx.apply(request.markdown, request.name);

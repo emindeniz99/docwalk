@@ -111,15 +111,21 @@ export function RemotePresenter({
     },
     [edit, setNotice],
   );
+  // The text of a folder deck is in no file, so nothing may write it (decision 215).
+  const readOnly = doc?.source.kind === "folder-deck";
   const onAgentEditRefused = useCallback(
     (name: string) =>
       setNotice({
-        message: m.agent_refused({ name }),
         tone: "info",
         offStage: true,
-        action: { label: m.remote_control(), run: () => onOpenChange(true) },
+        ...(readOnly
+          ? { message: m.agent_refused_deck({ name }) }
+          : {
+              message: m.agent_refused({ name }),
+              action: { label: m.remote_control(), run: () => onOpenChange(true) },
+            }),
       }),
-    [setNotice, onOpenChange],
+    [setNotice, onOpenChange, readOnly],
   );
 
   const { point, said } = useAgentPoint({ controller, index: agentComments.index, mirror });
@@ -130,6 +136,7 @@ export function RemotePresenter({
     level,
     enabled: true,
     markdown: doc?.markdown ?? null,
+    readOnly,
     onAgentEdit,
     onAgentEditRefused,
     agentComments,
