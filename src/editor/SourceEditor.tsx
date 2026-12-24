@@ -1,4 +1,4 @@
-import { historyField } from "@codemirror/commands";
+import { historyField, isolateHistory } from "@codemirror/commands";
 import { Compartment, EditorState, type Extension, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -175,7 +175,12 @@ export function SourceEditor({
     if (!view || value === syncedRef.current) return;
     syncedRef.current = value;
     const change = minimalChange(view.state.doc.toString(), value);
-    if (change) view.dispatch({ changes: change, annotations: fromParent.of(true) });
+    // An undo step of its own, or one Ctrl+Z took the words typed just before along.
+    if (change)
+      view.dispatch({
+        changes: change,
+        annotations: [fromParent.of(true), isolateHistory.of("full")],
+      });
   }, [value]);
 
   useEffect(() => {

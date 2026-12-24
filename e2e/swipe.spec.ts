@@ -81,6 +81,17 @@ test("a swipe over what is too wide for the slide scrolls it instead", async ({ 
   await expect(counter(page)).toHaveText("6 / 6");
 });
 
+test("a swipe that starts on the slide's arrow turns one slide", async ({ page }) => {
+  // The arrow took the touch for a press and the swipe counted as well: a thumb at the corner
+  // skipped a slide.
+  const cdp = await presentFrom(page, 1);
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-chrome", "shown");
+  const arrow = (await page.locator(".reveal .controls .navigate-right").boundingBox())!;
+  await drag(cdp, { x: arrow.x + arrow.width / 2, y: arrow.y + arrow.height / 2 }, -200, 0);
+  await page.waitForTimeout(300);
+  await expect(counter(page)).toHaveText("2 / 6");
+});
+
 test("with the pen, the highlighter or the laser a finger draws and turns nothing", async ({
   page,
 }) => {
@@ -123,8 +134,8 @@ test("the full-screen view and the map keep their own gestures", async ({ page }
   expect(new Set(actions)).toEqual(new Set(["none"]));
 });
 
-test("a swipe over the slide leaves a follower on the presenter's slide", async ({ context }) => {
-  // A follow screen has no navigation of its own (decision 113), and its deck does not say so.
+test("a swipe leaves a follower on the presenter's slide", async ({ context }) => {
+  // A follow screen has no navigation of its own (decisions 113 and 233).
   await fakeRelay(context);
   const presenter = await context.newPage();
   await ready(presenter, docLink("# Talk\n\nIntro.\n\n## One\n\nAlpha.\n\n## Two\n\nBeta.\n"));
@@ -139,6 +150,10 @@ test("a swipe over the slide leaves a follower on the presenter's slide", async 
   await expect(counter(follower)).toHaveText("1 / 3");
   const cdp = await context.newCDPSession(follower);
   await swipeOver(cdp, slide(follower).locator(".docwalk-slide-body"));
+  await follower.waitForTimeout(300);
+  await expect(counter(follower)).toHaveText("1 / 3");
+  // Nor beside the slide, which on an upright phone is most of the screen.
+  await drag(cdp, { x: 330, y: 780 }, -270, 0);
   await follower.waitForTimeout(300);
   await expect(counter(follower)).toHaveText("1 / 3");
 });

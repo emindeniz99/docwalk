@@ -62,6 +62,8 @@ interface DeckProps {
   agenda?: boolean;
   /** Forward from the last slide shows the first (decision 241); a switch rebuilds nothing. */
   loop?: boolean;
+  /** A follow screen: the presenter alone turns the slides (decisions 113 and 233). */
+  follow?: boolean;
 }
 
 /** reveal.js margin, as a fraction of the stage: the card frame leaves a visible stage around the slide (DESIGN.md, Colors). */
@@ -119,6 +121,7 @@ export function Deck({
   fill = false,
   agenda = false,
   loop = false,
+  follow = false,
 }: DeckProps) {
   const host = useRef<HTMLDivElement>(null);
   const reveal = useRef<{ deck: InstanceType<typeof Reveal>; el: HTMLElement } | null>(null);
@@ -188,7 +191,7 @@ export function Deck({
         const target = page ? fragmentTarget(page, href) : null;
         const address = fragmentAddress(href);
         if (target) focusTarget(target);
-        else if (address) controller?.goTo(address);
+        else if (address && !follow) controller?.goTo(address);
       }
     };
     // Diagrams, code blocks, tables and loaded images open the focus view (decision 87).
@@ -198,6 +201,19 @@ export function Deck({
     };
     revealEl.addEventListener("click", onClick);
     const stopClickToLoad = enableClickToLoad(revealEl);
+    // An image that the reader loads is taller than its placeholder, which the page was cut for:
+    // what it pushes off the slide gets the note (rule 3).
+    const onLoad = (event: Event) => {
+      if (!controller || !(event.target instanceof HTMLImageElement)) return;
+      const page = event.target.closest<HTMLElement>("section[data-docwalk-id]");
+      if (!page) return;
+      void settled(page).then(() => {
+        if (cancelled) return;
+        flagPages([page], SLIDE_SIZE);
+        releaseImageSizes([page]);
+      });
+    };
+    revealEl.addEventListener("load", onLoad, true);
 
     // A new build closes a code, table or image view and ends a stroke, so it waits for both.
     let pressed = false;
@@ -247,7 +263,9 @@ export function Deck({
         respondToHashChanges: false,
         // reveal's "focused" mode only counts pointer presses, so Tab and the
         // Present button would leave the deck deaf to keys. Use real DOM focus.
-        keyboardCondition: () => revealEl.contains(document.activeElement),
+        // On a follow screen F alone is left (decision 225).
+        keyboardCondition: (event: KeyboardEvent) =>
+          revealEl.contains(document.activeElement) && (!follow || event.keyCode === 70),
         // Escape belongs to the app (pen off, then leave present mode). O
         // opens the app's own slide overview (keyboard navigable, named)
         // instead of reveal's. F puts the page in full screen, as Present does: reveal's F
@@ -266,7 +284,8 @@ export function Deck({
         height: SLIDE_SIZE.height,
         ...frameOptions(revealEl, fillRef.current),
         center: false,
-        controls: true,
+        controls: !follow,
+        touch: !follow,
         progress: true,
         // The header already shows "n / total" and the slide address; reveal's
         // corner chip repeated it on top of the next arrow and the slide's corner.
@@ -300,6 +319,8 @@ export function Deck({
         if (deck) deck.getConfig().loop = loopRef.current && onLastSlide(deck);
       });
       localizeRevealChrome(revealEl);
+      // An arrow acts on the touch itself, so a swipe that starts on one turned two slides.
+      revealEl.querySelector(".controls")?.setAttribute("data-prevent-swipe", "");
 
       const overflowing: DeckReport["overflowing"] = [];
       flagPages(pages, SLIDE_SIZE).forEach((measured, i) => {
@@ -327,6 +348,7 @@ export function Deck({
       // Only this deck's: a view opened from the document view is not (decision 129).
       focusWiring.closeContent();
       revealEl.removeEventListener("click", onClick);
+      revealEl.removeEventListener("load", onLoad, true);
       // A diagram view stays open over a rebuild (decision 87), so only the listeners go.
       focusWiring.stop();
       stopClickToLoad();
@@ -340,7 +362,7 @@ export function Deck({
     };
     // `locale` is read through Paraglide while building; it and `lateFonts` are here to rebuild.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [built, locale, onReport, onReady, loadRemoteImages, agenda, lateFonts]);
+  }, [built, locale, onReport, onReady, loadRemoteImages, agenda, follow, lateFonts]);
 
   // Switching frames re-scales the slide in place; nothing is re-measured.
   useEffect(() => {
