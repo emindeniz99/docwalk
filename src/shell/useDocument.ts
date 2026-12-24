@@ -413,10 +413,14 @@ export function useDocument({ follow }: { follow: boolean }) {
     [applyResult],
   );
 
-  /** Shows a document the workspace read (decision 57), overtaking any load still running. */
+  /**
+   * Shows a document the workspace read (decision 57), overtaking any load still running. The
+   * open file or deck read again after a change on the disk overtakes none: the reader chose
+   * whatever is loading.
+   */
   const openDocument = useCallback(
     (next: LoadedDocument) => {
-      generation.current++;
+      if (!sameWorkspaceFile(docRef.current?.source, next.source)) generation.current++;
       setConfirm(null);
       setNotice(null);
       releaseDraft();

@@ -870,28 +870,58 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
   const openDraft = useCallback(() => guard(reopenDraft), [guard, reopenDraft]);
 
   // ---- Actions behind the panel ----------------------------------------------
+  const guardNow = useRef(guard);
+  useLayoutEffect(() => {
+    guardNow.current = guard;
+  });
+  /**
+   * Shows another document once `read` has it, and resolves to whether it did. Whatever the
+   * reader opens meanwhile overtakes it, and what they type meanwhile into the document it
+   * replaces is saved, or asked about, first.
+   */
+  const replaceOpen = useCallback(
+    async (read: () => Promise<() => void>): Promise<boolean> => {
+      const agreed = docRef.current?.markdown;
+      // Edits held back for a question are not dropped for another document.
+      if ((await flush()) === "held") return false;
+      const newest = startOpening();
+      const show = await read();
+      if (!newest()) return false;
+      if (docRef.current?.markdown === agreed) {
+        show();
+        return true;
+      }
+      if ((await flush()) === "held") return false;
+      let shown = false;
+      guardNow.current(() => {
+        shown = newest();
+        if (shown) show();
+      });
+      return shown;
+    },
+    [flush, startOpening],
+  );
   const load = useCallback(
     async (r: WorkspaceRoot, path: string): Promise<boolean> => {
       const next = sourceFor(r, path);
       const handle = next && handleOf(next);
       if (!next || !handle) return false;
       try {
-        // Edits held back for a question are not dropped for another file.
-        if ((await flush()) === "held") return false;
-        const newest = startOpening();
-        const { text, lastModified: lm } = await readText(handle, path);
-        if (!newest()) return false;
-        setBaseline({ key: keyOf(next), text, lastModified: lm });
-        setHeldKey(null);
-        setFailed(false);
-        openDocument({ markdown: text, source: next });
-        return true;
+        return await replaceOpen(async () => {
+          const { text, lastModified: lm } = await readText(handle, path);
+          return () => {
+            setBaseline({ key: keyOf(next), text, lastModified: lm });
+            setHeldKey(null);
+            setFailed(false);
+            openDocument({ markdown: text, source: next });
+          };
+        });
       } catch (error) {
         setNotice({ message: message(error, m.ws_err_open({ path })), tone: "error" });
         return false;
       }
     },
-    [sourceFor, handleOf, flush, startOpening, openDocument, setBaseline, setNotice],
+    [sourceFor, handleOf, replaceOpen, openDocument, setBaseline, setNotice],
   );
 
   const openFile = useCallback(
@@ -911,29 +941,32 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
           folder: root === "folder" ? (folder?.id ?? null) : null,
           path,
         };
-        if (!active || (await flush()) === "held") return;
+        if (!active) return;
         try {
-          const newest = startOpening();
-          const { deckDocument, readDeckFiles } = await import("./folderDeck");
-          const contents = await readDeckFiles(active, path);
-          if (!newest()) return;
-          const next = deckDocument(contents, active, where);
-          deckFiles.current = { key: keyOfDeck(where), contents };
-          deckLost.current = null;
-          setHeldKey(null);
-          setFailed(false);
-          openDocument(next);
+          await replaceOpen(async () => {
+            const { deckDocument, readDeckFiles } = await import("./folderDeck");
+            const contents = await readDeckFiles(active, path);
+            const next = deckDocument(contents, active, where);
+            return () => {
+              deckFiles.current = { key: keyOfDeck(where), contents };
+              deckLost.current = null;
+              setHeldKey(null);
+              setFailed(false);
+              openDocument(next);
+            };
+          });
         } catch (error) {
           setNotice({ message: message(error, m.ws_deck_failed()), tone: "error" });
         }
       }),
-    [guard, root, folder, active, flush, startOpening, openDocument, setNotice],
+    [guard, root, folder, active, replaceOpen, openDocument, setNotice],
   );
-  /** Opens a file of the deck on screen, which may not be of the tree on screen. */
+  /**
+   * Opens a file of the deck on screen, which may not be of the tree on screen; resolves to
+   * whether it is open.
+   */
   const openDeckFile = useCallback(
-    (path: string) => {
-      if (deck) void load(deck.root, path);
-    },
+    async (path: string) => deck !== null && load(deck.root, path),
     [deck, load],
   );
 

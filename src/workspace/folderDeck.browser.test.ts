@@ -243,6 +243,37 @@ describe("opening a folder as one deck", () => {
     expect(names(app.source())).toEqual(["sub/one.md", "sub/two.md"]);
   });
 
+  test("edits another tab made impossible to save are asked about, and the deck waits", async () => {
+    await fill();
+    const app = await mount();
+    const path = `${dir}/2-sooner.md`;
+    act(() => app.workspace().openFile(path));
+    await vi.waitFor(() => expect(app.doc().markdown).toBe(TEXTS["2-sooner.md"]));
+    act(() => app.inputs().edit("# Sooner\n\nmine\n"));
+    // Past the hook and unannounced, as another program would.
+    await writeText(await opfsRoot(), path, "# Sooner\n\ntheirs, and longer\n");
+    act(() => app.workspace().openDeck(dir));
+    await vi.waitFor(() => expect(app.workspace().dialog?.kind).toBe("conflict"));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(app.doc().markdown).toContain("mine");
+    expect(app.doc().source.kind).toBe("workspace");
+  });
+
+  test("what is typed while the deck is still read is saved, and in the deck", async () => {
+    await fill();
+    const app = await mount();
+    act(() => app.workspace().openFile(`${dir}/2-sooner.md`));
+    await vi.waitFor(() => expect(app.doc().markdown).toBe(TEXTS["2-sooner.md"]));
+    const release = holdReading("10-later.md");
+    act(() => app.workspace().openDeck(dir));
+    await new Promise((r) => setTimeout(r, 100));
+    act(() => app.inputs().edit("# Sooner\n\ntyped while it was read\n"));
+    release();
+    await vi.waitFor(() => expect(app.source().kind).toBe("folder-deck"));
+    await vi.waitFor(() => expect(app.doc().markdown).toContain("typed while it was read"));
+    expect((await readText(await opfsRoot(), `${dir}/2-sooner.md`)).text).toContain("typed while");
+  });
+
   test("a file opened while the deck is still read stays open: the newest choice wins", async () => {
     await fill();
     const app = await mount();
@@ -376,6 +407,29 @@ describe("a deck that is open follows its folder", () => {
     expect(names(app.source())).toEqual(["sub/deep.md", "sub/one.md", "sub/two.md"]);
   });
 
+  test("a change on the disk does not drop the file the reader is opening", async () => {
+    const app = await openDeck();
+    // The check that follows the opening is over.
+    await new Promise((r) => setTimeout(r, 300));
+    const getFile = FileSystemFileHandle.prototype.getFile;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let presses = 0;
+    vi.spyOn(FileSystemFileHandle.prototype, "getFile").mockImplementation(async function (
+      this: FileSystemFileHandle,
+    ) {
+      // The press reads it first; the check of the deck after it is not held.
+      if (this.name === "10-later.md" && ++presses === 1) await held;
+      return getFile.call(this);
+    });
+    act(() => void app.workspace().openDeckFile(`${dir}/10-later.md`));
+    await vi.waitFor(() => expect(presses).toBeGreaterThan(0));
+    await elsewhere((handle) => writeText(handle, `${dir}/README.md`, "# Changed meanwhile\n"));
+    await vi.waitFor(() => expect(app.doc().markdown).toContain("Changed meanwhile"));
+    release();
+    await vi.waitFor(() => expect(app.doc().markdown).toBe(TEXTS["10-later.md"]));
+  });
+
   test("another tab's save shows without a focus event", async () => {
     // Only the text of a file changed, so the listing says nothing.
     const app = await openDeck();
@@ -388,7 +442,7 @@ describe("a deck that is open follows its folder", () => {
 
   test("a press on a file of the deck opens that file for editing", async () => {
     const app = await openDeck();
-    act(() => app.workspace().openDeckFile(`${dir}/10-later.md`));
+    act(() => void app.workspace().openDeckFile(`${dir}/10-later.md`));
     await vi.waitFor(() => expect(app.doc().markdown).toBe(TEXTS["10-later.md"]));
     expect(app.doc().source).toEqual({
       kind: "workspace",

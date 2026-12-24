@@ -939,6 +939,50 @@ describe("a deck of a local folder's files (decision 215)", () => {
     expect(await readDisk("fa", "a.md")).toContain("unsaved");
   });
 
+  test("asks about what is typed while the deck is still read, and once is enough", async () => {
+    pickNext("fa");
+    await writeText(await disk("fa"), "a.md", "# A\n");
+    await writeText(await disk("fa"), "b.md", "# B\n");
+    const wired = await mount();
+    await openInFolder(wired, "fa", "a.md");
+    const getFile = FileSystemFileHandle.prototype.getFile;
+    let release = () => {};
+    let held = Promise.resolve();
+    vi.spyOn(FileSystemFileHandle.prototype, "getFile").mockImplementation(async function (
+      this: FileSystemFileHandle,
+    ) {
+      if (this.name === "b.md") await held;
+      return getFile.call(this);
+    });
+    const openSlowly = async (type: string | null) => {
+      held = new Promise<void>((resolve) => (release = resolve));
+      act(() => wired.current!.workspace.openDeck(""));
+      if (type === null) return;
+      await new Promise((r) => setTimeout(r, 100));
+      act(() => wired.current!.inputs.edit(type));
+      release();
+      await vi.waitFor(() => expect(wired.current!.workspace.dialog?.kind).toBe("discard"));
+      expect(wired.current!.inputs.doc?.markdown).toBe(type);
+    };
+    await openSlowly("# A\n\ntyped\n");
+    act(() => alertButton("Cancel").click());
+    expect(wired.current!.inputs.doc?.source.kind).toBe("workspace");
+
+    // Asked before it is read, and nothing typed since: the answer stands.
+    await openSlowly(null);
+    act(() => alertButton("Discard changes").click());
+    release();
+    await vi.waitFor(() => expect(wired.current!.inputs.doc?.source.kind).toBe("folder-deck"));
+    expect(wired.current!.workspace.dialog).toBeNull();
+
+    act(() => void wired.current!.workspace.openDeckFile("a.md"));
+    await vi.waitFor(() => expect(wired.current!.inputs.doc?.markdown).toBe("# A\n"));
+    await openSlowly("# A\n\nkept\n");
+    act(() => alertButton("Save").click());
+    await vi.waitFor(() => expect(wired.current!.inputs.doc?.source.kind).toBe("folder-deck"));
+    await vi.waitFor(() => expect(wired.current!.inputs.doc?.markdown).toContain("kept"));
+  });
+
   test("follows its folder and opens its files while the panel shows the browser workspace", async () => {
     pickNext("fa");
     const observer = fakeObserver();
@@ -951,7 +995,7 @@ describe("a deck of a local folder's files (decision 215)", () => {
       await vi.waitFor(() =>
         expect(wired.current!.inputs.doc?.markdown).toContain("changed on disk"),
       );
-      act(() => wired.current!.workspace.openDeckFile("a.md"));
+      act(() => void wired.current!.workspace.openDeckFile("a.md"));
       await vi.waitFor(() =>
         expect(wired.current!.inputs.doc?.source).toMatchObject({ root: "folder", path: "a.md" }),
       );
