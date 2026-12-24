@@ -531,23 +531,56 @@ section[data-docwalk-id] {
   margin: 0;
 }
 
-/* One line, one toggle. The bar on the inline start is reserved on every line, so a mark moves nothing. */
+/* One line, one toggle. */
 .docwalk-code-line {
   display: block;
-  border-inline-start: 4px solid transparent;
-  padding-inline-start: var(--dw-space-sm);
+  background: var(--dw-color-canvas);
   white-space: pre;
   cursor: pointer;
 }
 
-.docwalk-code-line:hover {
-  background: var(--dw-color-canvas);
+/*
+ * The gutter (decision 204): the bar of a mark and the line's number. It stays at the start edge
+ * while the code scrolls sideways, so its fill is the line's own and opaque. The bar is reserved
+ * on every line, so a mark moves nothing. `attr()` and not a counter, which takes WebKit time
+ * that grows with the square of the line count. Pointers pass through: in Firefox a drag that
+ * starts on generated text selects nothing.
+ */
+.docwalk-code-line::before {
+  content: attr(data-line);
+  position: sticky;
+  inset-inline-start: 0;
+  display: inline-block;
+  width: calc(var(--line-digits, 1) * 1ch);
+  padding-inline: var(--dw-space-sm) 2ch;
+  border-inline-start: 4px solid transparent;
+  background: inherit;
+  color: var(--dw-color-slide-muted);
+  text-align: end;
+  pointer-events: none;
 }
 
 /* A mark is a fill and a bar, not colour alone; the bar is the note ink, 3:1 or more on the slide white. */
 .docwalk-code-line[aria-pressed="true"] {
-  border-inline-start-color: var(--dw-color-note-ink);
   background: var(--dw-color-note-surface);
+}
+
+.docwalk-code-line[aria-pressed="true"]::before {
+  border-inline-start-color: var(--dw-color-note-ink);
+  color: var(--dw-color-note-ink);
+}
+
+/* The gutter lies over the start of its line and would hide the line's focus ring there. */
+.docwalk-code-line:focus-visible::before {
+  outline: 2px solid var(--dw-color-focus);
+  outline-offset: -2px;
+}
+
+/* The system colours drop the fill and draw a transparent bar, so only a mark keeps its bar here. */
+@media (forced-colors: active) {
+  .docwalk-code-line[aria-pressed="false"]::before {
+    border-inline-start-color: Canvas;
+  }
 }
 
 /* Code, tables and images open in the focus view; the pointer says so, as it does for diagrams. */
@@ -586,6 +619,15 @@ section[data-docwalk-id] {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/*
+ * The pane fills its row by height, not by grid stretch alone: the WebKit of
+ * Playwright 1.66 (build 2405) drops the stretch when the "show controls" hint
+ * appears, and the slide collapsed to nothing as the controls hid.
+ */
+.docwalk-app:is([data-view="present"], [data-view="follow"]) .docwalk-deck-pane {
+  height: 100%;
+}
+
 /* A follow screen takes the presenting layout (decision 113). */
 .docwalk-app:is([data-view="present"], [data-view="follow"])
   :is(.docwalk-toolbar, .docwalk-statusbar) {
@@ -620,6 +662,15 @@ section[data-docwalk-id] {
 /* reveal.js gives its arrow buttons pointer events of their own. */
 .docwalk-app[data-chrome="hidden"] .docwalk-deck-host .reveal .controls button {
   pointer-events: none;
+}
+
+/*
+ * The idle cursor (decision 210, useIdleCursor), over what sets a cursor of its
+ * own too. Not over the bar; a dialog or a focus view opens outside both panes.
+ */
+.docwalk-app[data-cursor="hidden"] :is(.docwalk-deck, .docwalk-map-pane),
+.docwalk-app[data-cursor="hidden"] :is(.docwalk-deck, .docwalk-map-pane) * {
+  cursor: none;
 }
 
 /*
@@ -832,8 +883,15 @@ section[data-docwalk-id] {
   cursor: pointer;
 }
 
+/* The label gives way, not the key hint, which would stand past the border. */
+.docwalk-palette-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 kbd {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 2px;
   margin-inline-start: auto;
@@ -1301,6 +1359,48 @@ kbd {
 .docwalk-document td {
   padding: var(--dw-space-xs) var(--dw-space-md);
   border: 1px solid var(--border);
+}
+
+/* Front matter (decision 217): beside the article, in its column; long values wrap. */
+.docwalk-document-front:empty {
+  display: none;
+}
+
+.docwalk-document-front {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: var(--dw-space-2xl) var(--dw-space-xl) 0;
+  font-family: var(--dw-type-body-family);
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line-height);
+}
+
+.docwalk-document-front:not(:empty) + .docwalk-document {
+  padding-top: var(--dw-space-lg);
+}
+
+.docwalk-front-matter {
+  border-collapse: collapse;
+}
+
+.docwalk-front-matter :is(th, td) {
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.docwalk-document-front :is(th, td) {
+  padding: var(--dw-space-xs) var(--dw-space-md);
+  border: 1px solid var(--border);
+}
+
+.docwalk-slide-body .docwalk-front-matter {
+  margin-bottom: var(--dw-space-lg);
+}
+
+.docwalk-slide-body .docwalk-front-matter th {
+  border-bottom: 1px solid var(--dw-color-border);
 }
 
 .docwalk-document pre {
@@ -1847,13 +1947,20 @@ kbd {
 }
 
 /* Out of the flow even while empty, so it never takes a gap and shifts the buttons. */
-.docwalk-toolbar .docwalk-export-status {
+.docwalk-toolbar .docwalk-export-progress {
   position: absolute;
   top: calc(100% + var(--dw-space-xs));
   inset-inline-end: 0;
   z-index: 50;
   max-inline-size: 100%;
   pointer-events: none;
+}
+
+/* The one part of it that takes a press. */
+.docwalk-toolbar .docwalk-export-cancel {
+  flex: none;
+  min-height: var(--dw-space-target);
+  pointer-events: auto;
 }
 
 .docwalk-toolbar .docwalk-export-status:not(:empty) {

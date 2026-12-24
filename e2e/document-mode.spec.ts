@@ -51,6 +51,30 @@ for (const [name, viewport] of [
   });
 }
 
+for (const view of ["document", "map"] as const) {
+  test(`a link that opens the ${view} view draws the diagrams the hidden deck draws too`, async ({
+    page,
+  }) => {
+    // Both parsed into Mermaid's one Git graph and one architecture parser, so every open showed
+    // "Trying to create an existing branch" and "already in use" (decision 216).
+    const markdown = [
+      "# Shared",
+      "```mermaid\ngitGraph\n  commit\n  branch develop\n  commit\n```",
+      "```mermaid\narchitecture-beta\n  group api(cloud)[API]\n  service db(database)[Store] in api\n```",
+      "",
+    ].join("\n\n");
+    await page.goto(docLink(markdown).replace("/#", `/?view=${view}#`));
+    const shown = page.locator(view === "map" ? "[data-map-frame]" : ".docwalk-document");
+    await expect(shown.locator("figure.docwalk-diagram > svg")).toHaveCount(2, {
+      timeout: 30_000,
+    });
+    await expect(page.locator(".docwalk-statusbar")).toContainText(/\d+ slides?/, {
+      timeout: 30_000,
+    });
+    await expect(page.locator(".docwalk-diagram-error")).toHaveCount(0);
+  });
+}
+
 test("in document mode the outline scrolls the reading view to the section and stays in Document", async ({
   page,
 }) => {
@@ -138,6 +162,55 @@ test("the preview follows the cursor into a section typed just now", async ({ pa
   await expect(page.locator(".docwalk-preview-address")).toHaveText(/^added-here\//, {
     timeout: 10_000,
   });
+});
+
+/** Opens a short document in the editor with the cursor in its last section. */
+async function writeAtTheEnd(page: Page) {
+  await ready(page, docLink("# Release notes\n\n## Changelog\n\n- First entry.\n"));
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("Control+End");
+  await expect(page.locator(".docwalk-preview-address")).toHaveText(/^changelog\//);
+}
+
+/** The preview left the cursor's section for the chosen one, and stays there. */
+async function staysOnTheFirst(page: Page) {
+  await expect(page.locator(".docwalk-preview-count")).toContainText("/ 3");
+  // The follow comes right after the rebuild; nothing marks that it did not.
+  await page.waitForTimeout(500);
+  await expect(page.locator(".docwalk-preview-address")).toHaveText(/^release-notes\//);
+  // The next move of the cursor is followed again.
+  await page.locator(".cm-content").focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator(".docwalk-preview-address")).toHaveText(/^added-here\//);
+}
+
+test("a section chosen in the outline right after typing stays", async ({ page }) => {
+  // The follow above ran once the deck was rebuilt, and took the preview back to the cursor.
+  await writeAtTheEnd(page);
+  await page.evaluate(() => {
+    const click = () => document.querySelector<HTMLElement>(".docwalk-outline-item")!.click();
+    document.addEventListener("input", () => setTimeout(click), { once: true });
+  });
+  await page.keyboard.insertText("\n\n## Added here\n\nhello\n");
+  await staysOnTheFirst(page);
+});
+
+test("a section chosen in the outline while the slides are rebuilt is shown", async ({ page }) => {
+  // The outline stood empty then, and no deck took the choice. The code that draws
+  // the first diagram is held back, so the rebuild lasts until the click is made.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/assets\/mermaid\.core-[^/]+\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await writeAtTheEnd(page);
+  await page.keyboard.insertText("\n\n## Added here\n\n```mermaid\nflowchart LR\n  a --> b\n```\n");
+  await expect(page.locator(".docwalk-preview-address")).toHaveText("");
+  await page.locator(".docwalk-outline-item", { hasText: "Release notes" }).click();
+  await expect(page.locator(".docwalk-preview-address")).toHaveText("");
+  release();
+  await staysOnTheFirst(page);
 });
 
 test("in document mode a click on a diagram opens the focus view and Escape closes it", async ({

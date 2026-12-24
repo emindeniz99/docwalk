@@ -123,15 +123,62 @@ function withOffscreenBox<T>(
   }
 }
 
+/** How long the slides' fonts may hold a deck back, as for code colours, formulas and emoji. */
+export const FONT_TIMEOUT_MS = 5000;
+
+/** The DESIGN.md type levels that name every font family a slide's stylesheet uses. */
+export const SLIDE_TYPE = ["slide-title", "slide-body", "mono"];
+
+/** Runs while fonts hold a deck back: later waits share it, so a hanging font costs one timeout. */
+let patience: Promise<boolean> | null = null;
+
+const loadedFaces = () => [...document.fonts].filter((face) => face.status === "loaded").length;
+
+/**
+ * Loads the font files that the text under `root` needs, and waits for them
+ * (decision 211). `document.fonts.ready` alone waits for what a layout has
+ * asked for, and reveal.js hides slides until it starts, so nothing had asked.
+ * A font that fails leaves its text in the fallback; one that is still loading
+ * after `FONT_TIMEOUT_MS` does too, and `onLate` runs when it arrives.
+ */
+export async function slideFonts(root: ParentNode & Node, onLate?: () => void): Promise<void> {
+  const type = getComputedStyle(document.documentElement);
+  const families = SLIDE_TYPE.map((level) => type.getPropertyValue(`--dw-type-${level}-family`));
+  // Temml's stylesheet sets script letters and primes in a font of its own.
+  if (root.querySelector(".mathscr, .tml-prime")) families.push("Temml");
+  // The text picks the files: a face's `unicode-range` says which characters it holds.
+  const text = root.textContent ?? "";
+  const all = Promise.allSettled(
+    families.map((family) => document.fonts.load(`16px ${family}`, text)),
+  );
+  if (!patience) {
+    let timer: ReturnType<typeof setTimeout>;
+    patience = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(false), FONT_TIMEOUT_MS);
+    });
+    void all.then(() => {
+      clearTimeout(timer);
+      patience = null;
+    });
+  }
+  if (await Promise.race([all.then(() => true), patience])) return;
+  const before = loadedFaces();
+  // Only for a file that arrived: a rebuild for each wait that ends would never stop.
+  void all.then(() => {
+    if (loadedFaces() > before) onLate?.();
+  });
+}
+
 /**
  * Wait until measurements mean something (decision 22): fonts loaded, every
  * image under `root` decoded (or failed) and its size pinned for the copies
  * pagination measures, then one animation frame so layout has run. Diagrams
  * must already be rendered by the caller; `releaseImageSizes` follows the
- * last measurement.
+ * last measurement. `onLateFonts` runs when a font arrives after
+ * `FONT_TIMEOUT_MS`: what was measured was in the fallback font.
  */
-export async function settled(root: ParentNode): Promise<void> {
-  await document.fonts.ready;
+export async function settled(root: ParentNode & Node, onLateFonts?: () => void): Promise<void> {
+  await slideFonts(root, onLateFonts);
   const images = [...root.querySelectorAll<HTMLImageElement>("img[src]")];
   await Promise.all(images.map((img) => img.decode().catch(() => undefined)));
   for (const img of images) pinSize(img);

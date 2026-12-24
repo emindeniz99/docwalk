@@ -20,7 +20,8 @@ every new room and after a reload (67).
 
 **Anchor**: what a comment points at: a heading's GitHub slug, or a Mermaid
 node (nearest heading, diagram number under it, node id from the source).
-Never a slide index or a character offset (55, 65). Code: `Anchor`.
+A heading's anchor can carry a **quote** (208). Never a slide index or a
+character offset (55, 65). Code: `Anchor`.
 
 **Atomic block**: a rendered block pagination never splits: a code block, a
 Mermaid diagram, an image, a display equation. One taller than an empty
@@ -78,6 +79,16 @@ and pan on a canvas; code and tables scroll and zoom by type size. One
 dialog, toolbar, Tab trap and focus return serve all four (87). Code:
 `src/deck/focus.ts`, `focusTargets.ts`.
 
+**Folder deck**: the Markdown files of one workspace folder shown as one
+read-only deck, a README first, then in the file list's order. Its text is
+**joined** from the files so that each reads as it does alone, and every
+file opens with an H1 slide. An anchor in it is the **file's name**, a `~`
+and the heading's anchor in its file (`0003-read-replica~context`), so a
+file that comes or goes moves no other file's slides. It has no document identity: comments are off,
+and marks and moved frames last until the reader leaves it (215). Code:
+`joinFiles`, `fileAnchor`, `src/workspace/folderDeck.ts`, document source
+`{ kind: "folder-deck" }`.
+
 **Frame**: one section of the map's plan, drawn as a box on the map: a
 heading at the document's slide level or one below it, or a part cut by a
 thematic break. Its id is the heading's anchor. The map has one **current
@@ -86,14 +97,35 @@ first line; `?frame=<id>` in the link and `frame` in the room's state name
 the frame inside it, only while the map shows (140, 145, 153). Code:
 `MapFrame`, `MapView`, `src/map/route.ts`.
 
+**Front matter**: the YAML block between two `---` lines that a file may open
+with: the document's metadata, not Markdown and not a slide. The document
+view and the map's first frame show it as a table, and its `title` names a
+document whose first heading is no H1 (217). Code: `frontMatter`,
+`frontMatterTable`.
+
 **Full mode**: a deployment with the Worker, so `/api` exists: OAuth and
 remote control (37, 38). Opposite: **static mode**.
+
+**Layout**: where the reader put the map's frames by hand, while
+**arranging** them (the "Arrange frames" toggle or the palette, then a drag
+or the arrow keys). Only moved frames have a place; a moved frame leaves its
+slot in the column empty, and a frame that would cover an earlier one sits
+below it. It lives in this browser's IndexedDB (`docwalk-map`) under the
+document key comments use, and never reaches the Markdown, the link, the
+room or an export. Reset layout puts every frame back (158). Code:
+`placeFrames`, `src/map/savedLayout.ts`, `layoutStore.ts`.
 
 **Line mark**: the fill and bar on a code line that the viewer clicked in a
 code focus view. It belongs to the open view: it is never written to the
 Markdown or the address, and it is gone when the view closes (87). The
 presenter's line marks are mirrored to followers while the view is open
 (106). Code: `aria-pressed` on `.docwalk-code-line`.
+
+**Line number**: the number of a line in a code focus view, counted from 1
+and the same number its accessible name and the mirror use. The stylesheet
+draws it in the **gutter**, which stays at the start edge while the code
+scrolls sideways; a copy never holds it, and slides show none (204). Code:
+`data-line` on `.docwalk-code-line`.
 
 **Local folder**: a folder on disk the user opened through the File System
 Access API. Its files are saved only on Save or Ctrl/Cmd+S, and reload when
@@ -123,8 +155,8 @@ stays in memory and is never written to the Markdown (88). Code:
 for overflow, run in the order of decision 22.
 
 **Orphaned comment**: a comment whose **anchor** is no longer in the
-document. It stays listed apart until the user deletes it; it is never
-dropped (55).
+document, or whose **quote** is gone or could stand at two places (208).
+It stays listed apart until the user deletes it; it is never dropped (55).
 
 **Pacing bar**: two bars in the presenter window, the share of the target
 used and the share of the slides done, with a verdict (ahead, on pace,
@@ -143,6 +175,10 @@ Code: `usePresentFrame`, `data-frame`.
 address, overview, Exit), the annotation tools and reveal.js's arrows. They
 hide when nobody touches anything and the slide grows into their room (75).
 Code: `usePresentChrome`, `data-chrome="hidden"`.
+
+**Quote**: the selected words a comment is about, with the text right before
+and after them, looked up in the text under the comment's heading (208).
+Code: `Quote`, `findQuote`.
 
 **Revision**: 16 bytes of the SHA-256 of the document text. An agent's write
 that names an old revision is refused (67). Code: `revisionOf`.
@@ -189,10 +225,16 @@ to and import from (55). The share link carries the same JSON.
 the grid button; Enter jumps to a slide. It replaces reveal.js's own
 overview. Code: `SlideOverview`.
 
+**Slide tone**: the soft tone on each slide change while presenting, higher
+the further the slide is in the deck. Off by default; the switch is this
+browser's (209). Code: `useSlideTone`, `toneHz`.
+
 **Speaker note**: an HTML comment in a section, shown in the presenter
 window under the current slide of that section. Tool directives such as
 `prettier-ignore` are not notes. It is plain text, and it stays out of the
-audience deck, document mode and exports (79). Code: `speakerNotes`.
+audience deck and document mode (79). Two export jobs carry it: Print with
+speaker notes (114) and Download PowerPoint with speaker notes (207). Code:
+`speakerNotes`.
 
 **Static mode**: a deployment without the Worker. Everything except OAuth
 and remote control works (37, 38).
@@ -261,9 +303,13 @@ Add a row here before introducing a new one.
 | section selection           | bölüm seçimi                | "Bölümler: tümü" when there is none        |
 | section progress            | bölüm ilerlemesi            | the mark reads "Bölüm 3 / 8"               |
 | slide overview              | slaytlara genel bakış       |                                            |
+| slide tone                  | slayt sesi                  | the switch says "ses çal"                  |
 | agenda (slide)              | gündem (slaydı)             | "slaydı", as "slayt" softens               |
 | map (the view)              | harita                      | not "kanvas" (sketch), "genel bakış"       |
+| front matter                | belge bilgileri             | the table's name for screen readers        |
 | frame (on the map)          | çerçeve                     | one section of the map; not "slayt"        |
+| arrange frames              | çerçeveleri yerleştir       | not "düzenle", which means edit            |
+| layout (of the map)         | yerleşim                    | "sıfırla" resets it                        |
 | task mark                   | görev işareti               | named "tamamlandı", "tamamlanmadı"         |
 | text hit                    | metin eşleşmesi             | the palette's "Slayt metninde" section     |
 | diagram, node               | diyagram, düğüm             |                                            |
@@ -272,6 +318,7 @@ Add a row here before introducing a new one.
 | diagram tour, step          | diyagram turu, adım         | "Tur" on the button                        |
 | focus view                  | odak görünümü               | "tam ekran" in the dialog's names          |
 | line mark                   | satır işareti               | the "Temizle" button removes them          |
+| line number                 | satır numarası              | in the code focus view                     |
 | mark, saved marks           | işaret, kayıtlı işaretler   | what the tools draw; "Sil" deletes them    |
 | mirror, mirrored            | yansıtma, yansıtılan        | the presenter's laser and marks on others  |
 | sketch                      | çizim                       |                                            |
@@ -281,7 +328,9 @@ Add a row here before introducing a new one.
 | highlighter, line           | vurgulayıcı, çizgi          | drawing tools; "çizim" is a sketch         |
 | stylus                      | dokunmatik kalem            | the pen tool stays "Kalem"                 |
 | comment, resolved, orphaned | yorum, çözüldü, sahipsiz    |                                            |
+| quote (selected words)      | sözcükler                   | "seçili metin" for the selection itself    |
 | workspace, local folder     | çalışma alanı, yerel klasör |                                            |
+| files as one deck           | dosyalar tek sunumda        | "tek sunum olarak aç" for the action       |
 | draft                       | taslak                      |                                            |
 | editor                      | düzenleyici                 | CodeMirror and Monaco keep their names     |
 | token                       | erişim anahtarı             | "anahtar" once the context is clear        |

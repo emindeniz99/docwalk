@@ -51,6 +51,8 @@ lists every settled design decision.
   its sub-headings, then at paragraphs, list items and table rows, with
   "· continued" titles and repeated table headers. A code block, diagram or
   image taller than a slide gets a visible note.
+- YAML front matter, as in an ADR or a docs site page, is a table above the
+  text in the document view and on the map, as on GitHub. It makes no slide.
 - Three views: an editor with a live slide preview and an outline, a
   document view that renders the file as GitHub would, and presentation
   mode. ⌘K or Ctrl+K opens a command palette that finds a slide by its title
@@ -63,9 +65,14 @@ lists every settled design decision.
   fade out after three idle seconds; they lie over the slide, or, on the
   card, the slide grows into their room. Move the mouse, tap beside the
   slide or at the top of the screen, or press Tab to bring them back, or
-  keep them with More actions › Always show presenting controls. Safari on
+  keep them with More actions › Always show presenting controls. A mouse
+  cursor left on the slide goes too, until you move the mouse. Safari on
   iPhone cannot show a web page full screen: tap Share › Add to Home Screen
   and present from the home-screen icon for a full-screen deck.
+- More actions › Play a tone on each slide change: a soft tone while you
+  present, low on the first slide and higher towards the last, for a
+  presenter who cannot see the screen. It comes from the computer that shows
+  the slides. Off by default.
 - Drawing: a pen (P), a see-through highlighter (H), an arrow (A), a
   straight line (S; Shift keeps it level, upright or at 45 degrees), a
   rectangle (R), an ellipse (C), an eraser (E) and a laser (L). W opens a whiteboard, a blank page over the
@@ -79,7 +86,8 @@ lists every settled design decision.
   a pen or point with a laser.
 - Focus view for code blocks, tables and loaded images: click one, or focus
   it and press Enter, to see it full screen. Code and tables scroll and
-  zoom their type; in code, click a line to mark it, as many as you like,
+  zoom their type. Code has line numbers there, so you can say "line 14";
+  a copy leaves them out. Click a line to mark it, as many as you like,
   and press Clear to remove them. Marks last until you close the view and
   never touch the Markdown. A remote image that is still waiting for you to
   load it does not open.
@@ -100,8 +108,10 @@ lists every settled design decision.
   you open in focus, in the same place on its own screen size; the
   presenter window shows the laser and marks too. Nothing a follower does
   reaches you or other followers.
-- Export to PDF through the print view, to one self-contained HTML file, or
-  to a PNG per slide.
+- Export to PDF through the print view, to one self-contained HTML file, to
+  a PowerPoint file, or to a PNG per slide. A PowerPoint slide is a picture
+  with the slide's title; its text cannot be edited. Download PowerPoint
+  with speaker notes adds the notes.
 - GitHub alerts, footnotes on the slide that cites them, raw HTML filtered
   by GitHub's own sanitizer rules, and heading anchors that match GitHub's.
 - Code blocks coloured by language with GitHub's colours, on slides, in
@@ -120,17 +130,25 @@ lists every settled design decision.
 - Canvas mode turns a Mermaid diagram into an Excalidraw sketch you can
   edit and export as `.excalidraw`, PNG or SVG. The Markdown stays as it
   was.
-- Comments on a heading or a single diagram node. They travel in the share
+- Comments on a heading, a single diagram node or the words you select on a
+  slide or in the document view: press Comment beside the selection, or
+  Ctrl/⌘+Alt+M. Commented words stay marked and keep their comment through
+  edits around them; if you change the words themselves, the comment moves to
+  the orphaned list with the words it was about. Comments travel in the share
   link and export to a `<name>.comments.json` sidecar.
 - Pen and arrow marks stay with the document in your browser. Reopen it and
   each slide shows its marks again, as long as its text has not changed.
-  The PDF, HTML and PNG exports draw them over the slides; untick Export ›
+  The PDF, HTML, PowerPoint and PNG exports draw them over the slides; untick Export ›
   Include marks for clean slides, or remove them with More actions › Delete
   saved marks.
 - A workspace of files and folders in the browser's private file system,
   with templates and zip import and export. In Chromium you can open a local
   folder instead: docwalk reloads files that change on disk and writes only
   when you save.
+- A folder of files as one deck: an ADR folder, or a design in several
+  files. Choose "Open files as one deck" in the folder's menu. A README goes
+  first, links between the files go to their slides, and the deck follows
+  edits to the files. The deck is read-only: open a file to edit or comment.
 - Share links: `?src=` and `?repo=` links for files on GitHub, or the whole
   document compressed into the link's fragment.
 - English and Turkish UI, switched in More actions › Language.
@@ -192,7 +210,7 @@ pnpm dev
 Open the address Vite prints. docwalk starts with a sample deck: paste your
 own Markdown into the editor, drop a `.md` file on the page, or open
 `/?src=<raw GitHub URL>`. Press **Present** to start. **Export** next to
-**Share** saves PDF, HTML or PNG; More actions opens the presenter window,
+**Share** saves PDF, HTML, PowerPoint or PNG; More actions opens the presenter window,
 the phone remote, the editor choice and the language.
 
 ## Self-hosting

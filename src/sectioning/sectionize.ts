@@ -2,8 +2,10 @@ import GithubSlugger, { slug } from "github-slugger";
 import type { Heading, Root, RootContent } from "mdast";
 import { toString } from "mdast-util-to-string";
 import { SKIP, visit } from "unist-util-visit";
+import { filesOf } from "./fileAnchors";
+import { frontMatter, type FrontMatterEntry } from "./frontMatter";
 import { settleInlineMath } from "./math";
-import { onlyComments } from "./notes";
+import { onlyComments, onlyCommentsOrSpace } from "./notes";
 import { markdownReader } from "./syntax";
 
 export type HeadingDepth = Heading["depth"];
@@ -30,6 +32,8 @@ export interface Section {
   breadcrumb: string[];
   /** Body nodes in document order, without the opening heading. */
   nodes: RootContent[];
+  /** The comment-only parts just before the section, which open no slide (decision 202). */
+  commentsBefore?: RootContent[];
   /** 1-based source line where the section starts, for editor sync. */
   line: number;
 }
@@ -54,6 +58,14 @@ export interface SectionPlan {
    * the first slide.
    */
   leadingComments: RootContent[];
+  /** The document's metadata, for the document view and the map; no slide shows it (decision 217). */
+  frontMatter: readonly FrontMatterEntry[];
+}
+
+declare module "mdast" {
+  interface RootData {
+    frontMatter?: readonly FrontMatterEntry[];
+  }
 }
 
 /**
@@ -65,10 +77,19 @@ export function headingText(heading: Heading): string {
   return toString(heading).replace(/\s+/g, " ").trim();
 }
 
-/** The Markdown tree. GitHub's math forms become `math` and `inlineMath` nodes (decision 101). */
+/**
+ * The Markdown tree. GitHub's math forms become `math` and `inlineMath` nodes (decision 101).
+ * Front matter is no Markdown: it goes to the root's `data` and its lines are read as blank ones,
+ * so every node keeps its line and offset in `markdown` (decision 217).
+ */
 export function parseMarkdown(markdown: string): Root {
-  const tree = markdownReader(true).parse(markdown);
-  settleInlineMath(tree, markdown);
+  const front = frontMatter(markdown);
+  const text = front
+    ? markdown.slice(0, front.end).replace(/[^\r\n]/g, " ") + markdown.slice(front.end)
+    : markdown;
+  const tree = markdownReader(true).parse(text);
+  settleInlineMath(tree, text);
+  if (front) tree.data = { frontMatter: front.entries };
   return tree;
 }
 
@@ -161,9 +182,27 @@ export function anchoredHeadings(root: Root): Heading[] {
  * in document order), or a `fallbackHeadingId` when GitHub's would be empty.
  * The sections take their ids from here, and the renderer writes them as
  * `id="user-content-<anchor>"`, so a link to a sub-heading can find the
- * slide that holds it.
+ * slide that holds it. In a folder deck's text each file's anchors are counted
+ * alone and carry its name (decision 215).
  */
 export function headingIds(root: Root): Map<Heading, string> {
+  const files = new Map<string, RootContent[]>();
+  for (const { before, nodes } of filesOf(root)) {
+    // A file named twice is one file: its anchors go on counting.
+    const all = files.get(before);
+    if (all) for (const node of nodes) all.push(node);
+    else files.set(before, nodes);
+  }
+  const ids = new Map<Heading, string>();
+  for (const [before, children] of files) {
+    for (const [heading, id] of anchorsOf({ type: "root", children }))
+      ids.set(heading, `${before}${id}`);
+  }
+  return ids;
+}
+
+/** `headingIds` for text of one file. */
+function anchorsOf(root: Root): Map<Heading, string> {
   const slugger = new GithubSlugger();
   const ids = new Map<Heading, string>();
   const empty: Heading[] = [];
@@ -311,14 +350,38 @@ export function sectionize(
   // cover) shows nothing, so the parts at the start that hold only comments
   // open no slide (decision 107).
   let lead = 0;
-  while (sections[lead]?.heading === null && onlyComments(sections[lead]!.nodes)) lead++;
+  while (sections[lead]?.heading === null && onlyCommentsOrSpace(sections[lead]!.nodes)) lead++;
   const leadingComments = sections.slice(0, lead).flatMap((s) => s.nodes);
-  // A title-level heading with no content of its own is a breadcrumb only,
-  // unless the caller asks for it (the map, decision 141).
-  const kept = sections
-    .slice(lead)
-    .filter((s) => emptyTitles || s.kind !== "title" || s.nodes.length > 0);
-  return { levels, titleHeading, sections: kept, headingIds: slugs, definitions, leadingComments };
+  // A later part that holds only comments shows nothing either: the next slide
+  // takes them, or the last one when none follows (decisions 79 and 202). Ids
+  // were given above, so every other slide keeps its address.
+  const kept: Section[] = [];
+  let hidden: Section[] = [];
+  const keep = (section: Section) => {
+    if (hidden.length > 0) section.commentsBefore = hidden.flatMap((s) => s.nodes);
+    hidden = [];
+    kept.push(section);
+  };
+  for (const section of sections.slice(lead)) {
+    // A title-level heading with no content of its own is a breadcrumb only,
+    // unless the caller asks for it (the map, decision 141).
+    if (section.kind === "title" && section.nodes.length === 0 && !emptyTitles) continue;
+    if (section.heading === null && onlyComments(section.nodes)) hidden.push(section);
+    else keep(section);
+  }
+  const last = kept.at(-1);
+  if (last) last.nodes.push(...hidden.flatMap((s) => s.nodes));
+  // Nothing else to show: the part that carries the heading's title keeps its slide.
+  else if (hidden.length > 0) keep(hidden.pop()!);
+  return {
+    levels,
+    titleHeading,
+    sections: kept,
+    headingIds: slugs,
+    definitions,
+    leadingComments,
+    frontMatter: root.data?.frontMatter ?? [],
+  };
 }
 
 function lineOf(node: RootContent): number {

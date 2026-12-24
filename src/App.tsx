@@ -16,17 +16,7 @@ import { AnnotationToolbar } from "./annotate/AnnotationToolbar";
 import { useAnnotationLayer } from "./annotate/useAnnotationLayer";
 import { useSavedMarksLayer } from "./annotate/useSavedMarksLayer";
 import { MirrorFeed } from "./annotate/mirrorFeed";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-} from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Button, ToggleButton, ToggleButtonGroup, Tooltip } from "react-aria-components";
 import { useSketchRequest } from "./canvas/request";
 import { useCommentsUi } from "./comments/useCommentsUi";
@@ -59,6 +49,7 @@ import {
 import { documentTitle } from "./shell/documentTitle";
 import { IconButton } from "./shell/IconButton";
 import { LevelSelect } from "./shell/LevelSelect";
+import { lazyPart, onPartFailure, reloadPage } from "./shell/lazyPart";
 import { ModShortcut } from "./shell/ModShortcut";
 import { MoreMenu } from "./shell/MoreMenu";
 import { Outline, OutlineSheet } from "./shell/Outline";
@@ -67,14 +58,17 @@ import { useTheme } from "./shell/theme";
 import { useAppKeys } from "./shell/useAppKeys";
 import { useBlockSizeProperty } from "./shell/useBlockSizeProperty";
 import { useDocument } from "./shell/useDocument";
+import { useExitEscape } from "./shell/useExitEscape";
 import { useLazyDialog } from "./shell/useLazyDialog";
 import { useMediaQuery } from "./shell/useMediaQuery";
 import { usePhonePane } from "./shell/usePhonePane";
-import { useAgendaSlide, useSectionProgress } from "./shell/presentChrome";
+import { useAgendaSlide, useSectionProgress, useSlideToneOn } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
+import { useSlideTone } from "./shell/slideTone";
 import type { View } from "./shell/view";
-import { readInitialSections, useUrlSync } from "./url/useUrlSync";
+import { readInitialSection, readInitialSections, useUrlSync } from "./url/useUrlSync";
 import { m } from "./paraglide/messages.js";
+import { DeckBanner, DeckFiles } from "./workspace/DeckFiles";
 import { FilesPanel } from "./workspace/FilesPanel";
 import { useWorkspace } from "./workspace/useWorkspace";
 import type { MapHandle, MapRequest } from "./map/MapView";
@@ -83,51 +77,51 @@ import { WorkspaceBanner } from "./workspace/WorkspaceBanner";
 import { WorkspaceDialogs } from "./workspace/WorkspaceDialogs";
 
 // CodeMirror is the largest single dependency; load it after the deck is up.
-const SourceEditor = lazy(() =>
+const SourceEditor = lazyPart(() =>
   import("./editor/SourceEditor").then((mod) => ({ default: mod.SourceEditor })),
 );
 // Monaco (decision 53) is larger still and loads only for viewers who pick it.
 // Its own text (find panel, context menu) comes from a table that its modules
 // read as they run, so a Turkish viewer's table loads first (decision 102).
-const MonacoEditor = lazy(async () => {
+const MonacoEditor = lazyPart(async () => {
   if (getAppLocale() === "tr") await import("monaco-editor/nls/lang/tr");
   const mod = await import("./editor/monaco/MonacoEditor");
   return { default: mod.MonacoEditor };
 });
 // Dialogs and the exporters (modern-screenshot, the HTML sanitizer, the QR
 // encoder) stay out of the first-load bundle (decision 43).
-const ShareDialog = lazy(() =>
+const ShareDialog = lazyPart(() =>
   import("./share/ShareDialog").then((mod) => ({ default: mod.ShareDialog })),
 );
-const TokenDialog = lazy(() =>
+const TokenDialog = lazyPart(() =>
   import("./inputs/TokenDialog").then((mod) => ({ default: mod.TokenDialog })),
 );
 // Remote control (decision 8) loads only once a presenter turns it on, or on a follower page.
-const RemotePresenter = lazy(() =>
+const RemotePresenter = lazyPart(() =>
   import("./shell/RemotePresenter").then((mod) => ({ default: mod.RemotePresenter })),
 );
-const RemoteFollower = lazy(() =>
+const RemoteFollower = lazyPart(() =>
   import("./shell/RemoteFollower").then((mod) => ({ default: mod.RemoteFollower })),
 );
-const ExportMenu = lazy(() =>
+const ExportMenu = lazyPart(() =>
   import("./export/ExportMenu").then((mod) => ({ default: mod.ExportMenu })),
 );
-const SlideOverview = lazy(() =>
+const SlideOverview = lazyPart(() =>
   import("./deck/SlideOverview").then((mod) => ({ default: mod.SlideOverview })),
 );
-const SectionPicker = lazy(() =>
+const SectionPicker = lazyPart(() =>
   import("./shell/SectionPicker").then((mod) => ({ default: mod.SectionPicker })),
 );
 // Asks before deleting a document's saved marks (decision 105).
-const ClearMarksDialog = lazy(() =>
+const ClearMarksDialog = lazyPart(() =>
   import("./annotate/ClearMarksDialog").then((mod) => ({ default: mod.ClearMarksDialog })),
 );
 // Canvas mode pulls in Excalidraw (several MB); it loads when a diagram is opened as a sketch.
-const SketchDialog = lazy(() =>
+const SketchDialog = lazyPart(() =>
   import("./canvas/SketchDialog").then((mod) => ({ default: mod.SketchDialog })),
 );
 // The map view is a chunk of its own that the default view never requests (decisions 124, 142).
-const MapView = lazy(() => import("./map/MapView"));
+const MapView = lazyPart(() => import("./map/MapView"), m.map_load_failed);
 
 const FOLLOW_STATUS: Record<RemoteStatus, () => string> = {
   connecting: m.follow_connecting,
@@ -161,22 +155,9 @@ function ExitButton({ onPress }: { onPress: () => void }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  // An open tooltip closes on Escape from a capture listener on document and
-  // stops the key there, so the app's Escape out of presenting never sees it.
-  // A listener on the same node still runs: while Exit's tooltip is open, that
-  // Escape exits here. A key a drawing tool or the whiteboard claimed first
-  // (window capture, decision 110) arrives marked handled and is left alone.
-  const exit = useEffectEvent(onPress);
+  // While Exit's tooltip is open, which needs the icon, Escape exits here.
   const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!iconOnly) return;
-    const onKey = (event: KeyboardEvent) => {
-      const tooltipOpen = button.current?.hasAttribute("aria-describedby") ?? false;
-      if (event.key === "Escape" && !event.defaultPrevented && tooltipOpen) exit();
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [iconOnly]);
+  useExitEscape(button, iconOnly, onPress);
   return (
     <QuietTooltipTrigger delay={500} isDisabled={!iconOnly}>
       <Button ref={button} className="docwalk-button docwalk-exit" onPress={onPress}>
@@ -201,11 +182,27 @@ export function App() {
   const locale = useLocale();
   const inputs = useDocument({ follow });
   const { doc, notice, setNotice } = inputs;
+  // A part whose code did not load says so here (decision 206).
+  useEffect(
+    () =>
+      onPartFailure((message) =>
+        setNotice({
+          message,
+          tone: "error",
+          action: { label: m.part_reload(), run: () => void reloadPage() },
+        }),
+      ),
+    [setNotice],
+  );
   // Files in OPFS or a local folder (decisions 57, 58); an empty workspace changes nothing else.
   const workspace = useWorkspace({ inputs, enabled: !follow });
   const markdown = doc?.markdown ?? "";
+  // The files of a folder as one read-only deck (decision 215).
+  const folderDeck = doc?.source.kind === "folder-deck" ? doc.source : null;
 
   const [level, setLevel] = useState<LevelOption>("auto");
+  // `auto` in a folder deck is the level its files use, which the joined text no longer tells.
+  const slideLevel = level === "auto" && folderDeck ? folderDeck.levels : level;
   const [view, setView] = useState<View>("edit");
   const [theme, setTheme] = useTheme();
   const [report, setReport] = useState<DeckReport | null>(null);
@@ -239,6 +236,7 @@ export function App() {
     };
   }, []);
   const deckRef = useRef<HTMLDivElement>(null);
+  const sourceRef = useRef<HTMLElement>(null);
   // What this tab mirrors: the laser, pen marks and diagram focus view. Followers (through
   // RemotePresenter) and the presenter window (through the bridge) subscribe (decision 88).
   const [mirrorFeed] = useState(() => new MirrorFeed());
@@ -252,7 +250,7 @@ export function App() {
 
   const root = useMemo(() => parseMarkdown(markdown), [markdown]);
   // Every section of the document: document mode, the editor and the comments keep all of them.
-  const plan = useMemo(() => sectionize(root, level), [root, level]);
+  const plan = useMemo(() => sectionize(root, slideLevel), [root, slideLevel]);
   // The sections to present, from the link (decision 100). A follower ignores it, so it counts
   // every slide and always has the presenter's current address.
   const [sections, setSections] = useState<string[] | null>(() =>
@@ -277,8 +275,19 @@ export function App() {
     [plan, locale],
   );
   const resolved = plan.levels.length > 0 ? `H${plan.levels.join(", H")}` : m.app_breaks_only();
-  const docTitle = !doc ? m.app_loading_document() : documentTitle(root, plan) || m.app_untitled();
+  const docTitle = !doc
+    ? m.app_loading_document()
+    : folderDeck
+      ? folderDeck.name || m.ws_workspace()
+      : documentTitle(root, plan) || m.app_untitled();
   const slides = useMemo(() => controller?.slides() ?? [], [controller]);
+  // The outline keeps the last deck's sections while the next is built: it stood empty then,
+  // and a click on a section hit nothing.
+  const [lastDeck, setLastDeck] = useState({ slides, current, openedId: inputs.openedId });
+  if (current && (lastDeck.current !== current || lastDeck.slides !== slides))
+    setLastDeck({ slides, current, openedId: inputs.openedId });
+  const outlined =
+    !controller && lastDeck.openedId === inputs.openedId ? lastDeck : { slides, current };
 
   // Document mode reads the whole file: the outline scrolls it to a section,
   // and entering it opens at the section the outline marks as current. A
@@ -351,6 +360,9 @@ export function App() {
     view === "present" && progressOn && current
       ? progress.numbers.get(current.sectionId)
       : undefined;
+  // The slide tone (decision 209): while slides are presented or followed, never for the map.
+  const slideTone = useSlideToneOn();
+  useSlideTone(controller, slideTone && (view === "present" || (follow && !followMap)));
   // reveal.js lays out on window resize, so nudge it when the deck comes back.
   useEffect(() => {
     if (!follow) return;
@@ -383,10 +395,36 @@ export function App() {
     mapNowRef.current = { frame: roomFrame(report), title: report.title || null };
     setMapFrame(report);
   }, []);
-  const mapNow = useCallback(() => mapNowRef.current, []);
   useEffect(() => {
     if (view !== "map") mapNowRef.current = NO_FRAME;
   }, [view]);
+  // Until the map reports, the link's frame stands in for the report in the room's state, while
+  // the deck is on the link's section and the deck plan places the frame in it: a presenter
+  // reloaded on a ### frame may open the room before the map has drawn, and a state without the
+  // frame sends followers to the column's head (decision 159). The plan places a frame there when
+  // it is the anchor of a heading among the section's nodes, which leave out the section's head.
+  const [linkSection] = useState(readInitialSection);
+  const linkFramePlaced = useMemo(() => {
+    const section = selection.plan.sections.find((s) => s.id === linkSection);
+    return (
+      section?.nodes.some(
+        (node) => node.type === "heading" && selection.plan.headingIds.get(node) === linkFrame,
+      ) === true
+    );
+  }, [selection.plan, linkSection, linkFrame]);
+  const linkStandIn = useCallback(
+    (section: string | undefined) =>
+      linkFramePlaced && section === linkSection ? linkFrame : null,
+    [linkFramePlaced, linkSection, linkFrame],
+  );
+  // The deck's section as it is now: a remote's step can move it in the task that sends the state.
+  const mapNow = useCallback(
+    () =>
+      mapNowRef.current === NO_FRAME
+        ? { frame: linkStandIn(controller?.current()?.sectionId), title: null }
+        : mapNowRef.current,
+    [linkStandIn, controller],
+  );
 
   useUrlSync({
     // A follower shows the presenter's slide (RemoteFollower), never one the URL or a rebuild remembers.
@@ -408,7 +446,7 @@ export function App() {
   const { presenterCountdown, openPresenter } = usePresenterWindow({
     controller,
     markdown,
-    level,
+    level: slideLevel,
     mirrorFeed,
     setNotice,
   });
@@ -439,25 +477,50 @@ export function App() {
   // The map's laser (decision 149): here, so the palette can switch it and presenting the map
   // can hear its Escape (decision 154); leaving the map switches it off.
   const [mapLaser, setMapLaser] = useState(false);
+  // Arranging the map's frames (decision 158), held here as the laser is. The two end each other:
+  // the one switched on last stays.
+  const [mapArrange, setMapArrange] = useState(false);
+  const switchMapLaser = useCallback((on: boolean) => {
+    setMapLaser(on);
+    if (on) setMapArrange(false);
+  }, []);
+  const switchMapArrange = useCallback((on: boolean) => {
+    setMapArrange(on);
+    if (on) setMapLaser(false);
+  }, []);
+  // How many frames the map shows at a stored place: the palette's reset is offered while any are.
+  const [mapMoved, setMapMoved] = useState(0);
+  // The map's dialog that asks before a reset: the bar's Reset and the palette's open it.
+  const [mapResetOpen, setMapResetOpen] = useState(false);
   // The map's handle: the phone remote's steps (decision 152) and focus for presenting (154).
   const mapRef = useRef<MapHandle>(null);
-  const { frame, staged, fill, chrome, present, mapPresented, presentMap, exitMap, leaveMap } =
-    usePresenting({
-      view,
-      follow,
-      // The bar above the map stays up: the idle chrome is the slide's (decision 150). It stays
-      // up too while it carries the newer-view note (decision 172), or the note would hide itself.
-      followOpen: followOpen && !followMap && !followNewerView,
-      mode,
-      deckRef,
-      layerRef,
-      mapRef,
-      mapLaser,
-      setMapLaser,
-      show,
-    });
+  const {
+    frame,
+    staged,
+    fill,
+    chrome,
+    cursorIdle,
+    present,
+    mapPresented,
+    presentMap,
+    exitMap,
+    leaveMap,
+  } = usePresenting({
+    view,
+    follow,
+    // The bar above the map stays up: the idle chrome is the slide's (decision 150). It stays
+    // up too while it carries the newer-view note (decision 172), or the note would hide itself.
+    followOpen: followOpen && !followMap && !followNewerView,
+    mode,
+    deckRef,
+    layerRef,
+    mapRef,
+    mapLaser,
+    setMapLaser,
+    show,
+  });
 
-  const { diagnostics, onCursorLine } = useEditorSync({
+  const { diagnostics, onCursorLine, onBrowse } = useEditorSync({
     controller,
     plan,
     slides,
@@ -481,9 +544,22 @@ export function App() {
   // its frame even when the deck is already on it (decision 148).
   const [mapRequest, setMapRequest] = useState<MapRequest | null>(null);
   if (mapLaser && (view !== "map" || follow)) setMapLaser(false);
+  if (mapArrange && (view !== "map" || follow || mapPresented)) setMapArrange(false);
+  if (mapMoved > 0 && view !== "map") setMapMoved(0);
+  if (mapResetOpen && view !== "map") setMapResetOpen(false);
+  // A section chosen while the deck is rebuilt: the next deck goes there.
+  const chosen = useRef<{ address: string; openedId: number } | null>(null);
+  useEffect(() => {
+    if (!controller || !chosen.current) return;
+    const { address, openedId } = chosen.current;
+    chosen.current = null;
+    if (openedId === inputs.openedId) controller.goTo(address);
+  }, [controller, inputs.openedId]);
   const goToAddress = useCallback(
     (address: string, fromMap: boolean) => {
-      controller?.goTo(address);
+      onBrowse();
+      if (controller) controller.goTo(address);
+      else chosen.current = { address, openedId: inputs.openedId };
       if (view === "document" || view === "map") {
         // A reader stays in the reading view, which scrolls to the section. The map
         // moves to the chosen section's frame, unless the choice was its own.
@@ -499,7 +575,7 @@ export function App() {
       setRevealLine(null);
       if (line) requestAnimationFrame(() => setRevealLine(line));
     },
-    [controller, view, plan, sectionLines, setOutlineOpen],
+    [controller, inputs.openedId, onBrowse, view, plan, sectionLines, setOutlineOpen],
   );
   const goTo = useCallback((address: string) => goToAddress(address, false), [goToAddress]);
 
@@ -525,7 +601,8 @@ export function App() {
     plan,
     controller,
     current,
-    enabled: !follow && view !== "present",
+    enabled: !follow && view !== "present" && !folderDeck,
+    picking: mode === "off" && boardPage === null,
     phone,
     setNotice,
     goTo,
@@ -536,6 +613,7 @@ export function App() {
   // Saved marks (decision 105) and the annotation layer that draws them.
   const { saved, savedMarks, clearMarks, deleteSavedMarks } = useSavedMarksLayer({
     comments,
+    documentId: inputs.openedId,
     follow,
     controller,
     mirrorFeed,
@@ -552,7 +630,7 @@ export function App() {
     [markEdit, edit],
   );
 
-  const { chosenNotes, getExportOptions } = useExportOptions({
+  const { chosenNotes, getExportOptions, exportMenu, exportDeck } = useExportOptions({
     controller,
     plan,
     chosen: selection.chosen,
@@ -580,11 +658,18 @@ export function App() {
     boardPage,
     toggleBoard,
     mapLaser,
-    toggleMapLaser: () => setMapLaser((on) => !on),
+    toggleMapLaser: () => switchMapLaser(!mapLaser),
+    mapArrange,
+    switchMapArrange,
+    mapMoved,
+    resetMapLayout: () => setMapResetOpen(true),
     show,
     coarse,
     storedEditor,
     share,
+    // The menu that shows an export's progress is in the header, which presenting hides.
+    exportDeck: controller && view !== "present" && !mapPresented ? exportDeck : null,
+    hasNotes: chosenNotes,
     comments,
     saved,
     clearMarks,
@@ -598,6 +683,7 @@ export function App() {
     frame,
     agenda: agendaOn,
     sectionProgress: progressOn,
+    slideTone,
     resolved,
     setLevel,
     locale,
@@ -642,6 +728,8 @@ export function App() {
     </>
   ) : !doc ? null : doc.source.kind === "workspace" ? (
     <WorkspaceBanner workspace={workspace} />
+  ) : folderDeck ? (
+    <DeckBanner deck={folderDeck} />
   ) : doc.source.kind === "sample" ? (
     <p className="docwalk-source-banner">
       {/* Truncated like every other source line, so a longer translation never wraps the header. */}
@@ -673,8 +761,8 @@ export function App() {
       <OutlineSheet isOpen={outlineOpen} onOpenChange={setOutlineOpen}>
         {workspace.available && <FilesPanel workspace={workspace} />}
         <Outline
-          slides={slides}
-          current={current}
+          slides={outlined.slides}
+          current={outlined.current}
           onSelect={goTo}
           commentCounts={comments.outlineCounts}
         />
@@ -689,6 +777,7 @@ export function App() {
       data-map-presented={mapPresented ? "" : undefined}
       data-pane={phone && view === "edit" && !follow ? phonePane : undefined}
       data-chrome={chrome.hidden ? "hidden" : chrome.hides ? "shown" : undefined}
+      data-cursor={cursorIdle ? "hidden" : undefined}
       data-frame={staged ? frame : undefined}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
@@ -703,7 +792,7 @@ export function App() {
         </div>
         {!follow && !phone && (
           <Button className="docwalk-palette-trigger" onPress={() => setPaletteOpen(true)}>
-            {m.cmd_palette_trigger()}
+            <span className="docwalk-palette-label">{m.cmd_palette_trigger()}</span>
             <kbd>
               <ModShortcut keyName="K" />
             </kbd>
@@ -750,6 +839,7 @@ export function App() {
               }
             >
               <ExportMenu
+                ref={exportMenu}
                 getOptions={getExportOptions}
                 hasMarks={saved.count > 0}
                 hasNotes={chosenNotes}
@@ -813,8 +903,8 @@ export function App() {
           <aside className="docwalk-sidebar">
             {workspace.available && <FilesPanel workspace={workspace} />}
             <Outline
-              slides={slides}
-              current={current}
+              slides={outlined.slides}
+              current={outlined.current}
               onSelect={goTo}
               commentCounts={comments.outlineCounts}
             />
@@ -865,8 +955,24 @@ export function App() {
           </div>
         )}
         {view === "edit" && !follow && (
-          <section className="docwalk-source" aria-label={m.app_markdown_source()}>
-            {doc ? (
+          <section
+            ref={sourceRef}
+            // Takes focus when the file button that had it is replaced by the editor.
+            tabIndex={-1}
+            className="docwalk-source"
+            aria-label={folderDeck ? m.ws_deck_files() : m.app_markdown_source()}
+          >
+            {folderDeck ? (
+              <DeckFiles
+                deck={folderDeck}
+                line={current ? sectionLines.get(current.sectionId) : undefined}
+                onOpen={(path) =>
+                  void workspace.openDeckFile(path).then((opened) => {
+                    if (opened) requestAnimationFrame(() => sourceRef.current?.focus());
+                  })
+                }
+              />
+            ) : doc ? (
               <Suspense fallback={<p className="docwalk-loading">{m.app_loading_editor()}</p>}>
                 <EditorSlot
                   Editor={Editor}
@@ -931,9 +1037,20 @@ export function App() {
               onFrame={onMapFrame}
               openFrame={linkFrame}
               laser={mapLaser}
-              onLaserChange={setMapLaser}
+              onLaserChange={switchMapLaser}
+              arrange={mapArrange}
+              onArrangeChange={switchMapArrange}
+              onNotice={setNotice}
+              onLayoutChange={setMapMoved}
+              resetOpen={mapResetOpen}
+              onResetOpenChange={setMapResetOpen}
               presenting={{ on: mapPresented, start: () => void presentMap(), stop: exitMap }}
               barStart={outlineBar}
+              // With no identity the document opened now stands in, for as long as the page.
+              layoutKey={
+                comments.documentUnidentified ? `page:${inputs.openedId}` : comments.documentKey
+              }
+              layoutUnidentified={comments.documentUnidentified}
             />
           </Suspense>
         )}
@@ -1039,6 +1156,7 @@ export function App() {
         </div>
         {comments.panel}
       </main>
+      {comments.selection}
 
       <footer ref={statusbarRef} className="docwalk-statusbar" aria-label={m.app_status()}>
         <span>
@@ -1103,7 +1221,7 @@ export function App() {
           <RemotePresenter
             controller={controller}
             doc={doc}
-            level={level}
+            level={slideLevel}
             mirror={mirrorFeed}
             countdown={presenterCountdown}
             mapView={view === "map"}

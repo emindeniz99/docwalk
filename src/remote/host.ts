@@ -66,6 +66,10 @@ const RESYNC_DELAY_MS = 150;
  */
 const HELLO_STATE_GAP_MS = 250;
 
+/** The title a state carries: on the map the frame's, a ### frame's too, else the slide's (decision 179). */
+const stateTitle = (mapTitle: string | null | undefined, slide: { title: string }) =>
+  (mapTitle || slide.title).slice(0, MAX_TITLE_CHARS);
+
 interface RemoteHostOptions {
   controller: DeckController | null;
   /**
@@ -82,6 +86,8 @@ interface RemoteHostOptions {
   base?: string;
   /** The document agents read and write; null while it loads. */
   markdown?: string | null;
+  /** True for a document nothing may write (decision 215): an agent's write is refused as with edits off. */
+  readOnly?: boolean;
   /** An agent's write was applied: replace the document and say who changed it. */
   onAgentEdit?: (markdown: string, name: string) => void;
   /** An agent tried to write while agent edits are off. */
@@ -251,6 +257,7 @@ export function useRemoteHost({
   socketFactory,
   base,
   markdown = null,
+  readOnly = false,
   onAgentEdit,
   onAgentEditRefused,
   mirror = null,
@@ -282,15 +289,21 @@ export function useRemoteHost({
   const levelRef = useRef(level);
   const mapViewRef = useRef(mapView);
   const mapFrameRef = useRef(mapFrame);
-  /** The frame the last state begun named, so a frame the deck's change already sent is not sent again. */
-  const sentFrameRef = useRef<string | null>(null);
+  /**
+   * The frame and the title the last state begun carried, so what the deck's change
+   * already sent is not sent again, and a title that comes after its frame still goes out.
+   */
+  const sentMapRef = useRef<{ frame: string | null; title: string | null }>({
+    frame: null,
+    title: null,
+  });
   /** True while a remote's step or goto is applied: its one state goes out after the map and the deck have both moved. */
   const quietRef = useRef(false);
   const markdownRef = useRef(markdown);
   /** The document the current deck was built from; the slide list is stale while it differs. */
   const builtForRef = useRef<string | null>(null);
   const deckWaiters = useRef(new Set<() => void>());
-  const allowRef = useRef(allowAgentEdits);
+  const allowRef = useRef(allowAgentEdits && !readOnly);
   const countdownRef = useRef(countdown);
   /** What the phones were last sent: null for nothing or a cleared clock, undefined when a send did not go out. */
   const sentCountdownRef = useRef<Countdown | null | undefined>(null);
@@ -301,7 +314,7 @@ export function useRemoteHost({
     levelRef.current = level;
     // An applied write sets the ref at once; the prop catches up a render later.
     markdownRef.current = markdown;
-    allowRef.current = allowAgentEdits;
+    allowRef.current = allowAgentEdits && !readOnly;
     countdownRef.current = countdown;
     callbacks.current = { onAgentEdit, onAgentEditRefused, onMapStep, onMapGoTo, mapNow };
   });
@@ -321,14 +334,14 @@ export function useRemoteHost({
     const map = mapViewRef.current ? callbacks.current.mapNow?.() : undefined;
     // The report as it is now wins, a null too: the prop may still hold the frame just left.
     const frame = !mapViewRef.current ? null : map ? map.frame : mapFrameRef.current;
-    sentFrameRef.current = frame;
+    const title = stateTitle(map?.title, slide);
+    sentMapRef.current = { frame, title };
     const state: Extract<RemoteMessage, { type: "state" }> = {
       type: "state",
       current: slide.address,
       index: slide.index,
       total: deck.slides().length,
-      // On the map the phone reads the frame's title, a ### frame's too (decision 179).
-      title: (map?.title || slide.title).slice(0, MAX_TITLE_CHARS),
+      title,
       docLink: link ?? null,
       docLinkTooLong: link === null,
       level: typeof lvl === "object" ? [...lvl] : lvl,
@@ -608,12 +621,19 @@ export function useRemoteHost({
     });
   }, [ready, controller, docLink, mapView, sendState]);
 
-  // Another frame of the map may change no slide and still sends a state (decision 153).
-  // A frame that came with a slide change went out in that change's state already.
+  // Another frame of the map may change no slide and still sends a state (decision 153), and
+  // so does a report that keeps the frame and brings its title (decisions 159 and 179). What
+  // came with a slide change went out in that change's state already. Checked after every
+  // render: `mapNow` reads a report the props may not show, such as a title alone.
   useEffect(() => {
     mapFrameRef.current = mapFrame;
-    if (ready && mapView && mapFrame !== sentFrameRef.current) void sendState();
-  }, [ready, mapView, mapFrame, sendState]);
+    const slide = controllerRef.current?.current();
+    if (!ready || !mapView || !slide) return;
+    const now = callbacks.current.mapNow?.() ?? { frame: mapFrame, title: null };
+    const sent = sentMapRef.current;
+    // Compared as the state carries it: a frame's title equal to the slide's changes nothing.
+    if (now.frame !== sent.frame || stateTitle(now.title, slide) !== sent.title) void sendState();
+  });
 
   // A change of the countdown reaches the phones at once, also the one that ends it.
   useEffect(() => {

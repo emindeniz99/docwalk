@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { BOARD_TEXT, boardAddress } from "../annotate/board";
 import { slideFingerprint } from "../annotate/markKeys";
 import type { DocumentMarks } from "../annotate/savedMarks";
@@ -7,15 +7,17 @@ import { SLIDE_SIZE } from "../deck/Deck";
 import { speakerNotes } from "../sectioning/notes";
 import type { SectionPlan } from "../sectioning/sectionize";
 import { withBoardPages } from "./boardPages";
+import type { ExportHandle } from "./ExportMenu";
 import type { ExportOptions } from "./types";
 
 /**
  * What the export menu works from. The exporters work from the paginated pages the audience
  * sees, as copies they may change. Each slide takes the saved marks drawn on its present text
  * (decision 105), unless left out. A section's speaker notes go on its last slide (decision
- * 114), for the print that asks. They come from the whole plan: a choice of sections (decision
+ * 114), for the job that asks. They come from the whole plan: a choice of sections (decision
  * 100) cuts the pages, and the comment above the first heading stays with the cover whatever
- * is chosen (decision 107).
+ * is chosen (decision 107). `exportDeck` runs one of the menu's jobs for the palette, through
+ * the `exportMenu` ref (decision 207).
  */
 export function useExportOptions({
   controller,
@@ -65,5 +67,10 @@ export function useExportOptions({
     },
     [controller, docTitle, savedMarks, notes],
   );
-  return { chosenNotes, getExportOptions };
+  const exportMenu = useRef<ExportHandle>(null);
+  const exportDeck = useCallback(
+    (...args: Parameters<ExportHandle["run"]>) => exportMenu.current?.run(...args),
+    [],
+  );
+  return { chosenNotes, getExportOptions, exportMenu, exportDeck };
 }

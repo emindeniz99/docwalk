@@ -136,7 +136,61 @@
     drop-shadow(0 0 6px var(--dw-color-note-border));
 }
 
+/* The words a comment is about (decision 208). A slide is white in both themes; the document
+ * view follows the theme. The tint alone is faint on white, so the underline carries it. */
+.docwalk-deck-pane {
+  --comment-words-bg: var(--dw-color-note-surface);
+  --comment-words-active: var(--dw-color-note-border);
+  --comment-words-fg: var(--dw-color-note-ink);
+  --comment-words-active-fg: var(--dw-color-slide-ink);
+}
+
+.docwalk-document {
+  --comment-words-bg: var(--note-bg);
+  --comment-words-active: var(--note-border);
+  --comment-words-fg: var(--note-fg);
+  --comment-words-active-fg: var(--fg);
+}
+
+@media screen {
+  ::highlight(docwalk-comment-words) {
+    background-color: var(--comment-words-bg);
+    color: var(--comment-words-fg);
+    text-decoration: underline 2px;
+  }
+
+  ::highlight(docwalk-comment-words-active) {
+    background-color: var(--comment-words-active);
+    color: var(--comment-words-active-fg);
+    text-decoration: underline 2px;
+  }
+}
+
+@media screen and (forced-colors: active) {
+  ::highlight(docwalk-comment-words),
+  ::highlight(docwalk-comment-words-active) {
+    background-color: Mark;
+    color: MarkText;
+  }
+}
+
+/* The button beside a selection. Over the panes and their menus, under every dialog and sheet. */
+.docwalk-selection-comment {
+  position: fixed;
+  z-index: 50;
+  visibility: hidden;
+}
+
+.docwalk-selection-comment .docwalk-button {
+  box-shadow: 0 var(--dw-space-xs) var(--dw-space-lg) var(--dw-color-slide-shadow);
+  white-space: nowrap;
+}
+
 @media (pointer: coarse), (max-width: 640px) {
+  .docwalk-selection-comment .docwalk-button {
+    min-height: var(--dw-space-target);
+  }
+
   .docwalk-comment-chip {
     min-height: var(--dw-space-target);
   }

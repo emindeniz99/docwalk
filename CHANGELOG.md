@@ -17,19 +17,23 @@ The first release.
 - Slides from an unmodified GitHub Markdown file: the slide level comes from
   Pandoc's rule or your choice, a lone H1 becomes the cover, and slides are
   addressed by section (`<section-id>/<n>`) so links survive edits.
+- YAML front matter (`---`, `status: accepted`, `---` at the top of a file)
+  shows as a table in the document view and on the map, as on GitHub, and
+  makes no slide. Its `title` names a document without an H1.
 - Semantic pagination: an overflowing slide splits at sub-headings, then at
   paragraphs, list items and table rows, with "· continued" titles and
   repeated table headers. Code blocks, diagrams and images stay whole, and
   one taller than a slide gets a visible note.
 - Mermaid diagrams in strict mode, fitted from their viewBox, with diagram
-  focus: zoom, pan, pen and laser.
+  focus: zoom, pan, pen and laser. Labels that Mermaid writes as HTML show
+  as SVG text, and a formula in a label shows its source.
 - An editor view with live preview, outline, command palette and slide
   overview; a GitHub-style document view; presentation mode.
 - A presenter window on the same machine; a phone remote and follow-along
   links through end-to-end encrypted rooms on the Cloudflare Worker. A
   follow screen fills the screen like the presenter's, with its status in a
   bar that hides when idle and stays while the connection is down.
-- Export to PDF, a single self-contained HTML file and PNG images.
+- Export to PDF, a single self-contained HTML file, PowerPoint and PNG images.
 - Speaker notes: the HTML comments of a section show under the current
   slide in the presenter window, as plain text, on every page of the
   section. Comments that address a tool (`prettier-ignore`,
@@ -39,9 +43,9 @@ The first release.
   first one.
 - Saved marks: pen and arrow marks stay in this browser per document and
   come back when you reopen it, on slides whose text has not changed. The
-  PDF, HTML and PNG exports draw them unless you untick Export › Include
-  marks; More actions › Delete saved marks removes them after a
-  confirmation.
+  PDF, HTML, PowerPoint and PNG exports draw them unless you untick
+  Export › Include marks; More actions › Delete saved marks removes them
+  after a confirmation.
 - Math and emoji shortcodes as GitHub renders them: `$…$`, ``$`…`$``,
   `$$…$$`, ` ```math ` fences and `:rocket:`. Formulas are drawn as MathML
   in a worker that stops after 500 ms, and a dollar amount such as
@@ -59,6 +63,11 @@ The first release.
   wait in More tools in the edit preview too.
 - Export › Print with speaker notes prints each chosen section's notes on a
   page after its last slide. The HTML file and PNG images never carry notes.
+- Export › Download PowerPoint, also in the command palette: one `.pptx`
+  made in the browser, with a full-slide picture per slide and the slide's
+  title for PowerPoint's outline and screen readers. The text on a slide
+  cannot be edited. While the document has notes, Download PowerPoint with
+  speaker notes puts them in the notes pane. Cancel export stops a long one.
 - A diagram tour: in a diagram's focus view, press T or Tour to step
   through a flowchart, class, state or ER diagram node by node along its
   edges. Nodes and edges off the path fade, and a status line names what the
@@ -76,6 +85,13 @@ The first release.
   Code blocks are searched; diagrams and speaker notes are not.
 - The screen stays awake while you present and while the presenter window is
   open, where the browser supports the Screen Wake Lock API.
+- A slide tone for blind and low-vision presenters: with More actions › Play
+  a tone on each slide change, or Slide tone in the palette, each slide you
+  move to while presenting plays a soft tone that rises through the deck.
+  Off by default; followers hear it only if they turn it on themselves.
+- While you present slides or the map, a mouse cursor that stays still for
+  three seconds disappears, on follow screens too; move the mouse and it is
+  back.
 - Inputs: paste, file drop, `?src=` links, `?repo=&path=` links, pasted
   fine-grained tokens and GitHub App sign-in.
 - Share links with the document compressed into the URL fragment.
@@ -87,7 +103,9 @@ The first release.
   a click or Enter opens it, Escape closes it, and focus returns to the
   block. Code and tables scroll and zoom their type, so a table wider than
   the slide can be read whole; in code you can click lines to mark them and
-  clear the marks. Images open only once loaded, so the click-to-load gate
+  clear the marks. The lines are numbered there and nowhere else; a number
+  stays in view while a long line scrolls sideways and never enters a copy.
+  Images open only once loaded, so the click-to-load gate
   for remote images is unchanged. While a view is open, O, the pen letters
   and the arrow keys do nothing outside it.
 - Followers see what the presenter points at and draws: the laser (the
@@ -126,8 +144,11 @@ The first release.
   zoom buttons have names, the Library no longer links to excalidraw.com, a
   Saved sketches panel deletes stored sketches, and full storage or a missing
   `crypto.subtle` is reported as such.
-- Comments on headings and diagram nodes, carried in share links and
-  exported as `<name>.comments.json` sidecars. Count markers sit beside
+- Comments on headings, diagram nodes and selected words, carried in share
+  links and exported as `<name>.comments.json` sidecars. Select words on a
+  slide or in the document view and press Comment (or Ctrl/⌘+Alt+M); the
+  words stay marked, a click on them opens the comment, and words that are
+  edited away leave it orphaned rather than on other words. Count markers sit beside
   commented headings on the slide itself; a deleted comment stays deleted
   when an older link, sidecar or tab is imported; node comments follow
   their diagram when diagrams are reordered; a new comment can carry a
@@ -138,6 +159,15 @@ The first release.
   a file another tab changed or deleted. Save refuses to write over a local
   file it cannot read, and the zip export refuses to leave out files past the
   listing cap.
+- "Open files as one deck" in a folder's menu, the Files menu and the
+  palette presents the Markdown files of one folder together, a README first
+  and then in the list's order, without subfolders. Each file opens with its
+  title and without its front matter, links between the files go to their slides, and what one file
+  defines or leaves open does not reach the next. The deck follows its files,
+  and a file that comes or goes leaves the slide on screen, marks and shared
+  links where they are. A file that cannot be read is left out and named. The
+  deck is read-only: comments are off, marks last until you leave it and stay
+  out of exports, and a press on a file in the source pane opens it.
 - `docwalk-mcp`, a local MCP server through which a coding agent reads the
   presenter's document, moves the deck and, when allowed, edits it.
 - English and Turkish UI.
@@ -147,3 +177,13 @@ The first release.
   and visible, and F6 reaches the update prompt.
 - Static self-hosting on any host, and full mode on Cloudflare with your
   own GitHub App.
+
+### Fixed
+
+- A section chosen in the outline right after an edit stays on screen. The
+  outline stood empty while the slides were rebuilt, so a click there was
+  lost, and the preview then went back to the section of the cursor.
+- A link that opens the document view or the map no longer shows an error in
+  place of a Git graph or an architecture diagram, and no diagram takes the
+  title or the nodes of another. A diagram that never finishes gives way to
+  the others after 20 seconds and says so.
