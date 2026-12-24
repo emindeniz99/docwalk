@@ -164,6 +164,47 @@ test("the preview follows the cursor into a section typed just now", async ({ pa
   });
 });
 
+/** Opens a short document in the editor with the cursor in its last section. */
+async function writeAtTheEnd(page: Page) {
+  await ready(page, docLink("# Release notes\n\n## Changelog\n\n- First entry.\n"));
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("Control+End");
+  await expect(page.locator(".docwalk-preview-address")).toHaveText(/^changelog\//);
+}
+
+/** Clicks the first section in the outline once `when` holds: "typed", or "rebuilding" (no deck is up). */
+const clickFirstSection = (page: Page, when: "typed" | "rebuilding") =>
+  page.evaluate((moment) => {
+    const click = () => document.querySelector<HTMLElement>(".docwalk-outline-item")?.click();
+    if (moment === "typed") {
+      document.addEventListener("input", () => setTimeout(click), { once: true });
+      return;
+    }
+    const seen = new MutationObserver(() => {
+      if (document.querySelector(".docwalk-preview-address")?.textContent !== "") return;
+      seen.disconnect();
+      click();
+    });
+    seen.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, when);
+
+for (const when of ["typed", "rebuilding"] as const)
+  test(`a section chosen in the outline right after an edit stays (${when})`, async ({ page }) => {
+    // Just typed: the follow above ran once the deck was rebuilt, and took the preview back
+    // to the cursor. While it is rebuilt: the outline was empty, and no deck took the choice.
+    await writeAtTheEnd(page);
+    await clickFirstSection(page, when);
+    await page.keyboard.insertText("\n\n## Added here\n\nhello\n");
+    await expect(page.locator(".docwalk-preview-count")).toContainText("/ 3");
+    // The follow comes right after the rebuild; nothing marks that it did not.
+    await page.waitForTimeout(500);
+    await expect(page.locator(".docwalk-preview-address")).toHaveText(/^release-notes\//);
+    // The next move of the cursor is followed again.
+    await page.locator(".cm-content").focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(page.locator(".docwalk-preview-address")).toHaveText(/^added-here\//);
+  });
+
 test("in document mode a click on a diagram opens the focus view and Escape closes it", async ({
   page,
 }) => {

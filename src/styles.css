@@ -1408,6 +1408,48 @@ kbd {
   border: 1px solid var(--border);
 }
 
+/* Front matter (decision 217): beside the article, in its column; long values wrap. */
+.docwalk-document-front:empty {
+  display: none;
+}
+
+.docwalk-document-front {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: var(--dw-space-2xl) var(--dw-space-xl) 0;
+  font-family: var(--dw-type-body-family);
+  font-size: var(--dw-type-body-size);
+  line-height: var(--dw-type-body-line-height);
+}
+
+.docwalk-document-front:not(:empty) + .docwalk-document {
+  padding-top: var(--dw-space-lg);
+}
+
+.docwalk-front-matter {
+  border-collapse: collapse;
+}
+
+.docwalk-front-matter :is(th, td) {
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.docwalk-document-front :is(th, td) {
+  padding: var(--dw-space-xs) var(--dw-space-md);
+  border: 1px solid var(--border);
+}
+
+.docwalk-slide-body .docwalk-front-matter {
+  margin-bottom: var(--dw-space-lg);
+}
+
+.docwalk-slide-body .docwalk-front-matter th {
+  border-bottom: 1px solid var(--dw-color-border);
+}
+
 .docwalk-document pre {
   padding: var(--dw-space-lg);
   border-radius: var(--dw-radius-md);
