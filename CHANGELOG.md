@@ -204,3 +204,5 @@ The first release.
 - Edits of a document you opened from a link are there after a reload. The
   header said they were saved, but the address still named the link, and the
   link's own text came back.
+- A document with a long title no longer pushes the header's buttons off a
+  phone's screen.

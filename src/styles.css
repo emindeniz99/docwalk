@@ -107,6 +107,8 @@ a {
   overflow: clip;
   /* header, banners (source prompt, notices), main, status bar */
   grid-template-rows: auto auto 1fr auto;
+  /* An auto column is as wide as the longest title, which never wraps, and the app clips the rest. */
+  grid-template-columns: minmax(0, 1fr);
   height: 100dvh;
   /*
    * The viewport covers the whole screen (viewport-fit=cover, index.html),
