@@ -1,4 +1,4 @@
-import { editor as monaco, MarkerSeverity, Range } from "monaco-editor/editor";
+import { editor as monaco, KeyCode, KeyMod, MarkerSeverity, Range } from "monaco-editor/editor";
 // Only the editor features a Markdown author uses; `monaco-editor` itself would
 // pull every language and language service into this chunk.
 import "monaco-editor/features/clipboard/register";
@@ -36,6 +36,9 @@ import { monacoTheme, readPalette } from "./theme";
 
 globalThis.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 registerMarkdown();
+// Ctrl/Cmd+K is the app's command palette. Monaco took it for the first key of two, and the next
+// letter typed with it.
+monaco.addKeybindingRule({ keybinding: KeyMod.CtrlCmd | KeyCode.KeyK, command: null });
 
 /** How long a revealed line stays highlighted; the same as the CodeMirror editor. */
 const REVEAL_MS = 1200;
@@ -290,7 +293,10 @@ export function MonacoEditor({
     const range = new Range(start.lineNumber, start.column, end.lineNumber, end.column);
     applyingParent.current = true;
     try {
+      // An undo step of its own, or one Ctrl+Z took the words typed before along.
+      editor.pushUndoStop();
       editor.executeEdits("docwalk-parent", [{ range, text: change.insert }]);
+      editor.pushUndoStop();
     } finally {
       applyingParent.current = false;
     }
@@ -325,7 +331,9 @@ export function MonacoEditor({
 
   return (
     <div className="docwalk-editor docwalk-monaco">
-      <div ref={hostRef} className="docwalk-editor-host" />
+      {/* Monaco sets its theme's variables on its own class. Its context menu hangs from this
+          element, beside the editor: without the class it was see-through, in black. */}
+      <div ref={hostRef} className="docwalk-editor-host monaco-component" />
       {/* Filled by the diagnostics effect, so an unchanged text is not re-announced. */}
       <div ref={statusRef} role="status" className="dw-visually-hidden" />
     </div>

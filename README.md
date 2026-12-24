@@ -108,6 +108,8 @@ lists every settled design decision.
   you open in focus, in the same place on its own screen size; the
   presenter window shows the laser and marks too. Nothing a follower does
   reaches you or other followers.
+- Loop the deck (More actions, or `?loop=on` in the address) for a screen in
+  a lobby: forward from the last slide shows the first.
 - Export to PDF through the print view, to one self-contained HTML file, to
   a PowerPoint file, or to a PNG per slide. A PowerPoint slide is a picture
   with the slide's title; its text cannot be edited. Download PowerPoint

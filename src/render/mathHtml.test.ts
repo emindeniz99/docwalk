@@ -2,7 +2,9 @@ import { describe, expect, test } from "vitest";
 import { parseMarkdown } from "../sectioning/sectionize";
 import { nodesToHtml } from "./toHtml";
 
-const render = (markdown: string) => nodesToHtml(parseMarkdown(markdown).children);
+/** Without the `dir="auto"` of each block (decision 234), which says nothing about math. */
+const render = (markdown: string) =>
+  nodesToHtml(parseMarkdown(markdown).children).replaceAll(' dir="auto"', "");
 
 /**
  * Math reaches the page in two steps: the sanitized HTML carries the formula

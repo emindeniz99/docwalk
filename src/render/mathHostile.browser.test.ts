@@ -53,6 +53,8 @@ function unsafeIn(box: Element): string[] {
           : HTML_CLASSES.has.bind(HTML_CLASSES);
         const extra = value.split(/\s+/).filter((c) => c && !known(c));
         if (extra.length > 0) found.push(`class ${extra.join(" ")} on ${tag}`);
+      } else if (tag === "<p>" && name === "dir" && value === "auto") {
+        // Each paragraph has it (decision 234).
       } else if (!math || !mathAttributeAllowed(name, value)) {
         // HTML here carries a class or nothing; MathML only listed names and values.
         found.push(`${name}="${value}" on ${tag}`);

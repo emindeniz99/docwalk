@@ -227,6 +227,11 @@ a {
   background: var(--dw-color-stage-border);
 }
 
+/* A click on it turns the slides, which a follow screen leaves to the presenter (decision 233). */
+.docwalk-app[data-view="follow"] .docwalk-deck-host .reveal .progress {
+  pointer-events: none;
+}
+
 .docwalk-status {
   margin: 0;
   padding: var(--dw-space-xs) var(--dw-space-xl) var(--dw-space-sm);
@@ -903,8 +908,18 @@ section[data-docwalk-id] {
   text-overflow: ellipsis;
 }
 
+/* Present goes to the second row with the other buttons, not alone. */
+.docwalk-toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dw-space-md);
+}
+
 .docwalk-toolbar-actions {
   display: flex;
+  /* One more row before the view group is cut off or a button leaves the window. */
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--dw-space-sm);
 }
@@ -912,9 +927,11 @@ section[data-docwalk-id] {
 .docwalk-palette-trigger {
   display: flex;
   align-items: center;
-  flex: 0 1 260px;
+  /* The header's row breaks by the basis, so 260px there pushed the buttons down too early. */
+  flex: 10 1 200px;
   gap: var(--dw-space-md);
   min-width: 200px;
+  max-width: 260px;
   min-height: var(--dw-space-control);
   padding: 0 var(--dw-space-md);
   white-space: nowrap;
@@ -1379,6 +1396,50 @@ kbd {
   line-height: var(--dw-type-body-line-height);
 }
 
+/*
+ * The browser's own Print in the document view (decision 235): the whole document on as many pages
+ * as it needs, without the app around it, in the light colours, since paper gets no background.
+ * Slides print through Export.
+ */
+@media print {
+  .docwalk-app[data-view="document"] {
+    color-scheme: light;
+    --surface: var(--dw-color-surface);
+    --border: var(--dw-color-border);
+    --border-strong: var(--dw-color-border-strong);
+    --fg: var(--dw-color-ink);
+    --muted: var(--dw-color-ink-muted);
+    --link: var(--dw-color-primary-ink);
+    --note-bg: var(--dw-color-note-surface);
+    --note-border: var(--dw-color-note-border);
+    --note-fg: var(--dw-color-note-ink);
+    height: auto;
+    overflow: visible;
+    color: var(--fg);
+  }
+
+  .docwalk-app[data-view="document"],
+  .docwalk-app[data-view="document"] .docwalk-main {
+    display: block;
+    overflow: visible;
+  }
+
+  .docwalk-app[data-view="document"] > :not(.docwalk-main),
+  .docwalk-app[data-view="document"] .docwalk-main > :not(.docwalk-document-pane) {
+    display: none;
+  }
+
+  .docwalk-app[data-view="document"] .docwalk-document-pane {
+    overflow: visible;
+  }
+
+  /* Paper does not scroll sideways. */
+  .docwalk-app[data-view="document"] .docwalk-document pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* A heading the outline scrolls to keeps a little room above it. */
 .docwalk-document :is(h1, h2, h3, h4, h5, h6) {
   scroll-margin-top: var(--dw-space-lg);
@@ -1390,6 +1451,11 @@ kbd {
   border-bottom: 1px solid var(--border);
   font-family: var(--dw-type-heading-family);
   letter-spacing: var(--dw-type-heading-letter-spacing);
+}
+
+/* As on GitHub: a screenshot wider than the column widened the whole page. A table scrolls. */
+.docwalk-document img:not(table img) {
+  max-width: 100%;
 }
 
 .docwalk-document table {
@@ -2055,6 +2121,10 @@ kbd {
   }
 
   /* Row one: name, title, Present. Row two: every other action. */
+  .docwalk-toolbar-end {
+    display: contents;
+  }
+
   .docwalk-toolbar-actions {
     order: 2;
     flex: 1 0 100%;

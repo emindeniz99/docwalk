@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { docLink, ready } from "./helpers";
+import { docLink, ready, SHORT_DOC } from "./helpers";
 
 /**
  * The header and the stage at the two widths the app is designed for
@@ -39,6 +39,56 @@ test("at 1280 px the header holds Edit, Document and Map without widening the pa
     clientWidth: document.documentElement.clientWidth,
   }));
   expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+});
+
+// Between a phone and a laptop the actions did not fit their row: "Map" ("Harita") was cut off, and
+// under 720 px, and at 320 px, the last buttons stood past the edge of the window.
+test("on a narrow window every header action is whole, in both languages", async ({ page }) => {
+  await ready(page, docLink(SHORT_DOC));
+  for (const locale of ["en", "tr"]) {
+    await page.evaluate((l) => localStorage.setItem("docwalk.locale", l), locale);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await expect(page.locator(".docwalk-export-trigger")).toBeEnabled();
+    for (const width of [320, 641, 720, 768]) {
+      await page.setViewportSize({ width, height: 800 });
+      // Read in one go, and again until it holds: the search button leaves as the header narrows.
+      const cutOff = () =>
+        page.locator(".docwalk-toolbar").evaluate((bar) => {
+          const group = bar.querySelector(".docwalk-segmented")!;
+          const names = group.scrollWidth > group.clientWidth ? ["the views"] : [];
+          for (const button of bar.querySelectorAll("button")) {
+            const { left, right, width } = button.getBoundingClientRect();
+            if (width > 0 && (left < 0 || right > innerWidth))
+              names.push(button.getAttribute("aria-label") ?? button.innerText);
+          }
+          return names;
+        });
+      await expect.poll(cutOff, { message: `${locale} ${width}` }).toEqual([]);
+    }
+  }
+});
+
+// Between about 1290 and 1470 px Present stood alone on a second row.
+test("Present shares its row with the other buttons, in both languages", async ({ page }) => {
+  await ready(page, docLink(SHORT_DOC));
+  for (const locale of ["en", "tr"]) {
+    await page.evaluate((l) => localStorage.setItem("docwalk.locale", l), locale);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    for (const width of [1280, 1366, 1440, 1536]) {
+      await page.setViewportSize({ width, height: 800 });
+      const tops = () =>
+        page
+          .locator(".docwalk-toolbar :is(.docwalk-export-trigger, .docwalk-present)")
+          .evaluateAll((all) => new Set(all.map((b) => b.getBoundingClientRect().top)).size);
+      await expect.poll(tops, { message: `${locale} ${width}` }).toBe(1);
+    }
+    // A common laptop has room for one row.
+    await page.setViewportSize({ width: 1440, height: 800 });
+    const height = () => page.locator(".docwalk-toolbar").evaluate((bar) => bar.clientHeight);
+    await expect.poll(height).toBeLessThan(80);
+  }
 });
 
 // At 1440 px the label did not give way, and "Ctrl K" stood on the button's border and past it.

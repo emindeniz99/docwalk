@@ -529,22 +529,53 @@ Later rounds:
   - A file deleted on disk and saved again comes back with `\n` line endings
     and no byte order mark.
   - A switch between CodeMirror and Monaco starts a new undo history.
-  - The draft slot is still one for all tabs. A list of drafts would need
-    names and a way to delete them.
+
+- Done 2026-12-24 (`feat/drafts`, decisions 237 to 239; they wait for the
+  owner): a list of drafts in place of the one slot. Tests:
+  `src/share/draft.browser.test.ts`, `e2e/drafts.spec.ts` (three engines).
+  Open:
+  - Deleting a draft leaves its comments and saved marks in the browser. Two
+    drafts can share them (after a paste over a whole draft, or two tabs on
+    one draft), so a delete has to ask who else uses the key.
+  - An agent that rewrites most of a document on each write leaves a draft of
+    each version, and 30 drafts is the limit.
+  - The slot of before (`docwalk.draft`) is still read, for old browsers'
+    text and because `docwalk-check` hands its document over in it.
 
 - Left open by the bug hunt of 2026-12-24 (`fix/bug-hunt`):
-  - Text typed while an earlier draft is being kept is saved nowhere, and a
-    notice says so once. The next document that replaces it (a file, a drop,
-    a link, a workspace file, a folder deck, "Open draft"), a reload or a
-    closed tab drops it with no question. Unsaved edits of a local folder's
-    file already ask first; this text could go through the same question.
-  - "Pasted · saved in this browser" shows in the header even when browser
-    storage is blocked or full, or an earlier draft is being kept.
-  - On a follow screen the arrows on the slide, the arrow keys and a swipe
-    beside the slide move that screen alone until the presenter's next slide,
-    against decision 113.
   - Not verified: swipes on a real phone, iOS Safari first. The tests drive
     Chromium's touch input; Playwright cannot swipe in WebKit or Firefox.
+
+- Left open by the third bug hunt of 2026-12-24 (`fix/bug-hunt-3`):
+  - A link to another site opens in docwalk's own tab, on slides, in the
+    document view, on the map and on follow screens, and ends the talk
+    (present, click `[x](https://example.com/)`). A new tab would keep it; the
+    owner's call (decision 232).
+  - The HTML file leaves out each picture, docwalk's own and remote ones the
+    reader loaded, and PowerPoint and the PNG images leave out the loaded
+    remote ones. The alt text stands there, and the menu says "Downloaded"
+    with no word about it, against 221's idea. A slide that overflowed because
+    of the picture keeps its "Does not fit" note. Export a deck with
+    `![x](/chart.png)` as HTML to see it. Putting pictures into the file needs
+    a size limit and, for remote ones, a host that allows it.
+  - A picture wider than a slide (a 2,880 px screenshot) is not scaled: the
+    slide says "1728 px too wide" and scrolls, and a PDF or a PNG shows its
+    left part. GitHub scales it. Rule 3 forbids a global shrink; a picture
+    scaled to the slide's width, as a diagram is, needs a decision.
+  - `![x](data:image/png;base64,…)` shows its alt text and a broken picture:
+    GitHub's schema drops the address. GitHub shows none either, but rows 222
+    and 223 speak of `data:` pictures as if they loaded.
+  - "Show map" and "Show document" from the command palette leave the focus on
+    the page, so arrow keys do nothing until a click or many Tabs: Ctrl+K,
+    "Show map", Enter, Arrow Down. The pane should take the focus, once the
+    map's code is there and the palette has given its own focus back.
+  - Several files dropped at once open the first and say nothing about the
+    rest. A dropped zip or folder gets "Choose a .md, .markdown or .txt file",
+    though the Files menu imports a zip.
+  - Ctrl+P on the slides, the editor and the map prints the window
+    (decision 235).
+  - Right-to-left text (decision 234): table cells, the outline, the
+    breadcrumb, the agenda and both editors keep the left-to-right order.
 
 ## Next up
 
@@ -1027,8 +1058,9 @@ smallest first; each needs a failing test before code:
   code of an exporter on its first use.
 - An image that never answered kept the deck closed, fixed 2026-12-24 on
   `fix/image-wait` (decision 223; the row waits for the owner). Open: an image
-  loaded with a click on its slide still changes no page breaks, and the next
-  build blocks it again; the document view and the map leave the place of an
+  loaded with a click on its slide still changes no page breaks (since
+  2026-12-24 its slide says what no longer fits), and the next build blocks it
+  again; the document view and the map leave the place of an
   image that is still loading blank.
 - Mixed diagrams, fixed 2026-12-24 on `fix/mermaid-race` (decision 216,
   merged): the hidden deck and the document view or the map parsed into
@@ -1109,6 +1141,23 @@ smallest first; each needs a failing test before code:
   to the tone, beside a screen reader or at all; Safari on a Mac or iPhone,
   its silent switch included; Firefox with a sound card; a tone for the
   map's frames.
+- Loop the deck, built 2026-12-24 on `feat/pdf-notes-loop` (decision 241;
+  the row waits for the owner): `?loop=on`, More actions and the palette.
+  Tests: `src/deck/loop.browser.test.ts`, `e2e/loop.spec.ts` (three
+  engines) and one swipe in `e2e/swipe.spec.ts`. Open: a lobby screen that
+  runs unattended also needs the slides to advance on a timer, which docwalk
+  has not: a time per slide, a pause a visitor can reach (WCAG 2.2.2), what
+  a diagram tour or a black screen does to the timer, and full screen after
+  a restart, which browsers allow only after a click or a key. Nobody has
+  left a loop running for a day.
+- Speaker notes in exports, checked 2026-12-24 on the same branch (decision
+  240; the row waits for the owner): the PowerPoint file had them since row
+  207, and python-pptx and LibreOffice 24.2 read them back whole. LibreOffice
+  refused every `.pptx` until this branch. A PDF gets no annotations, because
+  the browser's print dialog writes it. For the owner: a split section has
+  its notes on its last PowerPoint slide only, so PowerPoint's presenter
+  view shows none on the pages before it. PowerPoint, Keynote and Google
+  Slides are still unopened.
 - Folder deck, built 2026-12-24 on `feat/folder-deck` (decision 215,
   merged; the row waits for the owner): the Markdown files of one folder as
   one read-only deck, from the folder's menu, the Files menu and the palette.

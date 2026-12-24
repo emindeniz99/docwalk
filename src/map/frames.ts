@@ -150,12 +150,13 @@ export function renderFrames(
 
   const stopClickToLoad = enableClickToLoad(host);
   // As in the document view: content ids carry GitHub's `user-content-`
-  // prefix and links do not. A link with no target here keeps its default.
+  // prefix and links do not, and a link with no target here does nothing.
   const onClick = (event: MouseEvent) => {
     const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
-    const target = link && fragmentTarget(host, link.getAttribute("href") ?? "");
-    if (!target) return;
+    if (!link) return;
     event.preventDefault();
+    const target = fragmentTarget(host, link.getAttribute("href") ?? "");
+    if (!target) return;
     focusTarget(target);
     const frameId = target.closest<HTMLElement>("[data-map-frame]")?.dataset["mapFrame"];
     if (frameId !== undefined) onNavigate?.(frameId, target);
