@@ -17,6 +17,7 @@ import {
   releaseImageSizes,
   settled,
   slideBodySize,
+  slideFonts,
   type SlideMeasurement,
 } from "./measure";
 import { renderDiagrams } from "./mermaid";
@@ -111,6 +112,9 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
   // The first plan builds at once; later plans (keystrokes) wait for a pause,
   // and the last finished deck stays up meanwhile.
   const [built, setBuilt] = useState(plan);
+  // Counts fonts that came after the deck had stopped waiting: its pages were cut in the
+  // fallback font, so it builds again (decision 211).
+  const [lateFonts, setLateFonts] = useState(0);
   // Set when a rebuild tears down a deck that had keyboard focus, so the new one takes it.
   const hadFocus = useRef(false);
   useEffect(() => {
@@ -170,6 +174,8 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
     const stopClickToLoad = enableClickToLoad(revealEl);
 
     void (async () => {
+      // Asked for now, so the files arrive while the rest renders; `settled` waits for them.
+      void slideFonts(slidesEl);
       // Code colours, formulas and emoji load beside the diagrams (they touch
       // other nodes) and all finish before anything is measured (rule 4).
       // Colours change no line break; a grammar that fails to load leaves its
@@ -183,7 +189,9 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
       ]);
       if (cancelled) return;
       fitDiagrams(slidesEl, slideBodySize(SLIDE_SIZE));
-      await settled(slidesEl);
+      await settled(slidesEl, () => {
+        if (!cancelled) setLateFonts((n) => n + 1);
+      });
       if (cancelled) return;
 
       // Paginate before reveal.js sees the slides, so its slide count,
@@ -267,9 +275,9 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
       deck?.destroy();
       root.replaceChildren();
     };
-    // `locale` is read through Paraglide while building; it is here to rebuild on a switch.
+    // `locale` is read through Paraglide while building; it and `lateFonts` are here to rebuild.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [built, locale, onReport, onReady, loadRemoteImages, agenda]);
+  }, [built, locale, onReport, onReady, loadRemoteImages, agenda, lateFonts]);
 
   // Switching frames re-scales the slide in place; nothing is re-measured.
   useEffect(() => {

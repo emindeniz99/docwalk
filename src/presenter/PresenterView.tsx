@@ -110,6 +110,8 @@ export function PresenterView({ channel }: PresenterViewProps) {
     wanted.current = [state?.current, nextAddress].filter((a): a is string => Boolean(a));
   });
 
+  // Counts fonts that came after a build had stopped waiting for them (decision 211).
+  const [lateFonts, setLateFonts] = useState(0);
   // Rebuild only when the document or level changes, not on every slide change or heartbeat.
   useEffect(() => {
     if (markdown === undefined || levelKey === null || key === null) return;
@@ -120,6 +122,7 @@ export function PresenterView({ channel }: PresenterViewProps) {
       stopped: () => cancelled,
       // Only between slides, after `stopped` said no: a replaced build never gets here.
       onProgress: (pages) => setPreviews({ key, pages: new Map(pages), done: false, error: false }),
+      onLateFonts: () => !cancelled && setLateFonts((n) => n + 1),
     }).then(
       (pages) => !cancelled && pages && setPreviews({ key, pages, done: true, error: false }),
       () => !cancelled && setPreviews({ key, pages: new Map(), done: true, error: true }),
@@ -127,7 +130,9 @@ export function PresenterView({ channel }: PresenterViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [key, markdown, levelKey, agendaKey]);
+    // `lateFonts` is only here to build again.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [key, markdown, levelKey, agendaKey, lateFonts]);
 
   const ready = previews !== null && previews.key === key && previews.done;
   const pages = previews !== null && previews.key === key ? previews.pages : null;
@@ -451,6 +456,8 @@ interface BuildOptions {
    * wanted slides are among them.
    */
   onProgress: (pages: ReadonlyMap<string, HTMLElement>) => void;
+  /** Called when a font arrives after the build measured without it. */
+  onLateFonts: () => void;
 }
 
 /** The section id in a `<section-id>/<n>` address. */
@@ -482,7 +489,7 @@ async function buildPreviews(
   markdown: string,
   level: LevelOption,
   agenda: readonly string[] | null,
-  { wanted, stopped, onProgress }: BuildOptions,
+  { wanted, stopped, onProgress, onLateFonts }: BuildOptions,
 ): Promise<Map<string, HTMLElement> | null> {
   const plan = sectionize(parseMarkdown(markdown), level);
   const remaining = buildSlides(plan);
@@ -512,7 +519,7 @@ async function buildPreviews(
     ]);
     fitDiagrams(slide, body);
     // Also a turn of the event loop: it waits for an animation frame.
-    await settled(slide);
+    await settled(slide, onLateFonts);
     if (stopped()) return null;
     const built = paginateSlide(slide, { size: SLIDE_SIZE });
     // The presenter must see the same notes the audience deck shows, or a
