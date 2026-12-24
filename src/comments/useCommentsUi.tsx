@@ -19,7 +19,7 @@ import { CommentChip, CommentsToggle } from "./CommentControls";
 import { markDiagramNodes, markHeadings } from "./markers";
 import { encodeComments } from "./payload";
 import { sidecarFileName } from "./sidecar";
-import { quoteRanges, textUnderHeadings } from "./quoteText";
+import { keptTexts, quoteRanges, textUnderHeadings } from "./quoteText";
 import { SelectionButton } from "./SelectionButton";
 import { attachSlideMarkers } from "./slideMarkers";
 import type { Anchor, DocComment } from "./types";
@@ -128,9 +128,16 @@ export function useCommentsUi({
 
   // The first page with an emoji loads the list; from then on a comment's words hold them too (208).
   const emoji = loadedEmoji();
+  const [texts] = useState(keptTexts);
   const index = useMemo(
-    () => buildAnchorIndex(root, plan, textUnderHeadings(root, plan, emoji)),
-    [root, plan, emoji],
+    () =>
+      buildAnchorIndex(
+        root,
+        plan,
+        // A follower has no comments, and no document of its own to read them against.
+        doc ? textUnderHeadings(root, plan, emoji, doc.markdown, texts) : undefined,
+      ),
+    [root, plan, emoji, doc, texts],
   );
   const nodes = useMemo(
     () => (controller ? collectDiagramNodes(controller.stage(), index) : NO_NODES),

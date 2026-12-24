@@ -13,7 +13,7 @@ import { nodesToHtml } from "../render/toHtml";
 import { headingIds, parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { buildAnchorIndex, type AnchorIndex } from "./anchors";
 import { findQuote } from "./quotes";
-import { quoteOf, quoteRanges, readText, textUnderHeadings } from "./quoteText";
+import { keptTexts, quoteOf, quoteRanges, readText, textUnderHeadings } from "./quoteText";
 import { parseCommentsText, serializeComments } from "./schema";
 import type { Quote } from "./types";
 
@@ -107,7 +107,11 @@ async function render(markdown: string) {
   const pages = slides.flatMap((s) => paginateSlide(s, { size: { width: 1280, height: 720 } }));
   stage.replaceChildren(...pages);
   // Read last, as in the app: the emoji list is in by then.
-  const index = buildAnchorIndex(root, plan, textUnderHeadings(root, plan, loadedEmoji()));
+  const index = buildAnchorIndex(
+    root,
+    plan,
+    textUnderHeadings(root, plan, loadedEmoji(), markdown),
+  );
   return { article, stage, pages, index };
 }
 
@@ -166,6 +170,22 @@ describe("the text under a heading", () => {
       expect(onStage.get(slug)?.text).toBe(text);
     }
     expect(index.textUnder!("nowhere")).toBe("");
+  });
+
+  test("an edit reads again the heading it is under, and all of them when a link's target changes", () => {
+    // 500 comments under 100 headings: rendering all of them again held up every keystroke.
+    const kept = keptTexts();
+    const read = (markdown: string) => {
+      const root = parseMarkdown(markdown);
+      const text = textUnderHeadings(root, sectionize(root), null, markdown, kept);
+      return [text("a"), text("b")];
+    };
+    const doc = "## A\n\nOne [two].\n\n## B\n\nThree.\n";
+    expect(read(doc)).toEqual(["A One [two].", "B Three."]);
+    for (const source of kept.texts.keys()) kept.texts.set(source, "kept");
+    expect(read(doc.replace("Three", "Four"))).toEqual(["kept", "B Four."]);
+    // The same source reads differently once its link has a target.
+    expect(read(`${doc}\n[two]: https://example.com\n`)).toEqual(["A One two.", "B Three."]);
   });
 
   test("holds words, with a sign where a formula or a diagram stands, and nothing docwalk wrote", () => {

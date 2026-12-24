@@ -135,17 +135,42 @@ export function readText(surface: ParentNode, { headings, bySlug }: Headings) {
 }
 
 /**
+ * The texts read from the last version of a document, by the Markdown under each
+ * heading: an edit renders the heading it is under again, not all of them.
+ */
+export interface KeptTexts {
+  /** What else a text depends on: the emoji list and the link and footnote definitions. */
+  emoji: EmojiNames | null;
+  definitions: string;
+  texts: Map<string, string>;
+}
+
+export const keptTexts = (): KeptTexts => ({ emoji: null, definitions: "", texts: new Map() });
+
+/**
  * The text under a heading, read from the Markdown the way both surfaces render
  * it: the deck may leave the section out, and the document view may be closed.
  * Each heading is rendered when it is first asked for, so a document without
  * comments on words pays nothing. `emoji` is the list the pages drew their
- * shortcodes with, once they have one.
+ * shortcodes with, once they have one. `kept` belongs to the caller, who passes
+ * it again with the next version; `markdown` is what `root` was parsed from.
  */
 export function textUnderHeadings(
   root: Root,
   plan: SectionPlan,
   emoji: EmojiNames | null,
+  markdown: string,
+  kept = keptTexts(),
 ): (slug: string) => string {
+  const sourceOf = (part: readonly RootContent[]) =>
+    markdown.slice(part[0]?.position?.start.offset, part.at(-1)?.position?.end.offset);
+  const definitions = plan.definitions.map((node) => sourceOf([node])).join("\n");
+  const before =
+    kept.emoji === emoji && kept.definitions === definitions
+      ? kept.texts
+      : new Map<string, string>();
+  const now = new Map<string, string>();
+  Object.assign(kept, { emoji, definitions, texts: now });
   const texts = new Map<string, string>();
   const nodes = new Map<string, RootContent[]>();
   let first: string | null = null;
@@ -162,9 +187,14 @@ export function textUnderHeadings(
   }
   return (slug) => {
     let text = texts.get(slug);
+    if (text !== undefined) return text;
+    const under = nodes.get(slug);
+    if (!under) return "";
+    const source = sourceOf(under);
+    text = before.get(source);
     if (text === undefined) {
       const part = purifyHtml(
-        nodesToHtml(nodes.get(slug) ?? [], {
+        nodesToHtml(under, {
           headingIds: plan.headingIds,
           definitions: plan.definitions,
         }),
@@ -173,8 +203,9 @@ export function textUnderHeadings(
       const heading = { slug, title: "", depth: 1, sectionId: null } as const;
       const only = { headings: [heading], bySlug: new Map([[slug, heading]]) };
       text = readText(part, only).get(slug)?.text ?? "";
-      texts.set(slug, text);
     }
+    now.set(source, text);
+    texts.set(slug, text);
     return text;
   };
 }
