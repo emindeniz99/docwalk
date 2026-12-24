@@ -117,7 +117,7 @@ function labelText(label: Element, font: Font): SVGElement {
   }
   // The colours Mermaid gives as HTML's `color`, which SVG text does not use.
   const colour = label.querySelector(".node-icon-text")
-    ? "#fff"
+    ? "white"
     : (label.firstElementChild as HTMLElement | null)?.style.color;
   const group = document.createElementNS(SVG, "g");
   for (const [i, row] of rows.entries()) {
