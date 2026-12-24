@@ -1,0 +1,301 @@
+import type { Heading, Html, Root, RootContent } from "mdast";
+import { visit } from "unist-util-visit";
+import { onlyComments } from "./notes";
+import { autoSlideLevel, headingIds, parseMarkdown, type HeadingDepth } from "./sectionize";
+
+/**
+ * The files of one folder as one Markdown text (decision 215). The deck, the
+ * presenter window, followers, exports and the share link all read a text, so
+ * a joined text serves them without a new format.
+ *
+ * Markdown has state that covers a whole document, so files set end to end
+ * would change each other: a definition reaches every reference, anchors are
+ * numbered over all headings, and an open fence or comment runs to the end.
+ * Each file is therefore parsed alone, and every edit below is made at an
+ * offset the tree gives (rule 2). The result parses to the files' own trees,
+ * one after another.
+ */
+
+export interface SourceFile {
+  /** The file's name in its folder, with the extension. */
+  name: string;
+  text: string;
+}
+
+export interface JoinedFiles {
+  markdown: string;
+  /** The 1-based line of `markdown` where each file starts, in the order of the files. */
+  lines: number[];
+  /** The slide levels: H1, which opens every file, and the level most files use. */
+  levels: HeadingDepth[];
+}
+
+/** One replacement in a file's text; `start` equals `end` for an insertion. */
+interface Edit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+interface Part {
+  file: SourceFile;
+  root: Root;
+  /** A title made from the file's name, for a file that does not open with an H1. */
+  title: Heading | null;
+  /** The heading a link to the file goes to. */
+  top: Heading;
+}
+
+const SEPARATOR = "\n\n---\n\n";
+
+export function joinFiles(files: readonly SourceFile[]): JoinedFiles {
+  const parts = files.map(parsePart);
+  const label = freshLabels(files);
+  const ids = headingIds({
+    type: "root",
+    children: parts.flatMap(({ root, title }) =>
+      title ? [title, ...root.children] : root.children,
+    ),
+  });
+  // Each file's own anchors, as its links spell them.
+  const anchors = parts.map(
+    ({ root }) => new Map([...headingIds(root)].map(([heading, id]) => [id, heading])),
+  );
+  const byName = new Map(files.map((f, i) => [f.name, i]));
+
+  /** Where a link of file `from` goes inside the deck, or `null` when the link stays as it is. */
+  const inDeck = (from: number, url: string): string | null => {
+    const [path = "", anchor] = splitOnce(url, "#");
+    const to = path === "" ? from : byName.get(decoded(path.replace(/^\.\//, "")));
+    if (to === undefined) return null;
+    const heading = anchor ? anchors[to]!.get(decoded(anchor)) : undefined;
+    // GitHub opens a file at its top when the anchor is missing; within one file it stays put.
+    const target = heading ?? (path === "" ? null : parts[to]!.top);
+    return target && `#${ids.get(target)}`;
+  };
+
+  let markdown = "";
+  const lines: number[] = [];
+  let line = 1;
+  const append = (text: string) => {
+    markdown += text;
+    line += text.match(/\r\n|\r|\n/g)?.length ?? 0;
+  };
+  for (const [i, { file, root, title }] of parts.entries()) {
+    if (i > 0) append(SEPARATOR);
+    lines.push(line);
+    if (title) append(`# ${escaped(stem(file.name))}\n\n`);
+    append(
+      applyEdits(
+        file.text,
+        edits(
+          file.text,
+          root,
+          (n) => label(i, n),
+          (url) => inDeck(i, url),
+        ),
+      ),
+    );
+    append(closing(file.text, root));
+  }
+  return { markdown: `${markdown}\n`, lines, levels: slideLevels(parts) };
+}
+
+function parsePart(file: SourceFile): Part {
+  const root = parseMarkdown(file.text);
+  const first = root.children.find(
+    (n) => n.type !== "definition" && n.type !== "footnoteDefinition" && !onlyComments([n]),
+  );
+  if (first?.type === "heading" && first.depth === 1)
+    return { file, root, title: null, top: first };
+  const title: Heading = {
+    type: "heading",
+    depth: 1,
+    children: [{ type: "text", value: stem(file.name) }],
+  };
+  return { file, root, title, top: title };
+}
+
+/**
+ * Every file opens with an H1, so H1 starts slides. Under it goes the level
+ * most files would pick by Pandoc's rule (decision 14) with their title
+ * skipped; a file that is a title and text has no say. A tie takes the deeper
+ * level, which keeps the slides of both.
+ */
+function slideLevels(parts: readonly Part[]): HeadingDepth[] {
+  const votes = new Map<HeadingDepth, number>();
+  for (const { root, top } of parts) {
+    const h1s = root.children.filter((n) => n.type === "heading" && n.depth === 1);
+    const level = autoSlideLevel(root, h1s.length === 1 && h1s[0] === top ? top : null);
+    if (level !== null) votes.set(level, (votes.get(level) ?? 0) + 1);
+  }
+  const [most] = [...votes].toSorted(([a, x], [b, y]) => y - x || b - a);
+  return most && most[0] > 1 ? [1, most[0]] : [1];
+}
+
+/** Names for definitions that no file's text holds, so no bracketed text anywhere can match one. */
+function freshLabels(files: readonly SourceFile[]): (file: number, n: number) => string {
+  // One `x` more than any text has between `doc` and a digit, found in one pass over each.
+  let taken = -1;
+  for (const { text } of files) {
+    for (const [, run = ""] of text.matchAll(/doc(x*)\d/gi)) taken = Math.max(taken, run.length);
+  }
+  const prefix = `doc${"x".repeat(taken + 1)}`;
+  return (file, n) => `${prefix}${file + 1}-${n}`;
+}
+
+/** The edits that keep a file's definitions to itself and its links inside the deck. */
+function edits(
+  text: string,
+  root: Root,
+  label: (n: number) => string,
+  inDeck: (url: string) => string | null,
+): Edit[] {
+  const out: Edit[] = [];
+  const renamed = new Map<string, string>();
+  visit(root, ["definition", "footnoteDefinition"], (node) => {
+    const key = keyOf(node);
+    if (key !== null && !renamed.has(key)) renamed.set(key, label(renamed.size + 1));
+  });
+  visit(root, (node) => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    // A node docwalk read again without its place (src/sectioning/math.ts) is left as written.
+    if (start === undefined || end === undefined) return;
+    if (node.type === "link") {
+      const url = inDeck(node.url);
+      const last = node.children.at(-1);
+      const tail = last ? last.position?.end.offset : start + 1;
+      // `[text](url "title")`; an autolink has no such tail and names no file.
+      if (url === null || tail === undefined || !text.startsWith("](", tail)) return;
+      out.push({ start: tail, end, text: `](${url}${titleOf(node.title)})` });
+      return;
+    }
+    const key = keyOf(node);
+    const name = key === null ? undefined : renamed.get(key);
+    if (name === undefined) return;
+    switch (node.type) {
+      case "definition": {
+        const url = inDeck(node.url);
+        if (url === null)
+          out.push({ start, end: bracket(text, start, end, "]") + 1, text: `[${name}]` });
+        else out.push({ start, end, text: `[${name}]: ${url}${titleOf(node.title)}` });
+        break;
+      }
+      case "footnoteDefinition":
+        out.push({ start, end: bracket(text, start, end, "]") + 1, text: `[^${name}]` });
+        break;
+      case "footnoteReference":
+        out.push({ start, end, text: `[^${name}]` });
+        break;
+      case "linkReference":
+      case "imageReference": {
+        // `[text][label]`, `[text][]` or `[text]`: the text stays, the label follows it.
+        const from =
+          node.referenceType === "shortcut" ? end : bracket(text, start, end, "[", "last");
+        out.push({ start: from, end, text: `[${name}]` });
+        break;
+      }
+    }
+  });
+  return out;
+}
+
+/** What a definition and its references share; footnotes and links have separate labels. */
+function keyOf(node: { type: string; identifier?: unknown }): string | null {
+  if (typeof node.identifier !== "string") return null;
+  return `${node.type.startsWith("footnote") ? "^" : ""}${node.identifier}`;
+}
+
+/** The offset of the first or last `which` in `text` from `start` to `end` that no backslash escapes. */
+function bracket(
+  text: string,
+  start: number,
+  end: number,
+  which: "[" | "]",
+  side: "first" | "last" = "first",
+): number {
+  let found = start;
+  for (let i = start; i < end; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === which) {
+      found = i;
+      if (side === "first") break;
+    }
+  }
+  return found;
+}
+
+function applyEdits(text: string, list: Edit[]): string {
+  let out = "";
+  let from = 0;
+  for (const edit of list.toSorted((a, b) => a.start - b.start)) {
+    out += text.slice(from, edit.start) + edit.text;
+    from = edit.end;
+  }
+  return out + text.slice(from);
+}
+
+/** What ends a block that runs to the end of the file, by how it starts. */
+const ENDS: [RegExp, (opener: string) => string][] = [
+  // A code fence or a formula block ends with the marks it starts with.
+  [/^(?:`+|~+|\$+)/, (marks) => marks],
+  [/^<!--/, () => "-->"],
+  [/^<\?/, () => "?>"],
+  [/^<!\[CDATA\[/, () => "]]>"],
+  [/^<!/, () => ">"],
+  [/^<(?:script|pre|style|textarea)/i, (tag) => `</${tag.slice(1)}>`],
+];
+
+/** The text that closes what a file leaves open, so the next file is not part of it. */
+function closing(text: string, root: Root): string {
+  let out = "";
+  const last = root.children.at(-1);
+  if (last && runsOn(text, last)) {
+    const source = text.slice(last.position!.start.offset);
+    const [start, end] = ENDS.find(([opens]) => opens.test(source))!;
+    out = `\n${end(start.exec(source)![0])}`;
+  }
+  // Slides render one by one, but the document view renders the deck whole, and an open
+  // `<details>` there would fold away every file after it.
+  let open = 0;
+  visit(root, "html", ({ value }: Html) => {
+    open +=
+      (value.match(/<details\b/gi)?.length ?? 0) - (value.match(/<\/details\b/gi)?.length ?? 0);
+  });
+  return out + (open > 0 ? `\n\n${"</details>".repeat(open)}` : "");
+}
+
+/** Whether a file's last block would take in the text after it: only these three can. */
+function runsOn(text: string, node: RootContent): boolean {
+  if (node.type !== "code" && node.type !== "math" && node.type !== "html") return false;
+  return parseMarkdown(`${text.slice(node.position!.start.offset)}\n\nnext`).children.length === 1;
+}
+
+/** A link title as Markdown, on one line. */
+function titleOf(title: string | null | undefined): string {
+  return title ? ` "${escaped(title.replace(/\s+/g, " "))}"` : "";
+}
+
+/** `text` as Markdown that reads as `text`: every ASCII punctuation mark takes a backslash. */
+function escaped(text: string): string {
+  return text.replace(/[!-/:-@[-`{-~]/g, "\\$&");
+}
+
+/** A file's name without its extension. */
+function stem(name: string): string {
+  return name.replace(/(?<=.)\.[^.]+$/, "");
+}
+
+function splitOnce(text: string, at: string): [string, string?] {
+  const i = text.indexOf(at);
+  return i < 0 ? [text] : [text.slice(0, i), text.slice(i + 1)];
+}
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
