@@ -135,6 +135,27 @@ export function remoteImageUrl(src: string): string | null {
   return null;
 }
 
+const DIRECTED = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol"]);
+
+/**
+ * Each block of text takes its direction from its own first letter, as GitHub sets it (decision
+ * 234): left to right, an Arabic sentence with an English word in it showed its parts in the wrong
+ * order. A direction the author set holds for everything inside it.
+ */
+function rehypeTextDirection() {
+  return (tree: HastRoot) => {
+    visit(tree, "element", (node: Element, _index, parent) => {
+      if (node.properties["dir"]) return SKIP;
+      // A list looks past text with a `dir` of its own: with one on the paragraphs of its items it
+      // found no letter, and the bullets stood at the far side.
+      const inItem = parent?.type === "element" && parent.tagName === "li";
+      if (DIRECTED.has(node.tagName) && !(node.tagName === "p" && inItem))
+        node.properties["dir"] = "auto";
+      return undefined;
+    });
+  };
+}
+
 /**
  * A link beside the document (`other.md`, `/docs/x.md`, an empty one) has no page here: the
  * browser would resolve it against docwalk's own address and open docwalk again in place of
@@ -337,7 +358,8 @@ function citedDefinitions(
  * 4. rehype-github-alert turns `> [!NOTE]` quotes into alerts. It runs after
  *    the sanitizer (decision 25), so the alert markup it adds is ours and the
  *    schema needs no class or SVG allowances that raw HTML could then forge;
- * 5. the remote image gate (decision 33), and links that lead nowhere (decision 232);
+ * 5. the remote image gate (decision 33), links that lead nowhere (decision 232) and
+ *    the direction of the text (decision 234);
  * 6. task list marks: the checkbox remark-rehype writes is replaced before
  *    the sanitizers and drawn after them (decision 86).
  *
@@ -381,6 +403,7 @@ export function nodesToHtml(nodes: RootContent[], options: RenderContext = {}): 
       .use(rehypeDrawTasks(nonce))
       .use(rehypeGithubAlert)
       .use(rehypeLocalizeAlertTitles)
+      .use(rehypeTextDirection)
       .use(rehypeUnlinkLocal)
       .use(rehypeBlockRemoteImages, options)
       .use(rehypeStringify);

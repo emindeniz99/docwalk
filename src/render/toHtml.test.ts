@@ -2,8 +2,9 @@ import { describe, expect, test } from "vitest";
 import { headingIds, parseMarkdown } from "../sectioning/sectionize";
 import { BLOCKED_IMAGE_CLASS, nodesToHtml } from "./toHtml";
 
+/** The HTML without the `dir="auto"` of each block, which has tests of its own ("text direction"). */
 const render = (markdown: string, options = {}) =>
-  nodesToHtml(parseMarkdown(markdown).children, options);
+  nodesToHtml(parseMarkdown(markdown).children, options).replaceAll(' dir="auto"', "");
 
 /** The `src` the browser would fetch, or null when the image waits for the viewer. */
 function liveSrc(html: string): string | null {
@@ -231,6 +232,29 @@ describe("footnotes", () => {
   });
 });
 
+describe("text direction (decision 234)", () => {
+  const directed = (markdown: string) => nodesToHtml(parseMarkdown(markdown).children);
+
+  test("paragraphs, headings and lists take it from their own text, as on GitHub", () => {
+    const html = directed("## س\n\nس\n\n- س\n\n1. س\n\n> س\n\n| س |\n| - |\n| س |\n");
+    const auto = [...html.matchAll(/<(\w+)[^>]* dir="auto"/g)].map(([, name]) => name);
+    expect(auto).toEqual(["h2", "p", "ul", "ol", "p"]);
+  });
+
+  test("a list whose items hold paragraphs finds its direction in them", () => {
+    expect(directed("- س\n\n- س\n").replaceAll("\n", "")).toBe(
+      '<ul dir="auto"><li><p>س</p></li><li><p>س</p></li></ul>',
+    );
+  });
+
+  test("a direction the author set holds for all it contains", () => {
+    const html = directed('<div dir="rtl">\n\nEnglish, ثم.\n\n</div>\n\nAfter.\n');
+    expect(html).toContain('<div dir="rtl">');
+    expect(html).toContain("<p>English");
+    expect(html).toContain('<p dir="auto">After.');
+  });
+});
+
 describe("links with no site in their address (decision 232)", () => {
   // The browser resolves these against docwalk's own page: a click opened docwalk again, with the
   // sample or the draft on it, in place of the talk.
@@ -269,8 +293,8 @@ describe("heading ids", () => {
       ),
     );
     const html = nodesToHtml(root.children, { headingIds: ids });
-    expect(html).toContain('<h2 id="user-content-plan">Plan</h2>');
-    expect(html).toContain('<h4 id="user-content-retry-budget">Retry budget</h4>');
+    expect(html).toContain('<h2 id="user-content-plan" dir="auto">Plan</h2>');
+    expect(html).toContain('<h4 id="user-content-retry-budget" dir="auto">Retry budget</h4>');
     // The parsed tree is shared with the sectioner and the editor; rendering never changes it.
     expect(root.children[0]?.data).toBeUndefined();
   });
@@ -278,8 +302,8 @@ describe("heading ids", () => {
   test("a heading inside a quote or a list item gets its anchor id too (decision 107)", () => {
     const root = parseMarkdown("> ### Quoted part\n\n- #### In a list\n");
     const html = nodesToHtml(root.children, { headingIds: headingIds(root) });
-    expect(html).toContain('<h3 id="user-content-quoted-part">Quoted part</h3>');
-    expect(html).toContain('<h4 id="user-content-in-a-list">In a list</h4>');
+    expect(html).toContain('<h3 id="user-content-quoted-part" dir="auto">Quoted part</h3>');
+    expect(html).toContain('<h4 id="user-content-in-a-list" dir="auto">In a list</h4>');
   });
 });
 

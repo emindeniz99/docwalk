@@ -264,3 +264,6 @@ The first release.
 - PNG images and PowerPoint slides show the alt text of a picture that is
   not there. A remote picture you had not loaded left an empty box, a broken
   one left nothing.
+- Arabic and Hebrew paragraphs, headings and lists run from right to left,
+  as on GitHub. A sentence with an English word, a number or code in it
+  showed its parts in the wrong order. Code stays left to right.
