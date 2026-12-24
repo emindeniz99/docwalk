@@ -155,6 +155,11 @@ describe("what one file defines stays in it", () => {
     expect(d.markdown.length).toBeLessThan(20_000);
   });
 
+  test("a file that opens with a lower heading gets its name too", () => {
+    const d = deck(file("a.md", "## Context\n\nx\n"), file("b.md", "## Context\n\ny\n"));
+    expect(titles(d)).toEqual(["a", "Context", "b", "Context"]);
+  });
+
   test("two footnotes numbered 1 each show their own text", () => {
     const d = deck(
       file("a.md", "# A\n\nx[^1]\n\n[^1]: from a\n"),
