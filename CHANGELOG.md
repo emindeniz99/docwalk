@@ -255,6 +255,8 @@ The first release.
   Only a swipe beside the slide did. Code and tables too wide for the slide
   scroll under the finger as before.
 - Pointing with the laser by finger no longer turns the slide.
+- A comment on selected words is about the words selected when you press the
+  button. Pressed at once after a new selection, it took the words before.
 - On a laptop-sized window Present no longer stands alone on a second row of the
   header. At 1440 px everything fits one row, in Turkish too.
 - A setting that is on shows one tick in the More and Export menus, not two,

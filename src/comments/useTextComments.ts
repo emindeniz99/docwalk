@@ -156,10 +156,12 @@ export function useTextComments({
   }, [can, read, controller]);
 
   const pick = useCallback(() => {
-    if (!picked) return;
+    // The selection may be younger than the wait above, and the button still at the last one.
+    const words = read() ?? picked;
+    if (!words) return;
     setPicked(null);
-    onPick(picked.anchor);
-  }, [picked, onPick]);
+    onPick(words.anchor);
+  }, [picked, read, onPick]);
 
   // Ctrl/⌘+Alt+M, as document editors have it. By key position, because Option+M types µ on a
   // Mac, or by letter, because M sits elsewhere on AZERTY and Turkish F.
