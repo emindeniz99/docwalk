@@ -70,12 +70,16 @@ const MAYBE_OLD = " It may also be older than this tool: ask the presenter to re
 export class RoomError extends Error {
   constructor(
     message: string,
-    readonly code: AgentError | "timeout" | "waiting" | "refused",
+    readonly code: AgentError | "timeout" | "unsigned" | "waiting" | "refused",
   ) {
     super(message);
     this.name = "RoomError";
   }
 }
+
+/** Everything the presenter sends an agent is signed: an older app's answer looks like a stranger's. */
+const UNSIGNED_TEXT =
+  "An answer came without the presenter's signature, so it was dropped. The presenter's docwalk may be older than this tool: ask them to reload docwalk and open Remote control again. If it goes on after that, someone else who has the phone remote link is answering: ask the presenter to open docwalk in a new tab and to give you the new link.";
 
 /** What the agent passes on to its user: who is asking, the code, and what each answer means. */
 const waitingText = (name: string, code: string) =>
@@ -114,6 +118,8 @@ export interface RoomAgentOptions {
 }
 
 interface Pending {
+  /** An answer for this agent came unsigned while this waited. */
+  unsigned: boolean;
   /** True when `message` is the answer; `answer` settles the wait with another message later. */
   accept: (message: RemoteMessage, answer: (reply: RemoteMessage) => void) => boolean;
   resolve: (message: RemoteMessage) => void;
@@ -180,6 +186,9 @@ export class RoomAgent {
         if (status === "open") for (const wake of this.opened) wake();
       },
       onMessage: (message) => this.receive(message),
+      onUnsigned: () => {
+        for (const entry of this.pending) entry.unsigned = true;
+      },
     });
   }
 
@@ -361,6 +370,7 @@ export class RoomAgent {
   private wait(accept: Pending["accept"], unanswered = ""): Promise<RemoteMessage> {
     return new Promise((resolve, reject) => {
       const entry: Pending = {
+        unsigned: false,
         accept,
         resolve: (message) => {
           clearTimeout(timer);
@@ -370,6 +380,7 @@ export class RoomAgent {
       };
       const timer = setTimeout(() => {
         this.pending.delete(entry);
+        if (entry.unsigned) return reject(new RoomError(UNSIGNED_TEXT, "unsigned"));
         reject(
           new RoomError(
             `The presenter did not answer. Check that the docwalk tab that opened the room is still open and its Remote control is on.${unanswered}`,

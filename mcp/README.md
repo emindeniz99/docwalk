@@ -145,15 +145,16 @@ cannot replay an old write or an old slide. The presenter's sender id starts
 with a signed epoch for each connection. With a link that carries the state
 key (`p=`), once the agent has a state from the presenter's current
 connection it drops the signed states of earlier ones, such as the tab
-before a reload (decision 170).
+before a reload (decision 170). It also drops every answer the presenter did
+not sign, because anyone who has the phone remote link can see a request and
+answer it first (decision 212).
 
 Everything about the comments travels under keys that this process and the
 presenter's tab alone hold (decision 212, `../src/remote/consent.ts`). The
 process makes an ECDH P-256 key pair when it starts and sends the public key;
 the presenter's tab answers with one of its own, signed with the room's state
 key; HKDF-SHA-256 turns the shared secret into an AES-256-GCM key for each
-direction and the code. The presenter signs every frame it sends there, and
-the server drops the others. A link without `p=` cannot check a signature, so
+direction and the code. A link without `p=` cannot check a signature, so
 the comment tools refuse it.
 
 Agent messages are addressed: requests carry the agent's id, answers carry it back,
@@ -163,7 +164,9 @@ deflated, encrypted parts (`../src/remote/parts.ts`) that only the addressee
 reassembles, with limits on how much a sender can make it hold.
 
 An app older than a tool does not answer it: the call fails after 15 seconds
-and says so. An older docwalk-mcp keeps working with a newer app.
+and says so. An app from before decision 212 answers without a signature, so
+every tool that waits for an answer from it fails and asks for a reload of
+docwalk. An older docwalk-mcp keeps working with a newer app.
 
 The build bundles that shared code into one JavaScript file, because Node
 will not run TypeScript from `node_modules`. The npm dependencies (the MCP

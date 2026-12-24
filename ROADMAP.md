@@ -1054,11 +1054,9 @@ smallest first; each needs a failing test before code:
   old app (it says the app may be older after 15 s), an old follower with the
   new presenter. Tests: `e2e/mcp.spec.ts` and the files row 212 names. Open:
   the agent is not told whether the presenter added its comment; an agent
-  cannot propose a comment on words (208), nor point at words; `state` and
-  `result` messages under the control key are still unsigned (73), so another
-  holder of the phone remote link can tell an agent a wrong slide or a wrong
-  refusal; the question shows in the main tab only, not in the presenter
-  window, which the audience does not see.
+  cannot propose a comment on words (208), nor point at words; the
+  question shows in the main tab only, not in the presenter window, which the
+  audience does not see.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag

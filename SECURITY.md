@@ -110,6 +110,9 @@ Known limits, by design:
   another code, reads the comments: compare with the tool's own result.
 - An allowed agent has the comments. It may send them to its AI service, and
   taking the yes back does not take back what it read.
+- A phone still trusts a slide state that another holder of the control link
+  forged (decision 73). An agent does not: the presenter signs everything it
+  sends, and an agent whose link carries the public key drops the rest.
 - A holder of the control link can fill the three questions that wait and so
   keep the presenter's agent from asking until the presenter refuses them.
 - An agent reads text that others wrote. The tools tell it to treat the

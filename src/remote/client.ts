@@ -48,7 +48,10 @@ import { PRESENTER_ID, SEAT_TAKEN_CLOSE, type RemoteMessage, type RoomCredential
  * under the public key from its link (decision 73). Every remote and agent
  * holds the control key, so the presenter signs its countdown too, and a
  * remote or agent takes a countdown only when it verifies under the public
- * key its own link carries (decision 117).
+ * key its own link carries (decision 117). An agent's tools hand on what the
+ * room says to a model and its user, so an agent takes nothing the presenter
+ * says without that signature, and the presenter signs all it sends (212).
+ * A link without the public key cannot check, and works as before.
  *
  * The comments go to one agent at a time (decision 212), so they travel under
  * the keys of a `PrivateChannel` (consent.ts) that the presenter and that
@@ -120,6 +123,8 @@ interface ConnectOptions {
    * client closes for good and calls it; without it, it keeps retrying.
    */
   onSeatTaken?: () => void;
+  /** An agent only: an answer or a state for it came without the presenter's signature and was dropped. */
+  onUnsigned?: () => void;
   socketFactory?: SocketFactory;
   /** The page the room URL is resolved against; defaults to the current location. */
   base?: string;
@@ -131,12 +136,18 @@ interface ConnectOptions {
   epoch?: number;
 }
 
-/** What the presenter signs with the room's state key. */
-const SIGNED: ReadonlySet<RemoteMessage["type"]> = new Set([
+/**
+ * What an agent takes under the control key only with the presenter's signature. Any phone
+ * could answer its requests first otherwise, and put the code of its own question into a
+ * tool's result (decision 212).
+ */
+const PRESENTER_ONLY: ReadonlySet<RemoteMessage["type"]> = new Set([
   "state",
-  "mirror",
-  "countdown",
-  "consent",
+  "doc",
+  "slides",
+  "result",
+  "done",
+  "part",
 ]);
 /** What never travels under the control key, which every phone and agent holds (decision 212). */
 const PRIVATE: ReadonlySet<RemoteMessage["type"]> = new Set([
@@ -264,6 +275,7 @@ export function connectRoom({
   onMessage,
   onStatus,
   onSeatTaken,
+  onUnsigned,
   socketFactory = browserSocket,
   // Node has no location: the agent (mcp/) always passes the join link as `base`.
   base = (globalThis as { location?: { href: string } }).location?.href ?? "",
@@ -403,6 +415,12 @@ export function connectRoom({
         ) {
           return null;
         }
+        // An old link has no state key to check with.
+        if (role === "agent" && keys.verify && !sealed.signed && PRESENTER_ONLY.has(type)) {
+          const { message } = sealed;
+          if (!("to" in message) || message.to === self) onUnsigned?.();
+          return null;
+        }
         // A signed frame from an earlier presenter connection (decision 170).
         if (sealed.signed && !epochs.accept(sealed.sender)) return null;
         return admit(lanes.control, sealed);
@@ -463,14 +481,9 @@ export function connectRoom({
     void transmit({ type: "hello", role, id: helloId });
   }
 
-  /** `message` encrypted under `key` with the next counter, as wire text; signed with `sign` when this role can. */
-  async function seal(
-    keys: RoleKeys,
-    key: RoomKey,
-    message: RemoteMessage,
-    sign: boolean,
-  ): Promise<string> {
-    const signer = sign ? (keys.sign ?? undefined) : undefined;
+  /** `message` encrypted under `key` with the next counter, as wire text; signed when this is the presenter. */
+  async function seal(keys: RoleKeys, key: RoomKey, message: RemoteMessage): Promise<string> {
+    const signer = keys.sign ?? undefined;
     return JSON.stringify(await encrypt(key, message, { sender, counter: ++counter }, signer));
   }
 
@@ -493,9 +506,8 @@ export function connectRoom({
               : [keys.control ?? keys.view]
       ).filter((key): key is RoomKey => key !== null);
       if (targets.length === 0) return "not-open";
-      const sign = channel !== undefined || SIGNED.has(message.type);
       const frames: string[] = [];
-      for (const key of targets) frames.push(await seal(keys, key, message, sign));
+      for (const key of targets) frames.push(await seal(keys, key, message));
       // Base64url and JSON are ASCII, so length equals bytes.
       if (frames.every((frame) => frame.length <= API_LIMITS.maxFrameBytes)) {
         if (status !== "open" || !socket) return "not-open";
@@ -506,7 +518,7 @@ export function connectRoom({
       const parts = await splitMessage(message, "to" in message ? message.to : PRESENTER_ID);
       if (!parts || !key || targets.length !== 1) return "too-large";
       for (const part of parts) {
-        const partFrame = await seal(keys, key, part, sign);
+        const partFrame = await seal(keys, key, part);
         if (partFrame.length > API_LIMITS.maxFrameBytes) return "too-large";
         if (status !== "open" || !socket) return "not-open";
         socket.send(partFrame);
