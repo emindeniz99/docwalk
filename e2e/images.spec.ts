@@ -27,6 +27,16 @@ test("text below an SVG that has no size of its own stays on a slide", async ({ 
   }
 });
 
+test("an SVG with neither a size nor a shape shows at 300 by 150, with no note", async ({
+  page,
+}) => {
+  await page.route("**/dot.svg", (route) => route.fulfill(svg("")));
+  await ready(page, docLink("# T\n\n## Dot\n\nAlpha.\n\n![Dot](/dot.svg)\n\nBeta.\n"));
+  const pages = page.locator('.reveal .slides > section[data-docwalk-id="dot"]');
+  await expect(pages).toHaveCount(1);
+  await expect(pages.locator(".docwalk-overflow")).toHaveAttribute("hidden", "");
+});
+
 test("a picture wider than the document view's column is scaled to it, as on GitHub", async ({
   page,
 }) => {
