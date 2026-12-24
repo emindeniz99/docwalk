@@ -196,13 +196,15 @@ describe("before the talk", () => {
   });
 
   test.for([
-    ["NotAllowedError", /The microphone is blocked/],
-    ["NotFoundError", /docwalk found no microphone/],
+    ["NotAllowedError", "Permission denied", /The microphone is blocked for this page/],
+    // Chrome's own words when macOS blocks it: the site settings alone would not help.
+    ["NotAllowedError", "Permission denied by system", /computer's system settings/],
+    ["NotFoundError", "Requested device not found", /docwalk found no microphone/],
   ] as const)(
-    "a microphone problem (%s) is said before the talk, and the tab is let go",
-    async ([name, text]) => {
+    "a microphone problem (%s: %s) is said before the talk, and the tab is let go",
+    async ([name, message, text]) => {
       // Recording on without a voice would show only when a colleague plays the file.
-      ask.microphone.mockRejectedValue(new DOMException("no", name));
+      ask.microphone.mockRejectedValue(new DOMException(message, name));
       await press("Continue");
       await said(text);
       expect(tab.readyState).toBe("ended");

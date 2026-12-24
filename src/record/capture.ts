@@ -23,7 +23,12 @@ interface RecorderOptions extends MediaRecorderOptions {
   videoKeyFrameIntervalDuration: number;
 }
 
-export type RecordProblem = "tab-refused" | "other-surface" | "mic-refused" | "mic-missing";
+export type RecordProblem =
+  | "tab-refused"
+  | "other-surface"
+  | "mic-refused"
+  | "mic-refused-by-system"
+  | "mic-missing";
 
 export class RecordError extends Error {
   readonly problem: RecordProblem;
@@ -116,7 +121,10 @@ export async function openCapture(
       .getUserMedia({ audio: true })
       .catch((error: unknown) => {
         if (named(error, "NotFoundError")) throw new RecordError("mic-missing");
-        throw named(error, "NotAllowedError") ? new RecordError("mic-refused") : error;
+        if (!named(error, "NotAllowedError")) throw error;
+        // Chrome's own text when the system keeps the microphone from the whole browser (macOS).
+        const bySystem = /by system/i.test((error as DOMException).message);
+        throw new RecordError(bySystem ? "mic-refused-by-system" : "mic-refused");
       });
     tracks.push(...voice.getAudioTracks());
     // Stop sharing, pressed while the microphone was asked for: nobody heard it, and the file

@@ -23,6 +23,7 @@ const PROBLEMS: Record<RecordProblem, () => string> = {
   "tab-refused": m.record_tab_refused,
   "other-surface": m.record_other_surface,
   "mic-refused": m.record_mic_refused,
+  "mic-refused-by-system": m.record_mic_refused_system,
   "mic-missing": m.record_mic_missing,
 };
 
