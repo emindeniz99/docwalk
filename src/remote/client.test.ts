@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   connectRoom,
   type RemoteRole,
@@ -97,14 +97,20 @@ describe("a private channel", () => {
     const control = await importKey(creds.key);
     const signer = { room: creds.room, key: await importSigningKey(creds.sign) };
     /** A participant that also listens on its end of the channel, fed by hand. */
-    const join = async (role: "agent" | "presenter", channel: PrivateChannel) => {
+    const join = async (
+      role: "agent" | "presenter",
+      channel: PrivateChannel,
+      verify: string | null = creds.verify,
+    ) => {
       const got: [RemoteMessage, PrivateChannel | null][] = [];
+      const unsigned = vi.fn<() => void>();
       let wire: SocketHandlers | null = null;
       const conn = connectRoom({
-        creds: role === "agent" ? { ...creds, view: null, sign: null } : creds,
+        creds: role === "agent" ? { ...creds, view: null, sign: null, verify } : creds,
         role,
         onMessage: (message, via) => got.push([message, via]),
         onStatus() {},
+        onUnsigned: unsigned,
         socketFactory: (_url, handlers) => {
           wire = handlers;
           return { send() {}, close() {} };
@@ -122,7 +128,7 @@ describe("a private channel", () => {
         await expect.poll(() => got.at(-1)?.[0]).toEqual(last);
         got.pop();
       };
-      return { conn, got, feed };
+      return { conn, got, feed, unsigned };
     };
     return { agent, presenter, control, signer, join };
   }
@@ -184,6 +190,59 @@ describe("a private channel", () => {
     // Once: a relay that sends the frame again adds no second comment.
     await host.feed(frame, frame);
     expect(host.got).toEqual([[ask, presenter]]);
+  });
+
+  test("an agent takes the presenter's answers and states only signed, in parts too", async () => {
+    // A phone holds the control key: it could answer a request first, in as many parts as it likes.
+    const { agent, control, signer, join } = await room();
+    const reader = await join("agent", agent);
+    const to = reader.conn.id;
+    const words = Array.from({ length: 1200 }, () => crypto.randomUUID()).join(" ");
+    const doc = (markdown: string): RemoteMessage => ({
+      type: "doc",
+      request: "AskAskAskAsk",
+      to,
+      markdown,
+      revision: "r".repeat(22),
+    });
+    const parts = (await splitMessage(doc(words), to))!;
+    expect(parts.length).toBeGreaterThan(1);
+    const state: RemoteMessage = {
+      type: "state",
+      current: "a/1",
+      index: 0,
+      total: 1,
+      title: "Forged",
+      docLink: null,
+      docLinkTooLong: false,
+      level: "auto",
+    };
+    const done = (id: string): RemoteMessage => ({ type: "done", request: "AskAskAskAsk", to: id });
+    const phone = randomId();
+    const forged = [doc("x"), ...parts, state, done(to)];
+    const frames = await Promise.all(
+      forged.map((m, i) => encrypt(control, m, { sender: phone, counter: i + 1 })),
+    );
+    await reader.feed(...frames);
+    expect(reader.got).toEqual([]);
+    expect(reader.unsigned).toHaveBeenCalledTimes(forged.length);
+    // Another agent's answer says nothing about this one's.
+    await reader.feed(await encrypt(control, done(randomId()), { sender: phone, counter: 99 }));
+    expect(reader.unsigned).toHaveBeenCalledTimes(forged.length);
+
+    const signed = await Promise.all(
+      parts.map((part, i) => encrypt(control, part, { sender, counter: i + 1 }, signer)),
+    );
+    await reader.feed(...signed);
+    expect(reader.got).toEqual([[doc(words), null]]);
+  });
+
+  test("a link without the state key cannot check a signature, and its agent works as before", async () => {
+    const { agent, control, join } = await room();
+    const reader = await join("agent", agent, null);
+    const done: RemoteMessage = { type: "done", request: "AskAskAskAsk", to: reader.conn.id };
+    await reader.feed(await encrypt(control, done, { sender: randomId(), counter: 1 }));
+    expect(reader.got).toEqual([[done, null]]);
   });
 
   test("the client refuses to send what is about the comments under the control key", async () => {
