@@ -20,6 +20,7 @@ import {
   setAgendaSlide,
   setPresentFrame,
   setSectionProgress,
+  setSlideTone,
   type PresentFrame,
 } from "./presentChrome";
 import type { ThemeChoice } from "./theme";
@@ -78,6 +79,7 @@ export function appCommands({
   frame,
   agenda,
   sectionProgress,
+  slideTone,
   resolved,
   setLevel,
   locale,
@@ -119,6 +121,7 @@ export function appCommands({
   frame: PresentFrame;
   agenda: boolean;
   sectionProgress: boolean;
+  slideTone: boolean;
   resolved: string;
   setLevel: (level: LevelOption) => void;
   locale: Locale;
@@ -219,6 +222,10 @@ export function appCommands({
     sectionProgress
       ? { id: "progress-off", label: m.cmd_progress_off(), run: () => setSectionProgress(false) }
       : { id: "progress-on", label: m.cmd_progress_on(), run: () => setSectionProgress(true) },
+    // Here too, so a presenter can switch it during the talk (decision 209).
+    slideTone
+      ? { id: "tone-off", label: m.cmd_tone_off(), run: () => setSlideTone(false) }
+      : { id: "tone-on", label: m.cmd_tone_on(), run: () => setSlideTone(true) },
     {
       id: "level-auto",
       label: m.level_command({ level: m.level_auto_resolved({ resolved }) }),
