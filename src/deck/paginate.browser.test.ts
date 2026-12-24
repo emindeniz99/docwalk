@@ -441,7 +441,7 @@ describe("pagination properties", () => {
     fc.integer({ min: 0, max: NOTES - 1 }),
   );
   const wide: fc.Arbitrary<Wide> = fc.oneof(
-    { weight: 4, arbitrary: fc.constant([]) },
+    { weight: 4, arbitrary: fc.constant<Wide>([]) },
     { weight: 1, arbitrary: fc.array(fc.integer({ min: 0, max: 34 }), { maxLength: 12 }) },
     { weight: 1, arbitrary: fc.constant("all" as const) },
   );
