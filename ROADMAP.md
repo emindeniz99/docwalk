@@ -1055,6 +1055,15 @@ smallest first; each needs a failing test before code:
   to the tone, beside a screen reader or at all; Safari on a Mac or iPhone,
   its silent switch included; Firefox with a sound card; a tone for the
   map's frames.
+- Front matter, built 2026-12-24 on `feat/front-matter` (decision 217,
+  merged; the row waits for the owner): a YAML block at the top of a file is
+  a table in the document view and on the map's first frame, and no slide.
+  Tests: `src/sectioning/frontMatter.test.ts` (51, two properties),
+  `src/shell/frontMatterView.browser.test.ts` (7),
+  `e2e/front-matter.spec.ts` (4, three engines). Open: a mapping in braces or
+  with `?` keys stays Markdown, a URL in a value is no link (GitHub makes
+  it one), and Monaco does not mute the block. The folder deck
+  (`feat/folder-deck`) has to cut the block off each file it joins.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
