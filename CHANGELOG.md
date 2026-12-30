@@ -36,8 +36,13 @@ The first release.
   bar that hides when idle and stays while the connection is down.
 - Export to PDF, a single self-contained HTML file, PowerPoint and PNG images.
   On a stalled connection an export waits 5 s for a font or an image, goes on
-  without it and says so. It also says when a file lacks pictures that the
-  slides show.
+  without it and says so. The HTML file, PowerPoint and PNG images carry
+  the pictures the slides show, up to 25 MB for each file. A remote one is in
+  it once you have loaded it and if its host lets the page read it. A note
+  says when one is left out.
+- Export › Slide numbers on PNG images writes `n / total` on each image. It
+  is off by default. Cancel stops a PNG export, and no image is saved then:
+  they download together once all are drawn.
 - An image that does not answer holds the slides for 5 s at most. Its place
   says "Loading image…", and the pages are cut again once it comes.
 - Speaker notes: the HTML comments of a section show under the current
@@ -101,6 +106,14 @@ The first release.
   the first. Off by default, and kept in the address as `?loop=on`. Going
   back from the first slide stays there. The presenter window offers the
   first slide after the last.
+- Advance on a timer, for a screen that runs unattended: with More actions ›
+  Advance slides, or in the palette, each presented slide stays 10, 20, 30 or
+  60 seconds. The address keeps it as `?advance=<seconds>`, from 5 to 600.
+  Pause in the presenting bar holds it. Off by default.
+- A dropped zip file is imported, as "Import zip…" in the Files menu does.
+  While you present, a notice names that menu item instead.
+- A phone remote joined with a link from an older docwalk says why it shows no
+  countdown.
 - While you present slides or the map, a mouse cursor that stays still for
   three seconds disappears, on follow screens too; move the mouse and it is
   back.
@@ -277,8 +290,16 @@ The first release.
 - An SVG that has a shape but no size, as many drawing tools write it, no
   longer hides the text below it. It fills the slide's width and was measured
   at 300 by 150 pixels, so the rest ran off the slide with no note.
-- The document view scales a picture wider than its column to the column, as
-  GitHub does. A large screenshot used to widen the page.
+- A picture wider than the slide or the document's column is scaled to it, as
+  on GitHub, in tables too. A large screenshot was cut off at the slide's edge
+  and widened the document's page.
+- A link to another site opens in a new tab. A click during a talk used to
+  replace docwalk, and the talk with it.
+- The presenter window no longer shows a new note beside the old slide.
+- The presenting bar hides again while a notice about a new version waits.
+- A frame of the map without a heading has a name for screen readers.
+- A sketch converted before its font arrived is measured again when the font
+  comes, unless you have edited it.
 - PNG images and PowerPoint slides show the alt text of a picture that is
   not there. A remote picture you had not loaded left an empty box, a broken
   one left nothing.

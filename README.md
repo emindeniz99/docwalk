@@ -109,7 +109,8 @@ lists every settled design decision.
   presenter window shows the laser and marks too. Nothing a follower does
   reaches you or other followers.
 - Loop the deck (More actions, or `?loop=on` in the address) for a screen in
-  a lobby: forward from the last slide shows the first.
+  a lobby: forward from the last slide shows the first. Advance slides
+  (More actions, or `?advance=20`) changes them on a timer, with a Pause.
 - Export to PDF through the print view, to one self-contained HTML file, to
   a PowerPoint file, or to a PNG per slide. A PowerPoint slide is a picture
   with the slide's title; its text cannot be edited. Download PowerPoint

@@ -260,8 +260,8 @@ Later rounds:
 - Remote links made before decision 117 carry no `p=` (the presenter's
   public state key), so a phone or agent that joined with one shows no
   countdown and never says hello again (118) until the presenter shares a new
-  link. Nothing in code can repair an old link; the presenter window could
-  say so when such a remote joins.
+  link. Nothing in code can repair an old link; the
+  phone says so (252), an agent does not.
 - Workspace: no fallback for Safari before 26 (no `createWritable`) or
   private windows; the panel stays hidden there (decision 89). A rename or
   move made on disk, outside docwalk, does not carry comments and sketches:
@@ -340,9 +340,7 @@ Later rounds:
   heading, and under `auto` Pandoc's rule counts a comment as content. Only Print with
   speaker notes carries them out of the app (decision 114); they show
   Markdown as plain text and are not private: the document text carries
-  them in every share link and room (decision 121). For up to 250 ms after an
-  edit the presenter window can show a new note beside the old slide (read in
-  the code on 2026-12-30, not reproduced).
+  them in every share link and room (decision 121).
 - Countdown, pacing bar and wake lock (decision 80): the target cannot change
   while it runs (Reset, then a new value, restarts the clock), and the
   countdown ends when the presenter window closes. The real wake lock is
@@ -368,11 +366,7 @@ Later rounds:
   fitted at the 0.75 floor still scrolls sideways; a double-click that
   selects a word in code or a table opens the view on its first click; the
   view is not in any export, and the presenter window shows no focus view
-  (decisions 88 and 106). Clear in the code view disables itself while
-  focused, so focus falls to the page and Escape no longer closes the view. A
-  blocked image in the table view keeps its load button, a tab stop that
-  loads nothing there (read from `cleanCopy` in `src/deck/focus.ts`, not
-  tested); the code view drops that button since 2026-11-13.
+  (decisions 88 and 106).
 - Mirrored focus views (decision 106): a table split differently on two
   screens can open a different part of it on the follower; a follower that
   has not loaded the image opens nothing.
@@ -527,9 +521,14 @@ Later rounds:
   owner): a list of drafts in place of the one slot. Tests:
   `src/share/draft.browser.test.ts`, `e2e/drafts.spec.ts` (three engines).
   Open:
-  - Deleting a draft leaves its comments and saved marks in the browser. Two
-    drafts can share them (after a paste over a whole draft, or two tabs on
-    one draft), so a delete has to ask who else uses the key.
+  - Deleting a draft leaves its comments, saved marks and map layout in the
+    browser, and that stays so (looked at on 2026-12-30). A draft has no
+    identity of its own: they are filed under the document it was typed into,
+    which is the sample, a link, an address or a file, and which can be opened
+    again. Every paste over the sample shares the sample's key, and the
+    sketches of all pasted texts share the key `paste`. A rule for deleting
+    them needs a key for each draft first, which changes row 65: the owner's
+    call.
   - An agent that rewrites most of a document on each write leaves a draft of
     each version, and 30 drafts is the limit.
   - The slot of before (`docwalk.draft`) is still read, for old browsers'
@@ -540,20 +539,6 @@ Later rounds:
     Chromium's touch input; Playwright cannot swipe in WebKit or Firefox.
 
 - Left open by the third bug hunt of 2026-12-24 (`fix/bug-hunt-3`):
-  - A link to another site opens in docwalk's own tab, on slides, in the
-    document view, on the map and on follow screens, and ends the talk
-    (present, click `[x](https://example.com/)`). A new tab would keep it; the
-    owner's call (decision 232).
-  - The HTML file leaves out each picture, docwalk's own and remote ones the
-    reader loaded, and PowerPoint and the PNG images leave out the loaded
-    remote ones. Since 2026-12-30 the menu says so (243). A slide that
-    overflowed because of the picture keeps its "Does not fit" note. Putting
-    pictures into the file needs a size limit and, for remote ones, a host
-    that allows it.
-  - A picture wider than a slide (a 2,880 px screenshot) is not scaled: the
-    slide says "1728 px too wide" and scrolls, and a PDF or a PNG shows its
-    left part. GitHub scales it. Rule 3 forbids a global shrink; a picture
-    scaled to the slide's width, as a diagram is, needs a decision.
   - `![x](data:image/png;base64,…)` shows its alt text and a broken picture:
     GitHub's schema drops the address. GitHub shows none either, but rows 222
     and 223 speak of `data:` pictures as if they loaded.
@@ -561,6 +546,21 @@ Later rounds:
     (decision 235).
   - Right-to-left text (decision 234): table cells, the outline, the
     breadcrumb, the agenda and both editors keep the left-to-right order.
+
+- Left open by the round of 2026-12-30 (rows 245 to 252, on
+  `feat/roadmap-round-2`; they wait for the owner):
+  - By hand: a `.pptx` with pictures in PowerPoint, the browser's question
+    about many downloads after a PNG export, a real full screen that ends
+    because a link opened a tab, a real zip from a file manager, and a screen
+    reader on "Opens in a new tab".
+  - An export reads each remote picture from its host again. The host gets no
+    cookie and no address of the page, but it does learn docwalk's origin.
+  - The HTML file still names the host of a loaded picture in an attribute
+    (`data-docwalk-label`), without its address.
+  - Another project on docwalk's own origin, such as a second GitHub Pages site
+    of the same account, still opens in the same tab (245).
+  - A table row with eight or more wide pictures is still too wide, and says so
+    (246).
 
 ## Next up
 
@@ -624,8 +624,7 @@ Suggested steps:
      step 3's zoom-out key centres it.
    - In Turkish at 1440 px the header takes two rows with three view choices
      (143). On a phone the choices are icons.
-   - A frame with no heading (content above the first heading, a document with
-     no headings) has no accessible name. Diagrams keep Mermaid's natural size
+   - Diagrams keep Mermaid's natural size
      and are not fitted as on a slide.
    - Fixed in step 3 (146): when the diagram code failed to load, the figure
      stayed empty with no note in the deck, the document view and the map.
@@ -1040,8 +1039,10 @@ smallest first; each needs a failing test before code:
   view at another Fit and cut its pages elsewhere than the presenter (up to
   27 of 42 pages). Two waits without a limit, found
   beside decision 221, ended on 2026-12-30: Excalifont in the sketch dialog
-  has the deck's 5 s, an exporter's code 30 s (243). Open: a sketch converted
-  in the fallback font is not measured again when Excalifont comes.
+  has the deck's 5 s, an exporter's code 30 s (243). An unedited
+  sketch converted in the fallback font is measured again when Excalifont
+  comes. Open: labels with letters outside basic Latin, and a sketch closed
+  before the font came.
 - An image that never answered kept the deck closed, fixed 2026-12-24 on
   `fix/image-wait` (decision 223; the row waits for the owner). Open: an image
   loaded with a click on its slide still changes no page breaks (since
@@ -1117,7 +1118,7 @@ smallest first; each needs a failing test before code:
   ISO/IEC 29500 schemas, python-pptx and LibreOffice by hand. Open: nobody
   opened a file in PowerPoint, Keynote or Google Slides; how PowerPoint's
   outline, accessibility checker and "use destination theme" treat the title
-  above the slide; a Cancel for the PNG export.
+  above the slide.
 - Slide tone and idle cursor, built 2026-12-23 on `feat/presenter-polish`
   (decisions 209 and 210, merged; the rows wait for the owner): an
   opt-in tone on each slide change while presenting, from C4 on the first
@@ -1133,11 +1134,10 @@ smallest first; each needs a failing test before code:
 - Loop the deck, built 2026-12-24 on `feat/pdf-notes-loop` (decision 241;
   the row waits for the owner): `?loop=on`, More actions and the palette.
   Tests: `src/deck/loop.browser.test.ts`, `e2e/loop.spec.ts` (three
-  engines) and one swipe in `e2e/swipe.spec.ts`. Open: a lobby screen that
-  runs unattended also needs the slides to advance on a timer, which docwalk
-  has not: a time per slide, a pause a visitor can reach (WCAG 2.2.2), what
-  a diagram tour or a black screen does to the timer, and full screen after
-  a restart, which browsers allow only after a click or a key. Nobody has
+  engines) and one swipe in `e2e/swipe.spec.ts`. Slides
+  advance on a timer since 2026-12-30 (251). Open: a time for each slide;
+  full screen after a restart, which browsers allow only after a click or a
+  key; the comments chip beside Pause in a narrow bar, not measured. Nobody has
   left a loop running for a day.
 - Speaker notes in exports, checked 2026-12-24 on the same branch (decision
   240; the row waits for the owner): the PowerPoint file had them since row
@@ -1318,7 +1318,7 @@ then code.
      `src/export/export.browser.test.ts`, 2 in
      `src/export/ExportMenu.browser.test.ts`, and the footer test in
      `e2e/export.spec.ts` now covers the cover and a reload.
-   - Left open, the owner's call: numbers on the PNGs.
+   - Numbers on the PNGs: built 2026-12-30, off by default (250).
    - Not verified: Firefox's outline, which needs its tagged output (on by
      default from Firefox 158, bug 2021819; the test setup has 157, and
      Playwright prints PDFs in Chromium only), and how Firefox reads
