@@ -53,15 +53,17 @@ export interface ClonedPage {
 }
 
 /**
- * On a copy's `<img>`: the deck shows this picture. An export that cannot put it in its file says
- * so (decision 221). The deck's own page is asked, since a copy may not have loaded it yet.
+ * On a copy's `<img>`: the deck shows this picture, and the value is the address it shows, after a
+ * `<picture>` or a `srcset` has chosen. An export puts that picture in its file, or says it did
+ * not (decisions 221 and 248). The deck's own page is asked, since a copy may not have loaded it
+ * yet.
  */
 export const SHOWN_PICTURE = "data-docwalk-shown";
 
 function markShownPictures(page: HTMLElement, copy: HTMLElement): void {
   const copies = copy.querySelectorAll("img");
   page.querySelectorAll("img").forEach((img, i) => {
-    if (isLoadedImage(img)) copies[i]?.setAttribute(SHOWN_PICTURE, "");
+    if (isLoadedImage(img)) copies[i]?.setAttribute(SHOWN_PICTURE, img.currentSrc);
   });
 }
 

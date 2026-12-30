@@ -52,9 +52,9 @@ export interface ExportOptions {
   onMissing?: () => void;
   /**
    * Called, perhaps more than once, when a picture the deck shows is not in the file
-   * because this kind of file does not carry it (decision 221): the HTML file carries
-   * none, PowerPoint and the PNG images none from another host. Its alt text stands
-   * there, and exporting again changes nothing.
+   * and exporting again changes nothing (decisions 243 and 248): its host does not let
+   * it be read, it is neither a raster picture nor an SVG, or it would take the file
+   * past its limit. Its alt text stands there.
    */
   onLeftOut?: () => void;
 }

@@ -1,11 +1,13 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { docLink, ready } from "./helpers";
 
 /**
- * An export whose file lacks a picture the deck shows says so (decision 221's idea). The HTML
- * file carries none of the deck's pictures, and PowerPoint and the PNG images none from another
- * host. The alt text stands there, and the menu said "Downloaded" with no word about it, so the
- * reader forwarded a file they took to be whole.
+ * The exported files carry the pictures the deck shows (decision 248), and say when one is not
+ * there (243): the alt text stands in its place, and a reader who is not told forwards a file they
+ * take to be whole. A remote picture is read a second time for the file, which its host may refuse,
+ * and one the reader never loaded is never asked for. Only here does the app's own
+ * Content-Security-Policy stand between the export and that read.
  */
 
 const LEFT_OUT =
@@ -17,6 +19,7 @@ const PIXEL = Buffer.from(
   "base64",
 );
 const picture = { contentType: "image/png", body: PIXEL };
+const DATA_URL = `data:image/png;base64,${PIXEL.toString("base64")}`;
 const ALT = "Queue length by hour";
 const OWN = `## Chart\n\n![${ALT}](/chart.png)\n`;
 const REMOTE = `## Chart\n\n![${ALT}](https://pictures.example/chart.png)\n`;
@@ -37,9 +40,13 @@ async function exportAs(page: Page, item: string) {
 async function download(page: Page, item: string) {
   const file = page.waitForEvent("download", { timeout: 20_000 });
   await exportAs(page, item);
-  await file;
+  const saved = await file;
   await expect(status(page)).toContainText(/^Downloaded /, { timeout: 15_000 });
+  return saved;
 }
+
+/** The whole status of a file export that left nothing out. */
+const PLAIN = /^Downloaded [^.]+(\.(html|pptx))?\.$/;
 
 const shown = (page: Page) =>
   expect
@@ -50,9 +57,18 @@ const shown = (page: Page) =>
     )
     .toBe(true);
 
-/** The reader loads the remote picture with a click, and the deck shows it. */
-async function loadRemote(page: Page) {
-  await page.route("https://pictures.example/**", (route) => route.fulfill(picture));
+/**
+ * The reader loads the remote picture with a click, and the deck shows it. A host that is not
+ * `readable` lets an `<img>` show its picture and no page read it.
+ */
+async function loadRemote(page: Page, { readable = true } = {}) {
+  await page.route("https://pictures.example/**", (route) =>
+    route.fulfill(
+      readable
+        ? picture
+        : { ...picture, headers: { "access-control-allow-origin": "https://elsewhere.example" } },
+    ),
+  );
   await ready(page, docLink(REMOTE));
   await onSlide(page)
     .getByRole("button", { name: /^Load image/ })
@@ -75,35 +91,63 @@ const printed = (page: Page) =>
     )
     .toBe(1);
 
-test("the HTML file leaves out docwalk's own picture, and the menu says so", async ({ page }) => {
+test("the HTML file carries docwalk's own picture, so nothing is said", async ({ page }) => {
   await page.route("**/chart.png", (route) => route.fulfill(picture));
   await ready(page, docLink(OWN));
   await shown(page);
-  await download(page, "Download HTML");
-  await expect(status(page)).toContainText(LEFT_OUT);
-  // Exporting again would not bring the picture, so it does not ask for that.
-  await expect(status(page)).not.toContainText(LATE);
+  const file = await download(page, "Download HTML");
+  expect(await readFile(await file.path(), "utf8")).toContain(`src="${DATA_URL}"`);
+  await expect(status(page)).toHaveText(PLAIN);
 });
 
 for (const item of FILES) {
-  test(`${item}: a remote picture the reader loaded is left out, and the menu says so`, async ({
+  test(`${item}: a remote picture the reader loaded goes into the file, read without a referrer`, async ({
     page,
   }) => {
     await loadRemote(page);
+    const reads: (string | undefined)[] = [];
+    page.on("request", (request) => {
+      if (request.url().startsWith("https://pictures.example/"))
+        reads.push(request.headers()["referer"]);
+    });
+    const file = await download(page, item);
+    await expect(status(page)).toHaveText(PLAIN);
+    // One read of the picture's bytes, and the host is not told the page.
+    expect(reads).toEqual([undefined]);
+    if (item !== "Download HTML") return;
+    const html = await readFile(await file.path(), "utf8");
+    expect(html).toContain(`src="${DATA_URL}"`);
+    // The host's name stays in the label of the frame round a loaded picture; no address does.
+    expect(html).not.toContain("//pictures.example");
+  });
+
+  test(`${item}: a remote picture whose host does not let it be read is left out, and the menu says so`, async ({
+    page,
+  }) => {
+    await loadRemote(page, { readable: false });
     await download(page, item);
     await expect(status(page)).toContainText(LEFT_OUT);
     await expect(status(page)).not.toContainText(LATE);
   });
 
-  test(`${item}: a picture the deck does not show is not missed`, async ({ page }) => {
+  test(`${item}: a picture the deck does not show is neither asked for nor missed`, async ({
+    page,
+  }) => {
     // One blocked and never loaded, one that is broken: the deck shows neither.
     await page.route("**/gone.png", (route) => route.fulfill({ status: 404, body: "" }));
+    let asked = 0;
+    await page.route("https://pictures.example/**", (route) => {
+      asked++;
+      return route.fulfill(picture);
+    });
     await ready(
       page,
       docLink("## Chart\n\n![Blocked](https://pictures.example/a.png)\n\n![Gone](/gone.png)\n"),
     );
     await download(page, item);
-    await expect(status(page)).toHaveText(/^Downloaded [^.]+(\.(html|pptx))?\.$/);
+    await expect(status(page)).toHaveText(PLAIN);
+    // Rules 5 and 8: an export asks a host for nothing the reader has not.
+    expect(asked).toBe(0);
   });
 }
 
@@ -113,7 +157,7 @@ for (const item of ["Download PNG images", "Download PowerPoint"]) {
     await ready(page, docLink(OWN));
     await shown(page);
     await download(page, item);
-    await expect(status(page)).toHaveText(/^Downloaded [^.]+(\.pptx)?\.$/);
+    await expect(status(page)).toHaveText(PLAIN);
   });
 }
 
@@ -157,9 +201,7 @@ test("PNG: a picture that cannot be fetched into the image is reported", async (
 
 test("a late font and a picture the file cannot carry are both said", async ({ page }) => {
   await page.route(/\.woff2$/, () => new Promise<void>(() => undefined));
-  await page.route("**/chart.png", (route) => route.fulfill(picture));
-  await ready(page, docLink(OWN));
-  await shown(page);
+  await loadRemote(page, { readable: false });
   await download(page, "Download HTML");
   await expect(status(page)).toContainText(LEFT_OUT);
   await expect(status(page)).toContainText(LATE);

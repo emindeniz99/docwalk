@@ -5,6 +5,7 @@ import { downloadBlob } from "./download";
 import "./export.css";
 import { slideFileName } from "./filename";
 import { buildPage, imagesReady, sameOrigin, slidePlaces } from "./pages";
+import { pictureEmbedder } from "./pictures";
 import type { ExportOptions, ExportSlide } from "./types";
 
 /** A 1x1 transparent GIF: what a refused image renders as. */
@@ -64,11 +65,14 @@ function spellOutMissing(page: HTMLElement): void {
  * next one. Each slide is mounted off-screen at deck size, so it renders
  * exactly as on the stage, then drawn with modern-screenshot. Fonts are
  * passed in as `data:` URLs from the app's own origin, so the library never
- * reads stylesheets or fetches on its own.
+ * reads stylesheets or fetches on its own, and the pictures the deck shows go
+ * in the same way (decision 248). With `asFiles`, each image is a file of its
+ * own (PNG images), with its own picture limit.
  */
 export async function* slidePictures(
   options: ExportOptions,
   onSlide?: PngHooks["onSlide"],
+  asFiles = false,
 ): AsyncGenerator<{ slide: ExportSlide; blob: Blob }> {
   const total = options.slides.length;
   const text = options.slides.map((s) => s.element.textContent ?? "").join("\n");
@@ -83,9 +87,12 @@ export async function* slidePictures(
   document.body.append(host);
   // No footer: an image goes into other decks, and its file name keeps its place (decision 181).
   const places = slidePlaces(options.slides);
+  const pictures = pictureEmbedder(options);
   try {
     for (const [i, slide] of options.slides.entries()) {
       onSlide?.(i + 1, total);
+      if (asFiles) pictures.newFile();
+      await pictures.embed(slide.element);
       const page = buildPage(document, slide, places[i] ?? null, options, sameOrigin);
       host.replaceChildren(page);
       await slideFonts(page);
@@ -121,7 +128,7 @@ export async function exportPng(options: ExportOptions, hooks: PngHooks = {}): P
   const total = options.slides.length;
   const save = hooks.save ?? ((file: PngFile) => downloadSequentially(file));
   const files: PngFile[] = [];
-  for await (const { slide, blob } of slidePictures(options, hooks.onSlide)) {
+  for await (const { slide, blob } of slidePictures(options, hooks.onSlide, true)) {
     const file = { name: slideFileName(files.length + 1, total, slide.address), blob };
     files.push(file);
     await save(file);
