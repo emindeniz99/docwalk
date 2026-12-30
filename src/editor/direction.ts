@@ -89,9 +89,11 @@ export function rightToLeftLines(lines: readonly string[]): number[] {
   const starts = [0];
   for (const line of lines) starts.push(starts.at(-1)! + line.length + 1);
   const code = codeBlocks(markdownLanguage.parser.parse(text), 0, text.length);
+  // Lines and blocks both come in order: a long document has thousands of each.
+  let next = 0;
   return found.filter((n) => {
-    const from = starts[n - 1]!;
-    const to = starts[n]! - 1;
-    return !code.some((block) => block.from <= to && block.to >= from);
+    while (next < code.length && code[next]!.to < starts[n - 1]!) next++;
+    const block = code[next];
+    return !block || block.from > starts[n]! - 1;
   });
 }
