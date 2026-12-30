@@ -51,7 +51,8 @@ Elapsed clock that reads the bridge's `startedAt` (80). Code: `Countdown`,
 rendered. docwalk shows one instead of clipping or shrinking (19).
 
 **Diagram focus**: the mode a click on a Mermaid diagram opens: fit, zoom,
-pan, reset, fullscreen, pen and laser (3, 28, 29).
+pan, reset, fullscreen, pen and laser (3, 28, 29), and a list of the
+diagram's links (253).
 
 **Diagram tour**: stepping through a diagram's nodes in the diagram focus
 view. The steps form a path, the last one current; it belongs to the open
@@ -112,7 +113,8 @@ or the arrow keys). Only moved frames have a place; a moved frame leaves its
 slot in the column empty, and a frame that would cover an earlier one sits
 below it. It lives in this browser's IndexedDB (`docwalk-map`) under the
 document key comments use, and never reaches the Markdown, the link, the
-room or an export. Reset layout puts every frame back (158). Code:
+room or an export. It follows a workspace file through a rename or move (260).
+Reset layout puts every frame back (158). Code:
 `placeFrames`, `src/map/savedLayout.ts`, `layoutStore.ts`.
 
 **Line mark**: the fill and bar on a code line that the viewer clicked in a
@@ -219,7 +221,8 @@ words stay for screen readers (188, 194). Code: `sectionProgress`,
 the link as `?sections=<id>,<id>`. With none, or with every section
 picked, the deck shows the whole document. The deck and what reads it
 (outline, palette, overview, presenter list, exports) hold the picked
-sections only; document mode and the editor keep the whole file (100).
+sections only; document mode and the editor keep the whole file (100). A
+share link can carry the choice (271).
 Code: `applySelection`, `SectionPicker`.
 
 **Sketch**: a Mermaid diagram converted into an editable Excalidraw drawing
@@ -236,9 +239,10 @@ to and import from (55). The share link carries the same JSON.
 the grid button; Enter jumps to a slide. It replaces reveal.js's own
 overview. Code: `SlideOverview`.
 
-**Slide tone**: the soft tone on each slide change while presenting, higher
-the further the slide is in the deck. Off by default; the switch is this
-browser's (209). Code: `useSlideTone`, `toneHz`.
+**Slide tone**: the soft tone on each slide change while presenting, and on
+each change of frame while the map is presented (257), higher the further the
+slide or frame is along. Off by default; the switch is this browser's (209).
+Code: `useSlideTone`, `useFrameTone`, `toneHz`.
 
 **Speaker note**: an HTML comment in a section, shown in the presenter
 window under the current slide of that section. Tool directives such as
