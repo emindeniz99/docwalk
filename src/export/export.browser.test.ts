@@ -6,6 +6,10 @@ import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import fontUrl from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 import type { SavedStroke } from "../annotate/savedMarks";
+import { SHOWN_PICTURE } from "../deck/controller";
+import { buildSlide } from "../deck/slides";
+import { loadBlockedImage } from "../render/remoteImages";
+import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { inlineFonts, sameOriginRules } from "./css";
 import { ExportMenu } from "./ExportMenu";
 import { EXPORT_CSP, exportHtml } from "./html";
@@ -127,6 +131,23 @@ describe("exportHtml", () => {
       expect(img.classList.contains("docwalk-blocked-image")).toBe(true);
       expect(img.hasAttribute("src") || img.hasAttribute("data-docwalk-src")).toBe(false);
     }
+  });
+
+  // The file is forwarded to people who never saw the document, so it names no host that the
+  // reader's pictures come from: not on the blocked placeholder, not after a click loaded one.
+  test("names no picture's host, whether the picture was blocked or loaded", async () => {
+    const markdown =
+      "## P\n\n![Chart](https://blocked-host.invalid/a.png)\n\n![](https://bare-host.invalid/b.png)\n\n" +
+      "![Photo](https://clicked-host.invalid/c.png)\n\n![Shown](https://shown-host.invalid/d.png)\n";
+    const element = buildSlide(sectionize(parseMarkdown(markdown)).sections[0]!);
+    const [, , clicked, shown] = element.querySelectorAll("img");
+    loadBlockedImage(clicked!);
+    loadBlockedImage(shown!);
+    // As `clonePages` marks what the deck shows; the read of it fails here, as the host is none.
+    shown!.setAttribute(SHOWN_PICTURE, shown!.src);
+    const { doc, text } = await parseExport(deck({ address: "p/1", title: "P", element }));
+    expect(doc.querySelectorAll("img")).toHaveLength(4);
+    expect(text).not.toMatch(/-host\.invalid/);
   });
 
   test("an image the deck still waits for says nothing about loading in a file, where nothing loads (decision 223)", async () => {

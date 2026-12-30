@@ -3,7 +3,7 @@ import { isBoardAddress } from "../annotate/board";
 import { marksOverlay } from "../annotate/markSvg";
 import { SHOWN_PICTURE } from "../deck/controller";
 import { unmarkFocusTargets } from "../deck/focusTargets";
-import { inTime, unframeLoading } from "../deck/measure";
+import { inTime, unfillPicture, unframeLoading } from "../deck/measure";
 import { rewriteCssUrls } from "./cssText";
 import { openHere } from "../render/externalLinks";
 import { SOURCE_LINE_ATTR } from "../render/sourceLine";
@@ -139,6 +139,9 @@ export function prepareSlide(el: HTMLElement, policy: ResourcePolicy): HTMLEleme
     for (const attr of ["tabindex", "role", "aria-label", "data-source"])
       host.removeAttribute(attr);
   }
+  // A blocked picture's placeholder words name its host, and only the app's CSS reads them.
+  for (const frame of el.querySelectorAll("[data-docwalk-label]"))
+    frame.removeAttribute("data-docwalk-label");
   for (const img of el.querySelectorAll("img")) {
     // The export waits for the image itself and says what did not come (decision 221).
     unframeLoading(img);
@@ -155,6 +158,7 @@ export function prepareSlide(el: HTMLElement, policy: ResourcePolicy): HTMLEleme
       img.removeAttribute("src");
       img.classList.add("docwalk-blocked-image");
     }
+    if (!img.hasAttribute("src")) unfillPicture(img);
   }
   for (const style of el.querySelectorAll("style")) {
     style.textContent = rewriteCssUrls(style.textContent ?? "", document.baseURI, policy);
@@ -368,6 +372,7 @@ export async function imagesReady(root: HTMLElement): Promise<boolean> {
         img.hasAttribute(SHOWN_PICTURE) && img.hasAttribute("src") && img.naturalWidth === 0;
       if (ended && !failed) return true;
       img.removeAttribute("src");
+      unfillPicture(img);
       img.classList.add("docwalk-blocked-image");
       return false;
     }),

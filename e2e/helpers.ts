@@ -48,6 +48,20 @@ export async function ready(page: Page, path = "/") {
 export const docLink = (markdown: string) =>
   `/#doc=${deflateRawSync(Buffer.from(markdown, "utf8")).toString("base64url")}`;
 
+/** Counts the decks built from now on. */
+export async function countBuilds(page: Page) {
+  await page.evaluate(() => {
+    const host = document.querySelector(".docwalk-deck-host") as HTMLElement;
+    host.dataset["builds"] = "0";
+    new MutationObserver((records) => {
+      const added = records.flatMap((r) => [...r.addedNodes]).length;
+      host.dataset["builds"] = String(Number(host.dataset["builds"]) + added);
+    }).observe(host, { childList: true });
+  });
+  return () =>
+    page.locator(".docwalk-deck-host").evaluate((el: HTMLElement) => Number(el.dataset["builds"]));
+}
+
 /**
  * Replaces the editor's text the way a paste does (one input event, no
  * key-by-key auto-indent). The selection is deleted first: in Firefox,

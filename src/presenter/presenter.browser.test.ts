@@ -260,6 +260,52 @@ describe("presenter view", () => {
     }
   });
 
+  // The window cuts its own pages, and can cut them otherwise than the audience: a picture the
+  // reader loaded there (decision 268), or "always load". The audience then names a page that
+  // this window does not have, and "No preview" would leave the presenter blind mid-talk.
+  test("shows the section's nearest page for a page its own cuts lack, and none for an unknown section", async () => {
+    const list = Array.from({ length: 30 }, (_, i) => `- ${i}`).join("\n");
+    const markdown = `# Notes\n\nIntro.\n\n## Alpha\n\n${list}\n\n## Beta\n\nText B.\n`;
+    const [cover, alpha, beta] = sectionize(parseMarkdown(markdown), "auto").sections.map(
+      (s) => s.id,
+    );
+    const channel = fakeChannel({ answersHellos: true });
+    const el = renderView(channel.factory);
+    const state = (current: string, addresses: string[]) => ({
+      type: "state",
+      markdown,
+      level: "auto",
+      current,
+      addresses,
+      startedAt: Date.now(),
+    });
+    // The window builds two pages of Alpha; the audience's build has four.
+    const addresses = [`${cover}/1`, ...[1, 2, 3, 4].map((n) => `${alpha}/${n}`), `${beta}/1`];
+    const lastItem = (cls: string) =>
+      el.querySelector(`.${cls} .docwalk-presenter-canvas li:last-child`)?.textContent;
+    const none = (cls: string) =>
+      el.querySelector(`.${cls} .docwalk-presenter-empty`)?.textContent ?? "";
+    await channel.deliver(state(`${alpha}/3`, addresses));
+    await expect.poll(() => lastItem("docwalk-presenter-current")).toBe("29");
+    expect(lastItem("docwalk-presenter-next")).toBe("29");
+    // The page the room is on keeps its own number.
+    expect(caption(el, "docwalk-presenter-current")).toBe("Alpha (3)");
+    expect(caption(el, "docwalk-presenter-next")).toBe("Alpha (4)");
+    expect(none("docwalk-presenter-current")).toBe("");
+    const names = () => [...el.querySelectorAll('[role="option"] bdi')].map((o) => o.textContent);
+    // The list has its last names once the whole document is built.
+    await expect.poll(names).toEqual(["Notes", "Alpha", "Alpha", "Alpha", "Alpha", "Beta"]);
+
+    // A page it has is that page, not a later or an earlier one.
+    await channel.deliver(state(`${alpha}/1`, addresses));
+    await expect.poll(() => caption(el, "docwalk-presenter-current")).toBe("Alpha");
+    expect(lastItem("docwalk-presenter-current")).not.toBe("29");
+
+    await channel.deliver(state("nowhere/2", ["nowhere/2", "nowhere/3"]));
+    await expect.poll(() => none("docwalk-presenter-current")).toBe("No preview for this slide.");
+    expect(none("docwalk-presenter-next")).toBe("No preview for this slide.");
+  });
+
   test("renders Mermaid diagrams in the previews, as the audience sees them", async () => {
     const markdown =
       "# Flows\n\nIntro.\n\n## Pipeline\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";

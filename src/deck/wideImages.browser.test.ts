@@ -281,3 +281,109 @@ describe("a picture in the document view", () => {
     expect(width).toBeLessThan(600);
   });
 });
+
+/**
+ * A picture that is all a slide holds fills the room there (decision 269): a small chart sat in
+ * a corner of an empty slide, too small to read from the back of a room.
+ */
+describe("a picture that stands alone on a slide", () => {
+  /** The room under the picture, down to the foot of the slide body. */
+  const spare = (body: HTMLElement) =>
+    body.clientHeight -
+    (body.lastElementChild!.getBoundingClientRect().bottom -
+      body.getBoundingClientRect().top +
+      Number.parseFloat(getComputedStyle(body.lastElementChild!).marginBottom));
+
+  test.each([
+    ["alone", "![s](400x200.svg)"],
+    ["in a link", "[![s](400x200.svg)](https://images.invalid/)"],
+    ["in a centred paragraph of raw HTML", '<p align="center"><img src="400x200.svg"></p>'],
+    [
+      "in a <div> with a link",
+      '<div align="center"><a href="#p"><img src="400x200.svg"></a></div>',
+    ],
+    ["under a smaller heading", "### Sub\n\n![s](400x200.svg)"],
+  ])("%s, is shown at twice its size", async (_name, markdown) => {
+    const shown = await slide(markdown);
+    expect(shown.sizes).toEqual([[800, 400]]);
+    expect(shown.note).toBe("");
+  });
+
+  test("meets the free height first when it is squarish", async () => {
+    const shown = await slide("![s](400x400.svg)");
+    const [[width, height]] = shown.sizes as [[number, number]];
+    expect(height).toBeGreaterThan(400);
+    expect(width).toBe(height);
+    expect(spare(shown.body)).toBeGreaterThanOrEqual(-1);
+    expect(spare(shown.body)).toBeLessThan(3);
+    expect(shown.body.scrollHeight - shown.body.clientHeight).toBeLessThanOrEqual(4);
+    expect(shown.note).toBe("");
+  });
+
+  test("meets the free width first when it is flat", async () => {
+    const shown = await slide("![s](900x180.svg)");
+    const width = shown.body.clientWidth;
+    expect(shown.sizes).toEqual([[width, Math.round((width * 180) / 900)]]);
+    expect(shown.body.scrollWidth).toBe(width);
+  });
+
+  test("on a page that a split made, is enlarged in the room that page has", async () => {
+    const lines = "One line of text.\n\n".repeat(7);
+    const pages = await pagesOf(`## P\n\n${lines}![s](400x300.svg)\n`);
+    expect(pages).toHaveLength(2);
+    const [[width, height]] = sizes(pages[1]!) as [[number, number]];
+    expect(width).toBeGreaterThan(400);
+    expect(width / height).toBeCloseTo(4 / 3, 1);
+    expect(note(pages[1]!)).toBe("");
+  });
+
+  test("never adds a page or a note, whatever its size", async () => {
+    for (const w of [161, 400, 900, 1152, 1600]) {
+      for (const h of [161, 300, 420]) {
+        const shown = await slide(`![s](${w}x${h}.svg)`);
+        const [[width]] = shown.sizes as [[number, number]];
+        expect(width, `${w}x${h}`).toBeLessThanOrEqual(2 * w);
+        expect(width, `${w}x${h}`).toBeGreaterThanOrEqual(Math.min(w, shown.body.clientWidth));
+        expect(shown.note, `${w}x${h}`).toBe("");
+        for (const el of document.body.querySelectorAll("[data-test]")) el.remove();
+      }
+    }
+  });
+
+  test.each([
+    ["under 160 px high, like a badge", "![s](600x100.svg)", [600, 100]],
+    ["under 160 px wide, like an icon", "![s](150x300.svg)", [150, 300]],
+    ["with text beside it", "![s](400x200.svg) Caption.", [400, 200]],
+    ["with text around it", "Before.\n\n![s](400x200.svg)", [400, 200]],
+    ["with a width from the author", '<img src="400x200.svg" width="400">', [400, 200]],
+    ["with a height from the author", '<img src="400x200.svg" height="200">', [400, 200]],
+    ["with a share of the width", '<img src="400x200.svg" width="25%">', [288, 144]],
+  ])("%s, keeps its size", async (_name, markdown, size) => {
+    expect((await slide(markdown)).sizes).toEqual([size]);
+  });
+
+  test("keeps its size beside another picture or in a table", async () => {
+    expect((await slide("![s](200x200.svg)\n\n![t](200x200.svg)")).sizes).toEqual([
+      [200, 200],
+      [200, 200],
+    ]);
+    expect((await slide("| A |\n| - |\n| ![s](200x200.svg) |")).sizes).toEqual([[200, 200]]);
+  });
+
+  test("goes into the exports at that size, and a lost one leaves no large box", async () => {
+    const [page] = await pagesOf("## P\n\n![s](400x200.svg)\n");
+    const options = { title: "T", slides: [], size: SIZE };
+    const exported = (policy: typeof sameOrigin) =>
+      buildPage(
+        document,
+        { address: "p/1", title: "P", element: page!.cloneNode(true) as HTMLElement },
+        null,
+        options,
+        policy,
+      ).querySelector("img")!;
+    expect(exported(() => true).style.width).toBe("800px");
+    const lost = exported(() => false);
+    expect(lost.hasAttribute("src")).toBe(false);
+    expect(lost.style.width).toBe("");
+  });
+});

@@ -149,7 +149,8 @@ describe("loaded images and their copies", () => {
     "%s keeps its size in copies that load it again: every page fits or says it does not",
     async (_, image, authored) => {
       const png = await tallPng();
-      const body = mountSlide(`## Chart\n\n${image}\n\n${listings}`);
+      // A line of text too: a picture alone on its page is enlarged (decision 269).
+      const body = mountSlide(`## Chart\n\nThe chart.\n\n${image}\n\n${listings}`);
       const section = body.closest("section") as HTMLElement;
       const img = body.querySelector("img") as HTMLImageElement;
       img.src = URL.createObjectURL(png);
