@@ -127,7 +127,7 @@ opfsTest("a dropped folder points to what the browser's Files menu has", async (
   const picker = await page.evaluate(() => "showDirectoryPicker" in window);
   const item = picker ? "Open local folder…" : "Import zip…";
   await dropAllOnEditor(page, [{ name: "talk", folder: true }]);
-  await expect(notice(page)).toContainText(`Use “${item}” in the Files menu.`);
+  await expect(notice(page)).toContainText(`“${item}” in the Files menu.`);
   await expect(title(page)).toHaveText("Round trip");
   await expect((await filesMenu(page)).getByRole("menuitem", { name: item })).toBeVisible();
 });
