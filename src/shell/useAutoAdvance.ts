@@ -40,12 +40,13 @@ export function useAutoAdvance({
   useEffect(() => {
     if (!controller || seconds === null) return;
     let since = performance.now();
-    let drawing: number | null = null;
+    // Every pointer that is down on the pen's layer: a palm that lifts does not end the stroke.
+    const drawing = new Set<number>();
     const restart = () => {
       since = performance.now();
     };
     const held = () =>
-      drawing !== null ||
+      drawing.size > 0 ||
       document.visibilityState === "hidden" ||
       layerOpen(IN_THE_WAY) ||
       pane.current?.querySelector(".reveal.paused") != null;
@@ -63,12 +64,10 @@ export function useAutoAdvance({
         target.closest(".docwalk-annotate") ||
         (event.pointerType === "pen" && pane.current?.contains(target))
       )
-        drawing = event.pointerId;
+        drawing.add(event.pointerId);
     };
     const onUp = (event: PointerEvent) => {
-      if (event.pointerId !== drawing) return;
-      drawing = null;
-      restart();
+      if (drawing.delete(event.pointerId)) restart();
     };
     // A hidden tab's timers are slowed, so the tick that last saw it hidden can be long ago.
     document.addEventListener("visibilitychange", restart);

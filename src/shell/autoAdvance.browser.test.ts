@@ -162,6 +162,24 @@ describe("advance on a timer", () => {
     expect(deck.at()).toBe(3);
   });
 
+  test("a palm that touches and lifts during a stroke does not end it", () => {
+    const layer = document.createElement("div");
+    layer.className = "docwalk-annotate";
+    document.body.append(layer);
+    const touch = (type: string, pointerId: number) =>
+      layer.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId }));
+    const deck = fakeDeck(3);
+    mount({ controller: deck.controller, seconds: 5 });
+    touch("pointerdown", 7);
+    touch("pointerdown", 8);
+    touch("pointerup", 8);
+    wait(20);
+    expect(deck.at()).toBe(0);
+    touch("pointerup", 7);
+    wait(5.25);
+    expect(deck.at()).toBe(1);
+  });
+
   test.each([
     [
       "a black screen",
