@@ -282,7 +282,9 @@ export function PresenterView({ channel }: PresenterViewProps) {
             <SlidePreview
               className="docwalk-presenter-next"
               label={m.presenter_up_next()}
-              title={nextAddress ? titleOf(nextAddress, pages) : m.presenter_end()}
+              title={
+                nextAddress ? titleOf(nextAddress, pages) : { name: m.presenter_end(), nth: "" }
+              }
               page={nextAddress ? pages?.get(nextAddress) : undefined}
               empty={ready && nextAddress ? m.presenter_no_preview() : ""}
             />
@@ -305,11 +307,14 @@ export function PresenterView({ channel }: PresenterViewProps) {
               {(item) => (
                 <ListBoxItem
                   id={item.address}
-                  textValue={item.title}
+                  textValue={slideText(item.title)}
                   className="docwalk-presenter-item"
                 >
                   <span className="docwalk-presenter-item-n">{item.n}</span>
-                  <span>{item.title}</span>
+                  <span>
+                    <bdi>{item.title.name}</bdi>
+                    {item.title.nth}
+                  </span>
                 </ListBoxItem>
               )}
             </ListBox>
@@ -365,7 +370,7 @@ function SpeakerNotes({ notes }: { notes: readonly string[] }) {
 interface SlidePreviewProps {
   className: string;
   label: string;
-  title: string;
+  title: SlideName;
   page: HTMLElement | undefined;
   empty: string;
   /** The audience window's laser and marks, drawn over this slide when it is the one at `address`. */
@@ -416,7 +421,13 @@ function SlidePreview({ className, label, title, page, empty, marks }: SlidePrev
     <figure className={`docwalk-presenter-preview ${className}`}>
       <figcaption>
         <span className="docwalk-presenter-label">{label}</span>
-        <span className="docwalk-presenter-title">{title}</span>
+        {/* The name is cut at its own end, and the page stays after it (decision 266). */}
+        <span className="docwalk-presenter-title">
+          <span className="docwalk-presenter-name" dir="auto">
+            {title.name}
+          </span>
+          {title.nth && <span className="docwalk-presenter-nth">{title.nth}</span>}
+        </span>
       </figcaption>
       <div ref={frame} className="docwalk-presenter-frame">
         <div
@@ -549,12 +560,20 @@ async function buildPreviews(
   return pages;
 }
 
-function titleOf(address: string, pages: ReadonlyMap<string, HTMLElement> | null): string {
+/** A slide's name and, from a section's second page on, which page it is. */
+interface SlideName {
+  name: string;
+  nth: string;
+}
+
+const slideText = ({ name, nth }: SlideName) => `${name}${nth}`;
+
+function titleOf(address: string, pages: ReadonlyMap<string, HTMLElement> | null): SlideName {
   const page = pages?.get(address);
-  if (!page) return address;
-  const title = page.dataset["title"] || address;
+  if (!page) return { name: address, nth: "" };
+  const name = page.dataset["title"] || address;
   const n = Number(page.dataset["page"] ?? 1);
-  return n > 1 ? `${title} (${n})` : title;
+  return { name, nth: n > 1 ? ` (${n})` : "" };
 }
 
 export const formatElapsed = formatClock;

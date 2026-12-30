@@ -2,7 +2,7 @@ import { m } from "../paraglide/messages.js";
 import { CLOBBER_PREFIX, fragmentTarget } from "../render/fragments";
 import { OVERFLOW_TOLERANCE_PX, tooSmallDiagrams } from "./measure";
 import { copyDiagramParse } from "./mermaid";
-import { documentText } from "./documentText";
+import { documentPath } from "./documentText";
 
 /**
  * Semantic pagination (decisions 17 to 19). A slide that does not fit is
@@ -413,12 +413,13 @@ function setBreadcrumb(slide: HTMLElement, breadcrumb: string[]): void {
     nav.setAttribute("aria-label", m.deck_section_path());
     slide.querySelector(".docwalk-slide")?.prepend(nav);
   }
-  nav.replaceChildren(documentText(breadcrumb.join(" › ")));
+  nav.replaceChildren(documentPath(breadcrumb));
 }
 
 function continuedHeading(title: string): HTMLElement {
   const h = document.createElement("h2");
   h.className = "docwalk-part-title";
+  h.dir = "auto";
   const marker = document.createElement("span");
   marker.className = "docwalk-continued";
   marker.textContent = ` · ${m.deck_continued()}`;

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { MirrorFeed } from "../annotate/mirrorFeed";
+import { drawn, fromRight } from "../deck/testDrawn";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import {
   DISCONNECT_AFTER_MS,
@@ -232,6 +233,31 @@ describe("presenter view", () => {
 
     await channel.deliver(state);
     await expect.poll(() => status(el)).not.toMatch(/disconnected/i);
+  });
+
+  test("reads a right-to-left section name from the right, with its page after it (decision 266)", async () => {
+    const name = "الدفع عبر API الجديد";
+    const list = Array.from({ length: 60 }, (_, i) => `- ${i}`).join("\n");
+    const markdown = `# Notes\n\nIntro.\n\n## ${name}\n\n${list}\n`;
+    const id = sectionize(parseMarkdown(markdown), "auto").sections[1]!.id;
+    const channel = fakeChannel();
+    const el = renderView(channel.factory);
+    await channel.deliver({
+      type: "state",
+      markdown,
+      level: "auto",
+      current: `${id}/2`,
+      addresses: [`${id}/1`, `${id}/2`],
+      startedAt: Date.now(),
+    });
+    await expect.poll(() => caption(el, "docwalk-presenter-current")).toBe(`${name} (2)`);
+    const title = el.querySelector(".docwalk-presenter-current .docwalk-presenter-title")!;
+    expect(fromRight(title, ["الدفع", "API", "الجديد"])).toEqual(["الدفع", "API", "الجديد"]);
+    const option = el.querySelectorAll('[role="option"]')[1]!;
+    expect(fromRight(option, ["الدفع", "API", "الجديد"])).toEqual(["الدفع", "API", "الجديد"]);
+    for (const shown of [title, option]) {
+      expect(drawn(shown, "(2)").left).toBeGreaterThan(drawn(shown, "الدفع").right - 1);
+    }
   });
 
   test("renders Mermaid diagrams in the previews, as the audience sees them", async () => {

@@ -238,7 +238,23 @@ describe("text direction (decision 234)", () => {
   test("paragraphs, headings and lists take it from their own text, as on GitHub", () => {
     const html = directed("## س\n\nس\n\n- س\n\n1. س\n\n> س\n\n| س |\n| - |\n| س |\n");
     const auto = [...html.matchAll(/<(\w+)[^>]* dir="auto"/g)].map(([, name]) => name);
-    expect(auto).toEqual(["h2", "p", "ul", "ol", "p"]);
+    expect(auto).toEqual(["h2", "p", "ul", "ol", "p", "th", "td"]);
+  });
+
+  test("table cells take it from their own text, the order of the columns does not (decision 266)", () => {
+    const html = directed("| a | b |\n|:-|--:|\n| س | 1 |\n");
+    expect(html.replaceAll("\n", "")).toBe(
+      '<table><thead><tr><th align="left" dir="auto">a</th><th align="right" dir="auto">b</th></tr>' +
+        '</thead><tbody><tr><td align="left" dir="auto">س</td><td align="right" dir="auto">1</td></tr>' +
+        "</tbody></table>",
+    );
+  });
+
+  test("a cell with the author's direction, or inside one, keeps it", () => {
+    const own = directed('<table><tr><th dir="rtl">a</th><td dir="ltr">س</td></tr></table>\n');
+    expect(own).toContain('<th dir="rtl">a</th><td dir="ltr">س</td>');
+    const inside = directed('<table dir="rtl"><tr><th>a</th><td>س</td></tr></table>\n');
+    expect(inside).toContain("<th>a</th><td>س</td>");
   });
 
   test("a list whose items hold paragraphs finds its direction in them", () => {

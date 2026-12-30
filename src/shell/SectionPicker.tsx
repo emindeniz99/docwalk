@@ -10,15 +10,18 @@ import {
   Modal,
   ModalOverlay,
 } from "react-aria-components";
+import { useLocale } from "../i18n/locale";
+import { rich } from "../i18n/rich";
 import { m } from "../paraglide/messages.js";
 import { sectionsFitInLink } from "../url/state";
 import { IconButton } from "./IconButton";
 import "./sections.css";
 
-/** One checkbox: the section's id and the name the viewer reads. */
+/** One checkbox: the section's id, its name, and whether it goes on after a thematic break. */
 interface PickerSection {
   id: string;
-  label: string;
+  title: string;
+  continued: boolean;
 }
 
 interface SectionPickerProps {
@@ -86,6 +89,7 @@ function PickerBody({
     sections.filter((s) => chosen.has(s.id)).map((s) => s.id),
   );
   const needOneId = useId();
+  const locale = useLocale();
   const all = draft.length === sections.length;
   // The choice in document order, whatever order the boxes were checked in.
   const ordered = sections.filter((s) => draft.includes(s.id)).map((s) => s.id);
@@ -120,7 +124,16 @@ function PickerBody({
                   <span className="docwalk-sections-box" aria-hidden="true">
                     {isSelected && <Check size={14} />}
                   </span>
-                  <span className="docwalk-sections-label">{section.label}</span>
+                  <span className="docwalk-sections-label">
+                    {section.continued ? (
+                      rich((i) => m.sections_continued(i, { locale }), {
+                        title: <bdi>{section.title}</bdi>,
+                      })
+                    ) : (
+                      // The name's own direction (decision 266).
+                      <bdi>{section.title}</bdi>
+                    )}
+                  </span>
                 </>
               )}
             </Checkbox>

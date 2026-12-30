@@ -155,7 +155,9 @@ function OverviewBody({
                 <Thumbnail element={slide.element} />
                 <span className="docwalk-overview-caption">
                   <span className="docwalk-overview-n">{info.index + 1}</span>
-                  <span className="docwalk-overview-name">{info.title}</span>
+                  <span className="docwalk-overview-name" dir="auto">
+                    {info.title}
+                  </span>
                   {info.page > 1 && <span className="docwalk-overview-page">· {info.page}</span>}
                   {info.flagged && (
                     <span className="docwalk-overview-note">{m.overview_note()}</span>

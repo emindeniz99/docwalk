@@ -299,12 +299,10 @@ export function App() {
     () =>
       plan.sections.map((sec) => ({
         id: sec.id,
-        label:
-          sec.heading === null && sec.title !== ""
-            ? m.sections_continued({ title: sec.title }, { locale })
-            : sec.title || sec.id,
+        title: sec.title || sec.id,
+        continued: sec.heading === null && sec.title !== "",
       })),
-    [plan, locale],
+    [plan],
   );
   const resolved = plan.levels.length > 0 ? `H${plan.levels.join(", H")}` : m.app_breaks_only();
   const docTitle = !doc
@@ -862,7 +860,9 @@ export function App() {
         <TableOfContents size={16} aria-hidden="true" />
         {m.outline_label()}
       </Button>
-      <span className="docwalk-document-bar-section">{current?.title ?? ""}</span>
+      <span className="docwalk-document-bar-section" dir="auto">
+        {current?.title ?? ""}
+      </span>
       <OutlineSheet isOpen={outlineOpen} onOpenChange={setOutlineOpen}>
         <DraftsPanel workspace={workspace} />
         {workspace.available && <FilesPanel workspace={workspace} />}
@@ -893,7 +893,7 @@ export function App() {
           doc<span>walk</span>
         </div>
         <div className="docwalk-doc-title">
-          <strong>{docTitle}</strong>
+          <strong dir="auto">{docTitle}</strong>
           {!follow && subline}
         </div>
         {!follow && !phone && (
