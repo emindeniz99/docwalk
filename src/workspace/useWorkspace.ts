@@ -603,7 +603,12 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     const target: WorkspaceSource = { kind: "workspace", root: "opfs", path: sourcePath };
     // Switching files saves the previous one at once instead of dropping its last edits.
     if (pending.current && keyOf(pending.current.source) !== keyOf(target)) void flush();
-    if (markdown === undefined || markdown === baseText) return;
+    if (markdown === undefined) return;
+    if (markdown === baseText) {
+      // Undone before autosave: nothing is owed, and a closing page must not write the undone text.
+      pending.current = null;
+      return;
+    }
     pending.current = { source: target, text: markdown, base: baseText };
     const timer = setTimeout(() => void flush(), AUTOSAVE_MS);
     return () => clearTimeout(timer);

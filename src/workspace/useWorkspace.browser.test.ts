@@ -549,6 +549,24 @@ describe("the last keystrokes of a browser-workspace file (review pass 2, findin
     );
   });
 
+  test("are gone when the reader undid them before autosave: a closing page writes neither", async () => {
+    // Back at the saved text the timer stopped, but the undone text still waited for `pagehide`,
+    // which put it into the file and handed it to the next page.
+    await writeText(await opfsRoot(), `${dir}/plan.md`, "# Plan\n");
+    const wired = await mount();
+    act(() => wired.current!.workspace.openFile(`${dir}/plan.md`));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    const write = vi.spyOn(FileSystemFileHandle.prototype, "createWritable");
+    act(() => wired.current!.inputs.edit("# Plan, a slip\n"));
+    act(() => wired.current!.inputs.edit("# Plan\n"));
+    act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+    expect(Object.keys(localStorage).some((k) => k.includes("last-edits"))).toBe(false);
+    await act(() => new Promise((r) => setTimeout(r, AUTOSAVE_MS + 400)));
+    expect(write).not.toHaveBeenCalled();
+    expect(await opfsText(`${dir}/plan.md`)).toBe("# Plan\n");
+    act(() => void globalThis.dispatchEvent(new Event("pageshow")));
+  });
+
   test("stay with the next page when closing breaks off the write under way (decision 229)", async () => {
     // The dying page still saw its write fail, and cleared the copy it had just handed on.
     await writeText(await opfsRoot(), `${dir}/plan.md`, "# Plan\n");
