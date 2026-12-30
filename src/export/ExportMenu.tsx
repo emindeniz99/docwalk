@@ -1,6 +1,7 @@
 import {
   Download,
   FileCode,
+  Hash,
   Images,
   NotebookText,
   PanelBottom,
@@ -51,25 +52,27 @@ export interface ExportHandle {
 
 const INCLUDE_MARKS = "include-marks";
 const TITLE_FOOTER = "title-footer";
+const PNG_NUMBERS = "png-numbers";
 
 /**
- * "Title in footer" is this browser's choice (decision 188), never the
- * document's (rule 1). Only "on" is stored, since off is the default.
+ * "Title in footer" (decision 188) and "Slide numbers on PNG images" (250) are this browser's
+ * choices, never the document's (rule 1). Only "on" is stored, since off is the default.
  */
 const FOOTER_KEY = "docwalk.exportTitleFooter";
+const NUMBERS_KEY = "docwalk.exportPngNumbers";
 
-function readFooterChoice(): boolean {
+function readChoice(key: string): boolean {
   try {
-    return localStorage.getItem(FOOTER_KEY) === "true";
+    return localStorage.getItem(key) === "true";
   } catch {
     return false;
   }
 }
 
-function storeFooterChoice(on: boolean): void {
+function storeChoice(key: string, on: boolean): void {
   try {
-    if (on) localStorage.setItem(FOOTER_KEY, "true");
-    else localStorage.removeItem(FOOTER_KEY);
+    if (on) localStorage.setItem(key, "true");
+    else localStorage.removeItem(key);
   } catch {
     // Storage can be unavailable (private mode); the choice still applies for this visit.
   }
@@ -138,7 +141,7 @@ export function ExportMenu({
   ref,
 }: ExportMenuProps) {
   const [busy, setBusy] = useState(false);
-  // The running export when it can be stopped (decision 207): one file, saved only at the end.
+  // The running export while it can be stopped (decision 207): nothing is saved before the end.
   const [stoppable, setStoppable] = useState<AbortController | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -146,7 +149,9 @@ export function ExportMenu({
   const [withMarks, setWithMarks] = useState(true);
   // The document title in the printed footer is the viewer's choice, off until asked for
   // (decision 181) and remembered in this browser (decision 188).
-  const [withFooter, setWithFooter] = useState(readFooterChoice);
+  const [withFooter, setWithFooter] = useState(() => readChoice(FOOTER_KEY));
+  // Numbers on PNG images, off and remembered in the same way (decision 250).
+  const [withNumbers, setWithNumbers] = useState(() => readChoice(NUMBERS_KEY));
   // `fades`: the message reports a finished job and clears itself. Progress
   // stays until the job ends; a failure stays until the next export.
   const [status, setStatus] = useState({ text: "", fades: false });
@@ -157,6 +162,12 @@ export function ExportMenu({
     const timer = window.setTimeout(() => setStatus({ text: "", fades: false }), STATUS_FADE_MS);
     return () => window.clearTimeout(timer);
   }, [status]);
+
+  // Cancel goes away, with the job or when saving starts; focus on it would fall to the page.
+  const endStoppable = () => {
+    if (cancelRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
+    setStoppable(null);
+  };
 
   // Each exporter loads when its item is picked, so the page builder and
   // modern-screenshot stay out of the first load (decision 43).
@@ -181,6 +192,7 @@ export function ExportMenu({
       const options = collected && {
         ...collected,
         footer: withFooter,
+        numbers: withNumbers,
         onMissing: () => (missing = true),
         onLeftOut: () => (leftOut = true),
       };
@@ -210,9 +222,15 @@ export function ExportMenu({
         sayDone(m.export_downloaded({ name }));
       } else {
         say(m.export_preparing_images());
+        setStoppable(stop);
         const { exportPng } = await loadCode(() => import("./png"));
         const files = await exportPng(options, {
           onSlide: (current, total) => say(m.export_rendering_slide({ current, total })),
+          signal: stop.signal,
+          onSaving: () => {
+            endStoppable();
+            say(m.export_saving_images());
+          },
         });
         sayDone(m.export_downloaded_png({ count: files.length }));
       }
@@ -224,9 +242,7 @@ export function ExportMenu({
         say(tellPartFailed(m.part_load_failed()) ? "" : m.part_load_failed());
       } else say(m.export_failed({ reason: message }));
     } finally {
-      // Cancel goes away with the job; focus on it would fall to the page.
-      if (cancelRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
-      setStoppable(null);
+      endStoppable();
       setBusy(false);
     }
   };
@@ -274,12 +290,16 @@ export function ExportMenu({
               selectedKeys={[
                 ...(withMarks ? [INCLUDE_MARKS] : []),
                 ...(withFooter ? [TITLE_FOOTER] : []),
+                ...(withNumbers ? [PNG_NUMBERS] : []),
               ]}
               onSelectionChange={(keys) => {
                 setWithMarks(keys === "all" || keys.has(INCLUDE_MARKS));
                 const footer = keys === "all" || keys.has(TITLE_FOOTER);
-                if (footer !== withFooter) storeFooterChoice(footer);
+                if (footer !== withFooter) storeChoice(FOOTER_KEY, footer);
                 setWithFooter(footer);
+                const numbers = keys === "all" || keys.has(PNG_NUMBERS);
+                if (numbers !== withNumbers) storeChoice(NUMBERS_KEY, numbers);
+                setWithNumbers(numbers);
               }}
             >
               {hasMarks && (
@@ -299,6 +319,14 @@ export function ExportMenu({
               >
                 <PanelBottom size={16} aria-hidden="true" />
                 {m.export_title_footer()}
+              </MenuItem>
+              <MenuItem
+                id={PNG_NUMBERS}
+                textValue={m.export_png_numbers()}
+                className="docwalk-menu-item"
+              >
+                <Hash size={16} aria-hidden="true" />
+                {m.export_png_numbers()}
               </MenuItem>
             </MenuSection>
           </Menu>

@@ -1,6 +1,7 @@
 import { inlineFonts, sameOriginRules } from "./css";
 import { escapeStyleText, rewriteCssUrls } from "./cssText";
 import { buildPages, offline, pageCss, writeHead } from "./pages";
+import { pictureEmbedder } from "./pictures";
 import type { ExportOptions } from "./types";
 
 /** Fonts are embedded only while they stay under this size (raw bytes). */
@@ -30,6 +31,10 @@ export async function exportHtml(options: ExportOptions): Promise<Blob> {
     .filter((r) => !r.fontFace)
     .map((r) => rewriteCssUrls(r.cssText, r.base, offline))
     .join("\n");
+
+  // Each use of a picture is a copy of it in the file.
+  const pictures = pictureEmbedder(options, { everyUse: true });
+  for (const { element } of options.slides) await pictures.embed(element);
 
   const doc = document.implementation.createHTMLDocument("");
   const css = [fonts.note, fonts.css, appCss, pageCss(options.size)].join("\n");

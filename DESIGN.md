@@ -444,7 +444,8 @@ phone controls. Pills (`full`) are only for status chips.
   "· continued" in `slide-muted` on continuation pages.
 - **Printed slide** (print view and HTML file): the slide on a page of its
   own; in its bottom padding, `n / total` at the end and, when chosen, the
-  document title at the start, in `caption` type and `slide-muted`.
+  document title at the start, in `caption` type and `slide-muted`. A PNG
+  image takes the same `n / total`, and no title, when chosen.
 - **Alert**: GitHub's `> [!NOTE]` family, unchanged from GitHub: left
   edge and title in the alert's colour, body in the normal text colour.
 - **Footnotes**: on a slide, the definitions of the footnotes that slide

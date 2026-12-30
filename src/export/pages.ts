@@ -283,7 +283,7 @@ export function buildNotes(
  * shows the title whole, so it prints no footer; it still counts as slide 1,
  * as the deck's counter counts it (decisions 181, 188 and 195).
  */
-function isCoverPage(slide: ExportSlide): boolean {
+export function isCoverPage(slide: ExportSlide): boolean {
   const { kind, page = "1" } = slide.element.dataset;
   return kind === "cover" && page === "1";
 }

@@ -86,6 +86,37 @@ test("print: an image that never arrives leaves its alt text, and the reader is 
   await expect(image).toHaveClass(/docwalk-blocked-image/);
 });
 
+for (const [whose, source] of [
+  ["docwalk's own", "/chart.png"],
+  ["another host's", "https://pictures.example/chart.png"],
+] as const) {
+  test(`HTML: ${whose} picture that stops answering leaves its alt text, and another export is offered`, async ({
+    page,
+  }) => {
+    // The deck's <img> gets the picture; the export's own read of it gets no answer.
+    await page.route("**/chart.png", async (route) => {
+      if (route.request().resourceType() !== "image") return new Promise<void>(() => undefined);
+      await route.fulfill({ contentType: "image/png", body: PIXEL });
+    });
+    await ready(page, docLink(`## Chart\n\n![Queue length by hour](${source})\n`));
+    const slide = page.locator(".reveal .slides > section.present");
+    const load = slide.getByRole("button", { name: /^Load image/ });
+    if (source.startsWith("https:")) await load.click();
+    await expect
+      .poll(() =>
+        slide
+          .getByAltText("Queue length by hour")
+          .evaluate((img: HTMLImageElement) => img.naturalWidth),
+      )
+      .toBe(1);
+    const download = page.waitForEvent("download", { timeout: 20_000 });
+    await exportAs(page, "Download HTML");
+    await download;
+    await expect(status(page)).toContainText(/^Downloaded /, { timeout: 15_000 });
+    await expect(status(page)).toContainText(NOTE);
+  });
+}
+
 test("an export with everything in says nothing about fonts or images", async ({ page }) => {
   await page.addInitScript(countPrints);
   await ready(page, docLink(SHORT_DOC));
