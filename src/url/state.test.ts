@@ -218,6 +218,25 @@ describe("?loop= (decision 241)", () => {
   });
 });
 
+describe("?advance= (decision 251)", () => {
+  test("whole seconds from 5 to 600 set the pace, and anything else leaves it off", () => {
+    expect([5, 30, 600].map((n) => parse(`/?advance=${n}`).advance)).toEqual([5, 30, 600]);
+    const stray = ["", "?advance", "?advance=", "?advance=off", "?advance=0", "?advance=4"];
+    const more = ["?advance=601", "?advance=-10", "?advance=10.5", "?advance=1e1", "?advance=010"];
+    const odd = ["?advance=%2010", "?advance=10s", "?advance=0x10", "?advance=99999999999"];
+    expect([...stray, ...more, ...odd].filter((q) => parse(`/${q}`).advance !== null)).toEqual([]);
+  });
+
+  test("it is written beside the other viewer settings, and off leaves the parameter out", () => {
+    const written = (from: string, state: Parameters<typeof formatViewerUrl>[1]) =>
+      formatViewerUrl(new URL(`/${from}`, BASE), state).search;
+    expect(written("?loop=on", { advance: 20 })).toBe("?loop=on&advance=20");
+    expect(written("?advance=20&src=x", { advance: null })).toBe("?src=x");
+    expect(written("?advance=20", { level: 2 })).toBe("?advance=20&level=2");
+    expect(written("?advance=20", { advance: 3 })).toBe("");
+  });
+});
+
 describe("format then parse round-trips every valid state", () => {
   // Includes 4-byte characters (𝒜 encodes to 12) and ids up to the 200 cap.
   const slugChar = fc.constantFrom(...Array.from("abcxyz019-_éıß日本‿ⓐ𝒜"));
@@ -244,6 +263,7 @@ describe("format then parse round-trips every valid state", () => {
       sections: fc.option(fc.uniqueArray(shortId, { minLength: 1, maxLength: 5 })),
       frame: fc.option(sectionId),
       loop: fc.boolean(),
+      advance: fc.option(fc.integer({ min: 5, max: 600 })),
     })
     .map((s) => (s.address === null ? { ...s, frame: null } : s)) as fc.Arbitrary<ViewerUrlState>;
   const unrelated = fc.constantFrom(

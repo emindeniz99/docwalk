@@ -1320,6 +1320,41 @@ kbd {
 }
 
 /*
+ * The advance timer's Pause (decision 251) is one more 44 px control. While
+ * it is in the bar, the row gives up what it can spare: the address up to
+ * 1280 px, the wider gaps and padding under 1150 px, and on a phone under
+ * 720 px most of the room between the parts, where the 667 px row then
+ * holds with some 13 px to spare.
+ */
+@container docwalk-present-pane (width < 1280px) {
+  .docwalk-app[data-view="present"]
+    .docwalk-preview-head:has(.docwalk-advance-pause)
+    .docwalk-preview-address {
+    display: none;
+  }
+}
+
+@container docwalk-present-pane (width < 1150px) {
+  .docwalk-app[data-view="present"] .docwalk-preview-head:has(.docwalk-advance-pause) {
+    column-gap: var(--dw-space-sm);
+    padding-inline: var(--dw-space-md);
+  }
+}
+
+@container docwalk-present-pane (width < 720px) {
+  .docwalk-app[data-view="present"] .docwalk-preview-head:has(.docwalk-advance-pause) {
+    column-gap: var(--dw-space-xs);
+    padding-inline: var(--dw-space-sm);
+  }
+
+  .docwalk-app[data-view="present"]
+    .docwalk-preview-head:has(.docwalk-advance-pause)
+    .docwalk-annotate-toolbar {
+    column-gap: var(--dw-space-xs);
+  }
+}
+
+/*
  * "Section 3 of 8" while presenting (decision 183), after the page counter.
  * It takes about 110 px with three-digit numbers, and the whole row with it
  * about 1094 px once the address has left the bar. So in landscape a head

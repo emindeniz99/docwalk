@@ -191,7 +191,15 @@ describe("always load remote images", () => {
   });
 
   test("the More menu toggle is a checkbox item and the choice survives a reload", async () => {
-    render(h(MoreMenu, { actions: [], loop: false, onLoopChange: () => {} }));
+    render(
+      h(MoreMenu, {
+        actions: [],
+        loop: false,
+        onLoopChange: () => {},
+        advance: null,
+        onAdvanceChange: () => {},
+      }),
+    );
     await userEvent.click(document.querySelector('button[aria-label="More actions"]')!);
     const item = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((el) =>
       el.textContent?.includes("Always load remote images"),
@@ -211,6 +219,8 @@ describe("always load remote images", () => {
         actions: [{ id: "a", label: "Do it", Icon, run: () => ran++ }],
         loop: false,
         onLoopChange: () => {},
+        advance: null,
+        onAdvanceChange: () => {},
       }),
     );
     await userEvent.click(document.querySelector('button[aria-label="More actions"]')!);

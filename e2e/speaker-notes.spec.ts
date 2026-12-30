@@ -205,6 +205,53 @@ test("print and PowerPoint take the notes of the slides on screen, not of text t
   await expect(notes.last()).toContainText("Old second.");
 });
 
+test("the presenter window takes the note of the slide on screen, not of text the deck has yet to show", async ({
+  page,
+  context,
+}) => {
+  // The window repeats its hello every 2 s. An answer inside the deck's rebuild wait carried
+  // the new text, so a new note stood beside the slide the room still saw.
+  test.setTimeout(90_000);
+  await page.clock.install();
+  const doc = (note: string, body: string) => `## Kept\n\n<!-- ${note} -->\n\n${body}\n`;
+  const before = doc("Old note.", "Old body.");
+  await ready(page, docLink(before));
+  const presenter = await openPresenter(page, context);
+  const preview = presenter.locator(".docwalk-presenter-current .docwalk-presenter-canvas");
+  await expect(preview).toContainText("Old body.", { timeout: 30_000 });
+  await expect(notes(presenter)).toHaveText(["Old note."]);
+
+  // With the clock stopped the deck cannot rebuild: the slide stays the old one.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+  await replaceSource(page, doc("New note.", "New body."));
+  await expect(page.locator(".cm-content")).toContainText("New body.");
+  await expect(page.locator(".reveal .slides")).toContainText("Old body.");
+  // A listener of the window's own, made after the app's: it hears each state after the app.
+  await presenter.evaluate(() => {
+    const channel = new BroadcastChannel("docwalk-presenter");
+    channel.addEventListener("message", (event) => {
+      const data = (event as MessageEvent<{ type: string; markdown: string }>).data;
+      if (data.type === "state") (window as { heard?: string }).heard = data.markdown;
+    });
+  });
+  // The hello of the next heartbeat, sent by hand since the clock is stopped.
+  await page.evaluate(() => {
+    // BroadcastChannel is same-origin by construction and takes no target origin.
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin
+    new BroadcastChannel("docwalk-presenter").postMessage({ type: "hello" });
+  });
+  await expect
+    .poll(() => presenter.evaluate(() => (window as { heard?: string }).heard))
+    .toBe(before);
+  await expect(notes(presenter)).toHaveText(["Old note."]);
+  await expect(preview).toContainText("Old body.");
+
+  // Once the deck shows the new text, the note and its slide change.
+  await page.clock.resume();
+  await expect(preview).toContainText("New body.", { timeout: 30_000 });
+  await expect(notes(presenter)).toHaveText(["New note."]);
+});
+
 test("the audience deck and the document view never show a note, a directive or a comment", async ({
   page,
 }) => {

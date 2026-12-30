@@ -557,6 +557,52 @@ for (const width of [1000, 1024, 1219]) {
   });
 }
 
+/**
+ * Advance on a timer (decision 251) puts one more control in the bar, Pause. The row stays
+ * one row at each width held above, with a three-digit counter.
+ */
+for (const viewport of [
+  { width: 667, height: 375 },
+  { width: 734, height: 343 },
+  { width: 844, height: 390 },
+  { width: 1000, height: 768 },
+  { width: 1024, height: 768 },
+  // Here the section mark returns beside the counter, and at 1220 the address.
+  { width: 1120, height: 768 },
+  { width: 1219, height: 768 },
+  { width: 1220, height: 768 },
+  { width: 1280, height: 720 },
+]) {
+  test.describe(`presenting with a timer on a ${viewport.width}x${viewport.height} screen`, () => {
+    test.use({ viewport, hasTouch: viewport.width < 1000 });
+
+    test("the bar keeps one row of 44 px targets with Pause in it", async ({ page }) => {
+      await refuseFullscreen(page);
+      await ready(
+        page,
+        `/?advance=600#doc=${deflateRawSync(Buffer.from(LONG_DOC, "utf8")).toString("base64url")}`,
+      );
+      await expect(page.locator(".docwalk-statusbar")).toContainText(/(^|\D)120 slides/);
+      await startPresenting(page);
+      await page.keyboard.press("End");
+      await expect(bar(page).locator("strong")).toHaveText("120 / 120");
+      await showChrome(page);
+      const layout = await barLayout(page);
+      expect(layout.controls.map((c) => c.name)).toContain("Pause advancing");
+      expect(
+        new Set(layout.controls.map((c) => Math.round(c.top))).size,
+        JSON.stringify(layout.controls),
+      ).toBe(1);
+      for (const c of layout.controls) {
+        expect(c.width, c.name).toBeGreaterThanOrEqual(44 - 0.01);
+        expect(c.height, c.name).toBeGreaterThanOrEqual(44 - 0.01);
+      }
+      expect(layout.pageWidth).toBe(viewport.width);
+      expect(layout.headScroll).toBeLessThanOrEqual(0);
+    });
+  });
+}
+
 /** The icon Exit's tooltip, "Exit Esc". */
 const exitTooltip = (page: Page) => page.locator(".docwalk-tooltip").filter({ hasText: "Exit" });
 

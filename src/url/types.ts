@@ -15,6 +15,7 @@ import type { HeadingDepth } from "../sectioning/sectionize";
  *   ?sections=<id>,<id>     the sections to present (decision 100)
  *   ?frame=<id>             the map's current frame, beside view=map (decision 153)
  *   ?loop=on                forward from the last slide shows the first (decision 241)
+ *   ?advance=5…600          seconds each presented slide stays (decision 251)
  */
 
 export interface ViewerUrlState {
@@ -33,4 +34,6 @@ export interface ViewerUrlState {
   frame: string | null;
   /** Forward from the last slide shows the first (decision 241). */
   loop: boolean;
+  /** Whole seconds each slide stays while presenting, or `null` to wait for the reader (251). */
+  advance: number | null;
 }
