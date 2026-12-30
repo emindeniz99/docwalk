@@ -29,6 +29,7 @@ import type { UndoMemory } from "./editor/types";
 import { useEditorSync } from "./editor/useEditorSync";
 import { getAppLocale, useLocale } from "./i18n/locale";
 import { useExportOptions } from "./export/useExportOptions";
+import { readDrop } from "./inputs/drop";
 import { OpenFileButton } from "./inputs/OpenFileButton";
 import type { HealthResponse } from "./api/types";
 import { SourceBanner } from "./inputs/SourceBanner";
@@ -738,8 +739,16 @@ export function App() {
 
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
-    const file = event.dataTransfer.files[0];
-    if (file && !follow) workspace.guard(() => void inputs.openFile(file));
+    const dropped = follow ? null : readDrop(event.dataTransfer);
+    if (!dropped) return;
+    const { file, others } = dropped;
+    workspace.guard(
+      () =>
+        void inputs.openFile(file).then((opened) => {
+          if (opened && others)
+            setNotice({ message: m.drop_one_only({ name: file.name }), tone: "info" });
+        }),
+    );
   };
 
   const subline = follow ? (

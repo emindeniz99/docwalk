@@ -338,11 +338,14 @@ export function useDocument({ follow }: { follow: boolean }) {
     if (gen === generation.current) applyResult(result);
   }, [confirm, applyResult]);
 
+  /** Resolves to whether the file opened: not when it was refused or another load overtook it. */
   const openFile = useCallback(
     async (file: File) => {
       const gen = ++generation.current;
       const result = await loadFromFile(file);
-      if (gen === generation.current) applyResult(result);
+      if (gen !== generation.current) return false;
+      applyResult(result);
+      return result.ok;
     },
     [applyResult],
   );

@@ -208,6 +208,7 @@
   "diagram_load_failed": "diyagram kodu yüklenemedi. Diyagram hâlâ görünmüyorsa sayfayı yeniden yükleyin.",
   "diagram_label": "Diyagram. Tam ekranda açmak için Enter tuşuna basın.",
   "code_label": "Kod. Tam ekranda açmak için Enter tuşuna basın.",
+  "drop_one_only": "Yalnızca {name} açıldı. docwalk her seferinde tek dosya açar.",
   "more_stylus": "Dokunmatik kalem çizer, parmak slayt değiştirir",
   "more_tone": "Slayt her değiştiğinde ses çal",
   "more_loop": "Sunum döngüsü: son slayttan sonra ilk slayt",

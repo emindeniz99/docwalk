@@ -208,6 +208,7 @@
   "diagram_load_failed": "the diagram code could not be loaded. Reload the page if it stays missing.",
   "diagram_label": "Diagram. Press Enter to open it full screen.",
   "code_label": "Code. Press Enter to open it full screen.",
+  "drop_one_only": "Only {name} was opened. docwalk opens one file at a time.",
   "more_stylus": "Stylus draws, fingers change slides",
   "more_tone": "Play a tone on each slide change",
   "more_loop": "Loop the deck: first slide after the last",
