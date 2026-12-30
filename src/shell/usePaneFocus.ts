@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { View } from "./view";
 
 /**
@@ -7,7 +7,13 @@ import type { View } from "./view";
  * and the pane is on the page (the map's code is a lazy part). The reader may move the focus while
  * that code loads, and then it stays where they put it. A click on a view tab does not come here.
  */
-export function usePaneFocus(view: View): (next: View) => void {
+export function usePaneFocus(view: View, paletteOpen: boolean): (next: View) => void {
+  // Where the palette gives its focus back to: read before the palette takes it, which it does in
+  // a passive effect.
+  const opener = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (paletteOpen) opener.current = document.activeElement;
+  }, [paletteOpen]);
   const [asked, setAsked] = useState<{ view: View } | null>(null);
   // Left again before the pane came: a later visit by a view tab must not take the focus.
   if (asked && asked.view !== view) setAsked(null);
@@ -15,14 +21,14 @@ export function usePaneFocus(view: View): (next: View) => void {
     if (!asked) return;
     let observer: MutationObserver | undefined;
     const settle = () => {
-      const left = document.activeElement;
       const take = () => {
         // A section, so the placeholder shown while the map loads is not it.
         const pane = document.querySelector<HTMLElement>(`section.docwalk-${asked.view}-pane`);
         if (!pane) return false;
         const focused = document.activeElement;
         // Behind an open dialog the pane is inert, and this does nothing.
-        if (focused === document.body || focused === left) pane.focus({ preventScroll: true });
+        if (focused === document.body || focused === opener.current)
+          pane.focus({ preventScroll: true });
         return true;
       };
       if (take()) return;

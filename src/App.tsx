@@ -666,7 +666,7 @@ export function App() {
   }, [oauthClientId, setNotice]);
 
   // A view chosen in the palette takes the keys; the view tabs keep them.
-  const focusPane = usePaneFocus(view);
+  const focusPane = usePaneFocus(view, paletteOpen);
   const showFromPalette = useCallback(
     (next: View) => {
       show(next);

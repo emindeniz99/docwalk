@@ -96,6 +96,27 @@ test("a map whose code comes late leaves the focus where the reader has put it",
   await expect(theme).toBeFocused();
 });
 
+test("focus moved before the palette has given its own back stays where the reader put it", async ({
+  page,
+}) => {
+  // The map waits two frames for the palette. On a busy machine that is long enough for the
+  // reader to move on, and the map took the place they had moved to for the palette's own.
+  await ready(page, docLink(SHORT_DOC));
+  const release = await holdMapCode(page);
+  await page.evaluate(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (run) =>
+      window.setTimeout(() => request(run), 400) as unknown as number;
+  });
+  await choose(page, "Show map");
+  const theme = page.locator(".docwalk-toolbar-actions button[aria-label*='theme' i]");
+  await theme.focus();
+  await page.waitForTimeout(1_200);
+  await release();
+  await expect(mapRegion(page).locator("[data-map-frame]")).toHaveCount(3);
+  await expect(theme).toBeFocused();
+});
+
 test("a map whose code comes late does not take the focus from an open dialog", async ({
   page,
 }) => {
