@@ -16,8 +16,7 @@ const svg = (width: number, height: number) => ({
 const lines = (n: number) => "One line of text.\n\n".repeat(n);
 
 const present = (page: Page) => page.locator(".reveal .slides > section.present");
-const pages = (page: Page) =>
-  page.locator('.reveal .slides > section[data-docwalk-id="shot"]');
+const pages = (page: Page) => page.locator('.reveal .slides > section[data-docwalk-id="shot"]');
 
 /** Longer than the deck takes to build again for a picture. */
 const settle = (page: Page) => page.waitForTimeout(3000);
@@ -90,7 +89,9 @@ test("a linked picture only loads on the first click, and keeps its link after t
     `[![Shot](${SHOT})](https://pictures.example/page)\n`,
     svg(100, 100),
   );
-  await present(page).getByRole("button", { name: /Load image "Shot"/ }).click();
+  await present(page)
+    .getByRole("button", { name: /Load image "Shot"/ })
+    .click();
   await expect.poll(builds).toBe(1);
   const link = present(page).getByRole("link");
   await expect(link.locator("img")).toHaveAttribute("src", SHOT);
