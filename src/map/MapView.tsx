@@ -107,6 +107,12 @@ export interface MapHandle {
   goTo: (sectionId: string) => void;
   /** Keyboard focus to the pane, so the route's keys work at once (decision 154). */
   focus: () => void;
+  /**
+   * The phone remote's laser (decision 256): a point of its pad, 0..1 across
+   * the pane and down it, or null when it goes off. It shows the map's dot and
+   * trail whether or not the map's own laser is on.
+   */
+  phoneLaser: (point: { x: number; y: number } | null) => void;
 }
 
 /** The presenter's control above the map (decisions 154 and 178): "Present the map", and Exit while presented. */
@@ -391,6 +397,8 @@ interface MapController {
   focus: () => void;
   /** A section the reader chose in the shell, or a remote's goto: its frame, with the move, whatever is current. */
   request: (sectionId: string) => void;
+  /** The phone remote's laser at this point of the pane, or off (decision 256). */
+  phoneLaser: (point: { x: number; y: number } | null) => void;
   /** The phone remote's Next or Previous (decision 152): the key's move, from wherever focus is. False when the map is not ready. */
   step: (direction: 1 | -1) => boolean;
   /** A follower's roam ends: the map goes to the presenter's section and follows it again (decision 150). */
@@ -566,6 +574,8 @@ function mountMap(
   let navigated: HTMLElement | null = null;
   /** The laser's overlay while it is on (decision 149). */
   let laser: MapLaser | null = null;
+  /** The phone remote's overlay, its own, so neither laser hides the other's dot (256). */
+  let phone: MapLaser | null = null;
   /** The finger that points: one that came down alone while the laser is on. */
   let laserTouch: number | null = null;
   /** The last press pointed: its click is swallowed even if the laser went off before the release. */
@@ -1633,6 +1643,14 @@ function mountMap(
     focus() {
       pane.focus({ preventScroll: true });
     },
+    phoneLaser(point) {
+      if (!point) {
+        phone?.hide();
+        return;
+      }
+      phone ??= createMapLaser(pane);
+      phone.point(point.x * pane.clientWidth, point.y * pane.clientHeight);
+    },
     request(sectionId) {
       // Nothing else moves during a drag (decision 158): the frame goes back first.
       cancelFrameDrag();
@@ -1783,6 +1801,8 @@ function mountMap(
       window.removeEventListener("online", onOnline);
       laser?.dispose();
       laser = null;
+      phone?.dispose();
+      phone = null;
       clearTimeout(pannedTimer);
     },
   };
@@ -1966,6 +1986,7 @@ export default function MapView({
       step: (direction) => controller.current?.step(direction) ?? false,
       goTo: (sectionId) => controller.current?.request(sectionId),
       focus: () => controller.current?.focus(),
+      phoneLaser: (point) => controller.current?.phoneLaser(point),
     }),
     [],
   );

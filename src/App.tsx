@@ -641,6 +641,11 @@ export function App() {
   );
   // A remote's goto: the map follows to that section's frame, the current section's too (152).
   const onMapGoTo = useCallback((sectionId: string) => mapRef.current?.goTo(sectionId), []);
+  // A remote's laser shows on the map as well as on the slides' stage (decision 256).
+  const onMapLaser = useCallback(
+    (point: { x: number; y: number } | null) => mapRef.current?.phoneLaser(point),
+    [],
+  );
 
   // Comments (decision 55): App only places the pieces the hook builds.
   const comments = useCommentsUi({
@@ -1337,6 +1342,7 @@ export function App() {
             mapNow={mapNow}
             onMapStep={onMapStep}
             onMapGoTo={onMapGoTo}
+            onMapLaser={onMapLaser}
             isOpen={join.isOpen}
             onOpenChange={join.onOpenChange}
             edit={onEdit}

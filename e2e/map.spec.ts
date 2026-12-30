@@ -1661,6 +1661,35 @@ test.describe("presenting the map full screen (decision 154)", () => {
     await expect(app(page)).toHaveAttribute("data-view", "map");
   });
 
+  test("the phone remote's pad points at the presented map, and the followers' maps show nothing (decision 256)", async ({
+    context,
+  }) => {
+    const { presenter, follower, remoteUrl } = await followedOnDetail(context);
+    const remote = await phoneRemote(context, remoteUrl);
+    await presenter.bringToFront();
+    await presenter.getByRole("button", { name: "Present the map" }).click();
+    const pane = await boxOf(mapRegion(presenter));
+
+    await remote.bringToFront();
+    const pad = await boxOf(remote.locator(".docwalk-remote-pad"));
+    await remote.mouse.move(pad.x + pad.width * 0.25, pad.y + pad.height * 0.75);
+    await remote.mouse.down();
+    const dot = presenter.locator(".docwalk-map-laser circle");
+    await expect
+      .poll(async () => {
+        const box = await dot.boundingBox();
+        if (!box) return Number.POSITIVE_INFINITY;
+        return Math.hypot(
+          box.x + box.width / 2 - (pane.x + pane.width * 0.25),
+          box.y + box.height / 2 - (pane.y + pane.height * 0.75),
+        );
+      })
+      .toBeLessThan(3);
+    await expect(follower.locator(".docwalk-map-laser")).toHaveCount(0);
+    await remote.mouse.up();
+    await expect(dot).toHaveCount(0);
+  });
+
   test("the palette offers Present the map on the map only", async ({ page }) => {
     await ready(page, docLink(SHORT_DOC));
     const palette = page.getByRole("dialog", { name: "Command palette" });
