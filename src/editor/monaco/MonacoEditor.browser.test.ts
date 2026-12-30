@@ -1,4 +1,4 @@
-import { editor as monaco } from "monaco-editor/editor";
+import { editor as monaco, Range } from "monaco-editor/editor";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
@@ -124,4 +124,41 @@ describe("MonacoEditor theme", () => {
       expect(colourOf("](https://example.com)")).toBe(resolved("--link"));
     },
   );
+});
+
+describe("MonacoEditor front matter", () => {
+  test("mutes the block as CodeMirror does, for as long as it is one (decision 217)", async () => {
+    // The grammar reads the block's lines as Markdown: a YAML comment looked like a heading.
+    document.documentElement.setAttribute("data-theme", "light");
+    const box = mount("---\n# owner\ntitle: Plan\n---\n\n# Body\n");
+    await monaco.colorize("", "markdown", {});
+    const model = monaco.getModels()[0]!;
+    const look = async (line: string) => {
+      const part = (model as unknown as { tokenization?: Tokenization }).tokenization;
+      part?.forceTokenization(model.getLineCount());
+      await painted();
+      const spans = [...box.querySelectorAll<HTMLElement>(".view-line span span")].filter(
+        // Monaco draws spaces as no-break spaces.
+        (s) => s.parentElement!.textContent.replaceAll("\u00a0", " ") === line,
+      );
+      return spans.map((s) => {
+        const { color, fontWeight } = getComputedStyle(s);
+        return `${color} ${fontWeight}`;
+      });
+    };
+    const muted = `${resolved("--muted")} 400`;
+    const heading = `${resolved("--fg")} 700`;
+    const all = async (line: string) => [...new Set(await look(line))];
+
+    await expect.poll(() => all("# Body"), { timeout: 10_000 }).toEqual([heading]);
+    for (const line of ["---", "# owner", "title: Plan"])
+      await expect.poll(() => all(line), { timeout: 10_000 }).toEqual([muted]);
+
+    // A closing fence that is typed away makes the lines Markdown again, and back.
+    const fence = new Range(4, 1, 4, 4);
+    model.applyEdits([{ range: fence, text: "end" }]);
+    await expect.poll(() => all("# owner"), { timeout: 10_000 }).toEqual([heading]);
+    model.applyEdits([{ range: fence, text: "---" }]);
+    await expect.poll(() => all("# owner"), { timeout: 10_000 }).toEqual([muted]);
+  });
 });

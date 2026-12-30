@@ -92,6 +92,28 @@ describe("export status on a phone", () => {
     expect(status.scrollWidth).toBeLessThanOrEqual(status.clientWidth);
   });
 
+  test("what a file lacks is said in full, both reasons together, and stays (decision 221)", async () => {
+    // Exporting again brings a late font and never a picture the format does not carry: the
+    // reader needs both sentences, and on a phone the pill is at its longest here.
+    vi.mocked(buildHtml).mockImplementationOnce(async (given) => {
+      given.onMissing?.();
+      given.onLeftOut?.();
+      return new Blob(["<!doctype html>"]);
+    });
+    const status = await exportHtml(mount());
+    expect(status.textContent).toMatch(
+      /^Downloaded \S+\.html\. Pictures on the slides were left out of the download\..* Export again to retry\.$/,
+    );
+    const box = status.getBoundingClientRect();
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(status.scrollWidth).toBeLessThanOrEqual(status.clientWidth);
+    const said = status.textContent;
+    await new Promise((resolve) => setTimeout(resolve, STATUS_FADE_MS + 500));
+    expect(status.textContent).toBe(said);
+  });
+
   test("a tap on the pill reaches the control under it", async () => {
     const el = mount();
     const status = await exportHtml(el);

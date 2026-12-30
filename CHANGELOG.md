@@ -36,7 +36,8 @@ The first release.
   bar that hides when idle and stays while the connection is down.
 - Export to PDF, a single self-contained HTML file, PowerPoint and PNG images.
   On a stalled connection an export waits 5 s for a font or an image, goes on
-  without it and says so.
+  without it and says so. It also says when a file lacks pictures that the
+  slides show.
 - An image that does not answer holds the slides for 5 s at most. Its place
   says "Loading image…", and the pages are cut again once it comes.
 - Speaker notes: the HTML comments of a section show under the current

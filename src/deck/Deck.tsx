@@ -42,6 +42,8 @@ export interface DeckReport {
 
 interface DeckProps {
   plan: SectionPlan;
+  /** The whole document's plan, of which `plan` keeps the chosen sections. */
+  whole?: SectionPlan;
   /**
    * The UI language. Slide chrome (breadcrumb label, "continued", overflow
    * notes) is built into the deck's DOM, so a switch rebuilds the deck; URL
@@ -50,8 +52,11 @@ interface DeckProps {
    */
   locale?: Locale;
   onReport?: (report: DeckReport) => void;
-  /** Receives the controller once the deck is ready, and `null` when it is torn down. */
-  onReady?: (controller: DeckController | null) => void;
+  /**
+   * Receives the controller once the deck is ready, with the `whole` it was built from, and
+   * `null` when it is torn down.
+   */
+  onReady?: (controller: DeckController | null, whole?: SectionPlan) => void;
   /**
    * Present in the fill frame (decision 77): reveal.js scales the slide to
    * the whole stage, with no margin. Only the scale changes; the slide stays
@@ -115,6 +120,7 @@ function localizeRevealChrome(revealEl: HTMLElement): void {
  */
 export function Deck({
   plan,
+  whole,
   locale,
   onReport,
   onReady,
@@ -131,7 +137,7 @@ export function Deck({
   const loadRemoteImages = useLoadRemoteImages();
   // The first plan builds at once; later plans (keystrokes) wait for a pause,
   // and the last finished deck stays up meanwhile.
-  const [built, setBuilt] = useState(plan);
+  const [built, setBuilt] = useState({ plan, whole });
   // Counts the builds for fonts and images that came after the deck had stopped waiting: its
   // pages were cut without them, so it builds again (decisions 211 and 223).
   const [lateFonts, setLateFonts] = useState(0);
@@ -140,10 +146,10 @@ export function Deck({
   // Set when a rebuild tears down a deck whose screen was black (B or .), so the new one's is too.
   const wasBlack = useRef(false);
   useEffect(() => {
-    if (plan === built) return;
-    const timer = setTimeout(() => setBuilt(plan), REBUILD_DELAY_MS);
+    if (plan === built.plan) return;
+    const timer = setTimeout(() => setBuilt({ plan, whole }), REBUILD_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [plan, built]);
+  }, [plan, whole, built]);
 
   useEffect(() => {
     const root = host.current;
@@ -161,7 +167,7 @@ export function Deck({
     revealEl.setAttribute("aria-label", m.deck_label());
     const slidesEl = document.createElement("div");
     slidesEl.className = "slides";
-    const slides = buildSlides(built, { loadRemoteImages, agenda });
+    const slides = buildSlides(built.plan, { loadRemoteImages, agenda });
     slidesEl.append(...slides);
     revealEl.append(slidesEl);
     root.replaceChildren(revealEl);
@@ -337,7 +343,7 @@ export function Deck({
       };
       onReport?.(report);
       controller = createDeckController(deck, pages, slidesEl);
-      onReady?.(controller);
+      onReady?.(controller, built.whole);
     })();
 
     return () => {

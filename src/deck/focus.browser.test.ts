@@ -1,6 +1,6 @@
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
@@ -470,6 +470,20 @@ describe("a two-finger pinch on a touch screen in the code view (decision 127)",
     touch("pointerup", stage, 1, cx - 50, cy);
   });
 
+  test("a finger lifted outside the view ends the pinch", async () => {
+    const { view, stage } = await openKind(WIDE_CODE, "code");
+    const start = textScale(view);
+    const box = stage.getBoundingClientRect();
+    const cx = box.left + box.width / 2;
+    const cy = box.top + box.height / 2;
+    touch("pointerdown", stage, 1, cx - 50, cy);
+    touch("pointerdown", stage, 2, cx + 50, cy);
+    touch("pointerup", document.body, 2, cx + 50, cy);
+    touch("pointermove", stage, 1, cx - 100, cy);
+    expect(textScale(view), "one finger is left").toBe(start);
+    touch("pointerup", stage, 1, cx - 100, cy);
+  });
+
   test("one finger changes nothing: it scrolls, natively", async () => {
     const { view, stage } = await openKind(WIDE_CODE, "code");
     const start = textScale(view);
@@ -626,5 +640,38 @@ describe("a stage that throws as the view opens (decisions 87 and 129)", () => {
     expect(document.querySelector(".docwalk-focus"), "no overlay is left").toBeNull();
     expect(app.inert, "the page behind is not inert").toBe(false);
     expect(document.activeElement, "focus stays on the block").toBe(pre);
+  });
+
+  // A stage that throws is never disposed, so what it had put on the window by then stayed
+  // there, holding the stage and its copy of the listing for as long as the page lived. The
+  // code stage adds its finger listeners and only then splits the listing into lines.
+  test("a code view that throws while its lines are built leaves no listener on the window", () => {
+    const pre = document.createElement("pre");
+    const code = document.createElement("code");
+    code.textContent = "x\n";
+    pre.append(code);
+    const cloneNode = pre.cloneNode.bind(pre);
+    pre.cloneNode = (deep) => {
+      const copy = cloneNode(deep) as HTMLPreElement;
+      copy.querySelector = () => {
+        throw new RangeError("no lines");
+      };
+      return copy;
+    };
+    document.body.append(pre);
+    markFocusTarget(pre);
+
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
+    try {
+      expect(() => openBlockFocus(pre), "the stage throws while it is built").toThrow("no lines");
+      const left = add.mock.calls.filter(
+        ([type, listener]) => !remove.mock.calls.some(([t, l]) => t === type && l === listener),
+      );
+      expect(left.map(([type]) => type)).toEqual([]);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
   });
 });
