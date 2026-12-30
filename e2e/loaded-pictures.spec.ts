@@ -37,7 +37,7 @@ const load = async (page: Page, name: RegExp) => {
 test("a picture that the reader loads cuts its pages again, once, on the slide shown", async ({
   page,
 }) => {
-  const builds = await open(page, `![Shot](${SHOT})\n\n${lines(8)}`);
+  const builds = await open(page, `![Shot](${SHOT})\n\n${lines(5)}`);
   await expect(pages(page)).toHaveCount(1);
   await load(page, /Load image "Shot"/);
   await expect.poll(builds).toBe(1);
@@ -102,7 +102,7 @@ test("a linked picture only loads on the first click, and keeps its link after t
 test("a picture that moves to another page leaves the keyboard on the deck, not on the page", async ({
   page,
 }) => {
-  const builds = await open(page, `${lines(7)}![Shot](${SHOT})\n`);
+  const builds = await open(page, `${lines(5)}![Shot](${SHOT})\n`);
   await expect(pages(page)).toHaveCount(1);
   await load(page, /Load image "Shot"/);
   await expect.poll(builds).toBe(1);

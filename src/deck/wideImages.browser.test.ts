@@ -328,7 +328,7 @@ describe("a picture that stands alone on a slide", () => {
   });
 
   test("on a page that a split made, is enlarged in the room that page has", async () => {
-    const lines = "One line of text.\n\n".repeat(9);
+    const lines = "One line of text.\n\n".repeat(7);
     const pages = await pagesOf(`## P\n\n${lines}![s](400x300.svg)\n`);
     expect(pages).toHaveLength(2);
     const [[width, height]] = sizes(pages[1]!) as [[number, number]];
