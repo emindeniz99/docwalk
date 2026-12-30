@@ -299,6 +299,11 @@ export function App() {
     if (shownDocument.loaded) setSections(null);
   }
   const selection = useMemo(() => applySelection(plan, sections), [plan, sections]);
+  // What a share link may carry (decision 271): only a choice that leaves some section out.
+  const sharedSections = useMemo(
+    () => (selection.status === "some" ? selection.plan.sections.map((sec) => sec.id) : null),
+    [selection],
+  );
   const pickerSections = useMemo(
     () =>
       plan.sections.map((sec) => ({
@@ -1334,6 +1339,8 @@ export function App() {
             source={doc.source}
             markdown={doc.markdown}
             comments={comments.share}
+            sections={sharedSections}
+            level={level}
           />
         )}
         {inputs.tokenOpen && (

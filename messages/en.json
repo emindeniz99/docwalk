@@ -532,6 +532,8 @@
   "share_copy_manually": "Copying is blocked here. The link is selected: press Ctrl+C (⌘C on a Mac).",
   "share_include_comments": "{count, plural, one {Include 1 comment} other {Include # comments}}",
   "share_link": "Link",
+  "share_only_chosen": "Only the chosen sections",
+  "share_sections_note": "The other sections stay out of the deck, but the link still gives the whole document.",
   "share_long_link": "This link is long. Some chat and email apps cut long links, so check that it opens before you rely on it.",
   "share_preparing": "Preparing the link…",
   "share_privacy": "The document is inside the link. It is never sent to a server, but stays in browser history.",

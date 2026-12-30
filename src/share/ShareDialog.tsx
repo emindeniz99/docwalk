@@ -1,5 +1,5 @@
 import { Check, Copy, Info, TriangleAlert, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   Button,
   Checkbox,
@@ -14,6 +14,8 @@ import {
 import type { ShareComments } from "../comments/useCommentsUi";
 import type { DocumentSource } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
+import type { LevelOption } from "../sectioning/sectionize";
+import { sectionsFitInLink } from "../url/state";
 import { buildShareLink, type ShareLinkResult } from "./link";
 import "./share.css";
 
@@ -37,6 +39,10 @@ interface ShareDialogProps {
   base?: string;
   /** The document's comments (decision 55); offered as "Include comments" when there are any. */
   comments?: ShareComments;
+  /** The sections chosen to present, `null` when the deck shows them all (decision 271). */
+  sections?: readonly string[] | null;
+  /** The reader's slide level, which goes into the link beside the choice. */
+  level?: LevelOption;
 }
 
 type State = { status: "building" } | ShareLinkResult;
@@ -77,8 +83,14 @@ function ShareBody({
   markdown,
   base,
   comments,
+  sections = null,
+  level = "auto",
 }: Omit<ShareDialogProps, "isOpen" | "onOpenChange">) {
   const [state, setState] = useState<State>({ status: "building" });
+  const [onlyChosen, setOnlyChosen] = useState(true);
+  const fits = sections !== null && sectionsFitInLink(sections);
+  const carried = fits && onlyChosen ? sections : null;
+  const sectionsNote = useId();
   const [withComments, setWithComments] = useState(true);
   const hasComments = (comments?.count ?? 0) > 0;
   const includeComments = hasComments && withComments;
@@ -94,6 +106,8 @@ function ShareBody({
           markdown,
           base: base ?? globalThis.location.href,
           comments: encoded,
+          sections: carried,
+          level,
         }),
       )
       .catch((): ShareLinkResult => ({
@@ -106,7 +120,7 @@ function ShareBody({
     return () => {
       cancelled = true;
     };
-  }, [source, markdown, base, includeComments, comments]);
+  }, [source, markdown, base, includeComments, comments, carried, level]);
 
   const copy = async (url: string) => {
     try {
@@ -135,6 +149,26 @@ function ShareBody({
           </span>
           {m.share_include_comments({ count: comments?.count ?? 0 })}
         </Checkbox>
+      )}
+      {sections !== null && (
+        <>
+          <Checkbox
+            className="docwalk-share-checkbox"
+            isSelected={carried !== null}
+            isDisabled={!fits}
+            onChange={setOnlyChosen}
+            aria-describedby={sectionsNote}
+          >
+            <span className="docwalk-share-checkbox-box" aria-hidden="true">
+              {carried !== null && <Check size={14} />}
+            </span>
+            {m.share_only_chosen()}
+          </Checkbox>
+          <p id={sectionsNote} className="docwalk-share-muted docwalk-share-privacy">
+            <Info aria-hidden size={16} />
+            <span>{fits ? m.share_sections_note() : m.sections_too_long()}</span>
+          </p>
+        </>
       )}
       {"status" in state ? (
         <p className="docwalk-share-muted">{m.share_preparing()}</p>

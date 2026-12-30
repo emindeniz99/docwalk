@@ -24,21 +24,28 @@ afterEach(() => {
   onOpenChange.mockReset();
 });
 
-async function open(markdown: string, source: DocumentSource = { kind: "paste" }) {
+async function open(
+  markdown: string,
+  source: DocumentSource = { kind: "paste" },
+  sections: readonly string[] | null = null,
+) {
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   act(() =>
-    root!.render(h(ShareDialog, { isOpen: true, onOpenChange, source, markdown, base: BASE })),
+    root!.render(
+      h(ShareDialog, { isOpen: true, onOpenChange, source, markdown, base: BASE, sections }),
+    ),
   );
   await vi.waitFor(() => {
-    if (document.querySelector(".docwalk-share-dialog p")?.textContent?.startsWith("Preparing"))
+    const lines = [...document.querySelectorAll(".docwalk-share-dialog p")];
+    if (lines.some((line) => line.textContent?.startsWith("Preparing")))
       throw new Error("still building");
   });
 }
 
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
-const input = () => dialog().querySelector<HTMLInputElement>("input")!;
+const input = () => dialog().querySelector<HTMLInputElement>(".docwalk-share-input")!;
 const copyButton = () =>
   [...dialog().querySelectorAll("button")].find((b) => b.textContent?.includes("Copy link"));
 const status = () => dialog().querySelector('[role="status"]')!.textContent;
@@ -122,5 +129,51 @@ describe("share dialog", () => {
     await open("# Hi");
     await userEvent.keyboard("{Escape}");
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("sharing a choice of sections (decision 271)", () => {
+  const onlyChosen = () =>
+    [...dialog().querySelectorAll("label")].find((l) =>
+      l.textContent?.includes("Only the chosen sections"),
+    );
+  const box = () => onlyChosen()?.querySelector("input") ?? null;
+  const search = () => new URL(input().value).search;
+
+  test("offers to keep the choice in the link, on by default, and says the text is all there", async () => {
+    await open("# Hi", { kind: "paste" }, ["one", "two"]);
+    expect(box()!.checked).toBe(true);
+    await vi.waitFor(() => expect(search()).toBe("?sections=one%2Ctwo"));
+    expect(dialog().textContent).toContain("the link still gives the whole document");
+    // The note is the box's description, so a screen reader hears it with the box.
+    const described = box()!.getAttribute("aria-describedby")!;
+    expect(document.getElementById(described)?.textContent).toContain("the whole document");
+
+    await userEvent.click(onlyChosen()!);
+    await vi.waitFor(() => expect(search()).toBe(""));
+    expect(box()!.checked).toBe(false);
+  });
+
+  test("Copy puts the link with the choice on the clipboard", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+    stubClipboard(writeText);
+    await open("# Hi", { kind: "paste" }, ["one"]);
+    await vi.waitFor(() => expect(search()).toBe("?sections=one"));
+    await userEvent.click(copyButton()!);
+    expect(writeText).toHaveBeenCalledWith(input().value);
+  });
+
+  test("a choice too large for a link is off, disabled, and says why", async () => {
+    const many = Array.from({ length: 101 }, (_, i) => `part-${i}`);
+    await open("# Hi", { kind: "paste" }, many);
+    expect(box()!.checked).toBe(false);
+    expect(box()!.disabled).toBe(true);
+    expect(dialog().textContent).toContain("too long for a link");
+    expect(search()).toBe("");
+  });
+
+  test("without a choice there is no box", async () => {
+    await open("# Hi");
+    expect(onlyChosen()).toBeUndefined();
   });
 });
