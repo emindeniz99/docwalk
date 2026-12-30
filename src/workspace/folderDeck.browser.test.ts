@@ -1,7 +1,7 @@
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { MAX_DOCUMENT_BYTES, type FolderDeckSource } from "../inputs/types";
@@ -109,7 +109,8 @@ function holdReading(name: string) {
 
 /** The menu of a folder's row in the file tree, opened. */
 async function rowMenu(name: string) {
-  await userEvent.click(document.querySelector(`[aria-label="Actions for ${name}"]`)!);
+  // React Aria draws the tree empty and adds its rows in a later task: a listing is no row yet.
+  await userEvent.click(page.getByRole("button", { name: `Actions for ${name}`, exact: true }));
   await vi.waitFor(() => expect(document.querySelector('[role="menuitem"]')).not.toBeNull());
   return [...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent);
 }
