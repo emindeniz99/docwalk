@@ -29,6 +29,7 @@ import type { UndoMemory } from "./editor/types";
 import { useEditorSync } from "./editor/useEditorSync";
 import { getAppLocale, useLocale } from "./i18n/locale";
 import { useExportOptions } from "./export/useExportOptions";
+import { dropRefusal, readDrop } from "./inputs/drop";
 import { OpenFileButton } from "./inputs/OpenFileButton";
 import type { HealthResponse } from "./api/types";
 import { SourceBanner } from "./inputs/SourceBanner";
@@ -62,6 +63,7 @@ import { useDocument } from "./shell/useDocument";
 import { useExitEscape } from "./shell/useExitEscape";
 import { useLazyDialog } from "./shell/useLazyDialog";
 import { useMediaQuery } from "./shell/useMediaQuery";
+import { usePaneFocus } from "./shell/usePaneFocus";
 import { usePhonePane } from "./shell/usePhonePane";
 import { useAgendaSlide, useSectionProgress, useSlideToneOn } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
@@ -663,6 +665,16 @@ export function App() {
       .catch(() => setNotice({ message: m.app_sign_in_storage(), tone: "error" }));
   }, [oauthClientId, setNotice]);
 
+  // A view chosen in the palette takes the keys; the view tabs keep them.
+  const focusPane = usePaneFocus(view);
+  const showFromPalette = useCallback(
+    (next: View) => {
+      show(next);
+      focusPane(next);
+    },
+    [show, focusPane],
+  );
+
   const commands = appCommands({
     present,
     presentMap,
@@ -680,7 +692,7 @@ export function App() {
     switchMapArrange,
     mapMoved,
     resetMapLayout: () => setMapResetOpen(true),
-    show,
+    show: showFromPalette,
     coarse,
     storedEditor,
     share,
@@ -730,8 +742,23 @@ export function App() {
 
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
-    const file = event.dataTransfer.files[0];
-    if (file && !follow) workspace.guard(() => void inputs.openFile(file));
+    const dropped = follow ? null : readDrop(event.dataTransfer);
+    if (!dropped) return;
+    const { file, kind, others } = dropped;
+    // A zip or a folder is not imported by a drop. The notice names the Files menu's own item
+    // for it, where this browser has one, and nothing is asked about the open document.
+    const refusal = kind === "file" ? null : dropRefusal(kind, workspace);
+    if (refusal) {
+      setNotice({ message: refusal, tone: "error" });
+      return;
+    }
+    workspace.guard(
+      () =>
+        void inputs.openFile(file).then((opened) => {
+          if (opened && others)
+            setNotice({ message: m.drop_one_only({ name: file.name }), tone: "info" });
+        }),
+    );
   };
 
   const subline = follow ? (
@@ -1013,7 +1040,12 @@ export function App() {
           </section>
         )}
         {view === "document" && !follow && (
-          <section className="docwalk-document-pane" aria-label={m.app_document()}>
+          <section
+            // Takes focus when the palette opens this view, so the arrow keys scroll it.
+            tabIndex={-1}
+            className="docwalk-document-pane"
+            aria-label={m.app_document()}
+          >
             <DocumentView
               root={root}
               onRendered={comments.onDocumentRendered}

@@ -363,10 +363,11 @@ export async function loadFromRepo(
 
 /** Extensions the file picker offers; the picker's filter can be bypassed, so this is checked again. */
 const ACCEPTED_FILE = /\.(md|markdown|txt)$/i;
+export const isDocumentName = (name: string) => ACCEPTED_FILE.test(name);
 
 /** A local file from the picker or a drop, with the same size cap and UTF-8 check as a fetch. */
 export async function loadFromFile(file: File): Promise<LoadResult> {
-  if (!ACCEPTED_FILE.test(file.name)) {
+  if (!isDocumentName(file.name)) {
     return fail({ kind: "invalid", message: m.load_file_type() });
   }
   if (file.size > MAX_DOCUMENT_BYTES) return fail({ kind: "too-large", bytes: file.size });
