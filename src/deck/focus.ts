@@ -3,6 +3,7 @@ import type { FocusViewKind } from "../annotate/mirrorTypes";
 import { requestSketch } from "../canvas/request";
 import { nodesInDiagram } from "../comments/diagramNodes";
 import { m } from "../paraglide/messages.js";
+import { openElsewhere } from "../render/externalLinks";
 import { BLOCKED_IMAGE_CLASS } from "../render/toHtml";
 import type { DiagramTour } from "./diagramTour";
 import { emitFocus } from "./focusEvents";
@@ -654,6 +655,8 @@ function cleanCopy<T extends HTMLElement>(origin: T): T {
       el.removeAttribute("href");
     }
   }
+  // The note's description went with the references above (decision 245).
+  openElsewhere(copy);
   return copy;
 }
 

@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { m } from "../paraglide/messages.js";
+import { openElsewhere } from "../render/externalLinks";
 import { svgOnly } from "./svgOnly";
 
 /**
@@ -20,7 +21,10 @@ export function purifyHtml(html: string): DocumentFragment {
     FORBID_ATTR: ["style"],
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#|\/|\.{0,2}\/|[^:]*$)/i,
   });
-  if (clean) return clean;
+  if (clean) {
+    openElsewhere(clean);
+    return clean;
+  }
   const source = document.createDocumentFragment();
   source.append(html);
   return source;
