@@ -35,6 +35,11 @@ The first release.
   fit their box.
 - An editor view with live preview, outline, command palette and slide
   overview; a GitHub-style document view; presentation mode.
+- A map view: the whole document on one canvas you zoom and pan, one frame per
+  section in a column, with arrow keys to go from frame to frame. Arrange
+  frames lets you move them by drag or arrow key; this browser keeps the
+  layout, and Reset layout undoes it. Present the map shows it full screen,
+  and the phone remote and followers go from frame to frame with it.
 - A presenter window on the same machine; a phone remote and follow-along
   links through end-to-end encrypted rooms on the Cloudflare Worker. A
   follow screen fills the screen like the presenter's, with its status in a

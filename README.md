@@ -53,11 +53,18 @@ lists every settled design decision.
   image taller than a slide gets a visible note.
 - YAML front matter, as in an ADR or a docs site page, is a table above the
   text in the document view and on the map, as on GitHub. It makes no slide.
-- Three views: an editor with a live slide preview and an outline, a
-  document view that renders the file as GitHub would, and presentation
-  mode. ⌘K or Ctrl+K opens a command palette that finds a slide by its title
-  or by any words on it; O opens a slide overview. Ctrl+P or ⌘P on the slides,
-  the editor or the map prints the slides or saves them as a PDF.
+- Four views: an editor with a live slide preview and an outline, a
+  document view that renders the file as GitHub would, a map of the whole
+  document, and presentation mode. ⌘K or Ctrl+K opens a command palette that
+  finds a slide by its title or by any words on it; O opens a slide overview.
+  Ctrl+P or ⌘P on the slides, the editor or the map prints the slides or saves
+  them as a PDF.
+- The map puts the whole document on one canvas: a frame per section, in one
+  column you scroll, zoom and pan. The arrow keys go from frame to frame.
+  Arrange frames lets you move a frame by drag or arrow key; the layout stays
+  in this browser and never touches the Markdown, and Reset layout undoes it.
+  Present the map shows it full screen, and followers go with you from frame
+  to frame.
 - Presenting, the slide fills the screen edge to edge, and any room a
   screen that is not 16:9 leaves around it takes the slide's colour. More
   actions › Fill the screen when presenting switches back to a card on a
