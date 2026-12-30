@@ -1,4 +1,5 @@
 import type { Root, RootContent } from "mdast";
+import { MAX_SECTION_ID } from "../url/sectionId";
 
 /**
  * The file a heading comes from, in the text of a folder deck (decision 215).
@@ -10,7 +11,7 @@ import type { Root, RootContent } from "mdast";
 /** Between the file's name and the heading's anchor. No GitHub anchor holds it. */
 const SEPARATOR = "~";
 
-/** Longest name that stands in an address whole: 200 code points must fit the anchor too. */
+/** Longest name that stands in an address whole: 200 code points must fit the anchor too (`fitAddress`). */
 const MAX_NAME = 60;
 
 /** What a GitHub anchor is made of (src/url/sectionId.ts). */
@@ -108,6 +109,28 @@ function hashed(composed: string, whole: string): string {
   const stem = composed.replace(/\.md$/, "");
   const kept = [...stem.replace(OTHERS, "-")].slice(0, MAX_NAME).join("");
   return `${kept}${SEPARATOR}${hash(whole)}`;
+}
+
+/** The most code points `hash` takes in an address, its `~` included. */
+const HASHED = 8;
+
+const cut = (text: string, points: number) => [...text].slice(0, points).join("");
+
+/**
+ * A folder deck's address within the 200 code points a link may carry (decision 265): past that, the
+ * link opened the first slide. The file's part gives way, to the start of it and a hash of all of
+ * it, and the heading's anchor after the last `~` stays whole. Where the heading alone leaves no
+ * room, the end goes, with a hash of the whole address. An address within the limit, and one of a
+ * document that is no folder deck (no `~`), is unchanged.
+ */
+export function fitAddress(id: string): string {
+  const at = id.lastIndexOf(SEPARATOR);
+  if (at === -1 || [...id].length <= MAX_SECTION_ID) return id;
+  const file = id.slice(0, at);
+  const anchor = id.slice(at + 1);
+  const room = MAX_SECTION_ID - [...anchor].length - 1 - HASHED;
+  if (room < 0) return `${cut(id, MAX_SECTION_ID - HASHED)}${SEPARATOR}${hash(id)}`;
+  return `${cut(file, room)}${SEPARATOR}${hash(file)}${SEPARATOR}${anchor}`;
 }
 
 /** 32-bit FNV-1a, as src/annotate/markKeys.ts: it tells names apart and guards nothing. */
