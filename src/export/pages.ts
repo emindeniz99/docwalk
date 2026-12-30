@@ -5,6 +5,7 @@ import { SHOWN_PICTURE } from "../deck/controller";
 import { unmarkFocusTargets } from "../deck/focusTargets";
 import { inTime, unframeLoading } from "../deck/measure";
 import { rewriteCssUrls } from "./cssText";
+import { openHere } from "../render/externalLinks";
 import { m } from "../paraglide/messages.js";
 import {
   FORBIDDEN_MATH_ELEMENTS,
@@ -129,6 +130,7 @@ export function prepareSlide(el: HTMLElement, policy: ResourcePolicy): HTMLEleme
   for (const hidden of el.querySelectorAll("[hidden]")) hidden.remove();
   // Code, tables and images open in the focus view on a slide; a static page has none (decision 87).
   unmarkFocusTargets(el);
+  openHere(el);
   for (const host of el.querySelectorAll<HTMLElement>(".docwalk-diagram")) {
     for (const attr of ["tabindex", "role", "aria-label", "data-source"])
       host.removeAttribute(attr);

@@ -66,6 +66,16 @@
   overflow-wrap: normal;
 }
 
+/*
+ * A picture wider than the place it stands in is scaled to it, as on GitHub
+ * (decision 246): a screenshot made the slide, or the whole document, too wide.
+ * src/render/pictures.ts keeps the shape of one that names its height, and the
+ * size of a small one in a table.
+ */
+:is(.docwalk-slide-body, .docwalk-document) img {
+  max-width: 100%;
+}
+
 /* ---- Alerts (> [!NOTE] …), as GitHub draws them ------------------------- */
 
 .markdown-alert {
