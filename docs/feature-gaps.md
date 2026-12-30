@@ -101,7 +101,7 @@ Rows marked **new** come from the re-check of 2026-12-10.
 | Line numbers and a start offset (` ```ts +line_numbers`, `data-ln-start-from`) | presenterm, reveal, Slidev ([code-block-line-numbers.md](https://sli.dev/features/code-block-line-numbers)), Slidekick; Shiki 4.5 `transformerRenderLineNumber`     | Low-medium; ROADMAP lists "code has no line numbers" against the focus view | S                          | Info-string meta: same caveat as below; a viewer toggle in the code focus view needs no syntax                                                         |
 | Line highlighting / stepping from the info string ` ```ts {1,3-5\|7} `         | Slidev ([line-highlighting.md](https://sli.dev/features/line-highlighting)); presenterm; reveal `data-line-numbers="1\|2-3"`; Quarto `code-line-numbers`; Slidekick | Medium; the focus view's line marks (87) cover live pointing                | S-M on top of decision 76  | Degrades: CommonMark makes the first info-string word the language. **Unverified** that GitHub ignores the rest; test with a gist before relying on it |
 | Shiki magic move between code versions                                         | Slidev ([shiki-magic-move.md](https://sli.dev/features/shiki-magic-move))                                                                                           | Low                                                                         | M                          | Wrapper syntax rejected (see below)                                                                                                                    |
-| Image auto-stretch (lone image fills the slide)                                | Quarto `auto-stretch` default; reveal `r-stretch`                                                                                                                   | Medium                                                                      | S                          | OK; docwalk already fits diagrams from the viewBox                                                                                                     |
+| Image auto-stretch (**done**, 269): a lone image fills the slide               | Quarto `auto-stretch` default; reveal `r-stretch`                                                                                                                   | Medium                                                                      | S                          | OK; docwalk already fits diagrams from the viewBox                                                                                                     |
 | Structure-derived two-column layout (short text beside a diagram or image)     | Slidekick picks layouts from content; deckrun image title `"right"`; margo tiled content layouts (commit of 2026-10-30, not read in source)                         | Medium-high: fewer split pages and larger diagrams                          | M-L (pagination interplay) | OK when automatic; Slidekick `<!-- layout: -->` would degrade too                                                                                      |
 
 ### Drawing, pointing, collaboration
@@ -156,9 +156,9 @@ effort and rule fit.
 9. **Local walkthrough recording.** Async review for other time zones; the file stays on the machine.
 10. **Presenter polish:** hide the idle cursor, projector colour filters and an advance debounce, a day's work each.
 
-Next tier: transitions with reduced motion; image auto-stretch; a dark slide (needs a row against
-decision 49); numbers on PNG exports. Built from this tier on 2026-12-24: loop the deck (241). Notes in
-PDF annotations are out (240).
+Next tier: transitions with reduced motion; a dark slide (needs a row against decision 49). Built from
+this tier: loop the deck (241) on 2026-12-24, numbers on PNG exports (250) and image auto-stretch (269) on
+2026-12-30. Notes in PDF annotations are out (240).
 
 ## 3. Where docwalk is already ahead of all of them
 

@@ -264,8 +264,8 @@ Later rounds:
   phone says so (252), an agent does not.
 - Workspace: no fallback for Safari before 26 (no `createWritable`) or
   private windows; the panel stays hidden there (decision 89). A rename or
-  move made on disk, outside docwalk, does not carry comments and sketches:
-  a file's identity is its folder and path (65), and a guess from size, time
+  move made on disk, outside docwalk, does not carry
+  comments, sketches and the map's layout: a file's identity is its folder and path (65), and a guess from size, time
   or text would hand one file's annotations to another (decision 92). A
   rename in another tab reads as a deletion in this one (decision 90).
   Without `FileSystemObserver` a change can show up to about 3 s late.
@@ -359,8 +359,8 @@ Later rounds:
   filter always used treats ç, ğ, ö, ş and ü as letters of their own. Ten
   text hits show at most.
 - Focus view (decision 87): checked on Chromium only; Firefox and WebKit run
-  in the fork's CI. The diagram view still stays open over a rebuild and a
-  slide change while the other three close (its own test says so); line
+  in the fork's CI. The diagram view stays open over a rebuild that keeps its
+  slide, by design (254), while the other three close; line
   marks are not kept between openings; a listing of 30,000 lines takes about
   3 s to open and one of 150,000 about 17 s, and scrolls slowly (204); a table
   fitted at the 0.75 floor still scrolls sideways; a double-click that
@@ -375,26 +375,18 @@ Later rounds:
   slide with over 200 strokes is mirrored with the newest 200; a relay that
   drops a `focus-close` leaves a follower's view open until it presses
   Escape or the next resync; a follower's own close of the mirrored view
-  holds until the presenter opens another diagram; a phone remote that
-  moves the slide while a diagram view is open leaves that view open on
-  both screens; a follower that joins inside the resync gap waits for the
+  holds until the presenter opens another diagram; a follower that joins
+  inside the resync gap waits for the
   next resync: 2 s, longer after a costly one (about 7.6 s for a slide at
   the receiver's limits). Decision 103 (2026-11-09) fixed the review's
   findings: a resync opens with `keep` instead of clearing, a stroke in
   progress resyncs only as far as it was sent, and hellos are coalesced.
-- Choosing sections (decision 100): the share link and the follow link
-  leave out `?sections=` (the owner decides whether the share link should
-  carry it); a follower counts every slide; the presenter window still
-  builds previews for skipped sections.
-- Links during a rebuild: a link followed while a rebuild is in flight (the
-  250 ms after an edit) is overridden by the editor's cursor-follow in the same
-  pass. Letting the hash win needs a decision row (`useUrlSync` and
-  `followCursor` in `App.tsx`); the owner decides.
-- Shortcut hints: on Apple platforms `ModShortcut` draws the command glyph
-  as an `aria-hidden` icon, so the palette button's accessible name ends in
-  "K" with no modifier (the ARIA snapshot on WebKit shows it). A screen
-  reader user on a Mac hears the key without knowing it needs Command.
-  Judgement call, not changed here.
+- Choosing sections (decision 100): the share link can carry `?sections=`
+  since 271; the follow link does not; a follower counts every slide; the
+  presenter window still builds previews for skipped sections.
+- Links during a rebuild (decision 272): a slide turned with the arrows or a
+  clicker in the 250 ms after an edit still loses to the editor's
+  cursor-follow.
 - Accessibility judgement to confirm: in the fill frame (decision 77) the
   deck's focus ring hides with the idle controls, read as meeting WCAG
   2.4.7 because it shows whenever they do. A stricter reading keeps it
@@ -540,12 +532,13 @@ Later rounds:
 
 - Left open by the third bug hunt of 2026-12-24 (`fix/bug-hunt-3`):
   - `![x](data:image/png;base64,…)` shows its alt text and a broken picture:
-    GitHub's schema drops the address. GitHub shows none either, but rows 222
-    and 223 speak of `data:` pictures as if they loaded.
-  - Ctrl+P on the slides, the editor and the map prints the window
-    (decision 235).
-  - Right-to-left text (decision 234): table cells, the outline, the
-    breadcrumb, the agenda and both editors keep the left-to-right order.
+    GitHub's schema drops the address, and GitHub shows none either.
+  - The browser menu's own Print still prints the window on the slides, the
+    editor and the map; Ctrl+P prints the slides (270).
+  - Right-to-left text (decisions 266 and 267): inline code in an editor line is
+    not isolated, `- [x]` before Arabic reads from the left in the editors, and
+    Monaco's marking parses a large right-to-left document on each edit (180 ms
+    at 1 MB, measured in Node). A right-to-left interface is under "Later".
 
 - Left open by the round of 2026-12-30 (rows 245 to 252, on
   `feat/roadmap-round-2`; they wait for the owner):
@@ -555,12 +548,36 @@ Later rounds:
     reader on "Opens in a new tab".
   - An export reads each remote picture from its host again. The host gets no
     cookie and no address of the page, but it does learn docwalk's origin.
-  - The HTML file still names the host of a loaded picture in an attribute
-    (`data-docwalk-label`), without its address.
   - Another project on docwalk's own origin, such as a second GitHub Pages site
     of the same account, still opens in the same tab (245).
   - A table row with eight or more wide pictures is still too wide, and says so
     (246).
+
+- Left open by the third round of 2026-12-30 (rows 253 to 272, on
+  `feat/roadmap-round-3`; they wait for the owner):
+  - The full end-to-end run on three engines has not happened on this branch.
+    The tests ran on Chromium alone, so Firefox and WebKit are unverified for
+    every row. Text widths differ between engines, so the label size at which
+    the too-small note starts (255) may differ there too.
+  - Diagram links (253): a phone, a screen reader and a mail client on a
+    `mailto:` link are not verified.
+  - Printing with Ctrl+P (270): nobody has seen a real print dialog, or whether a
+    browser leaves full screen for it, which would end presenting.
+  - Share dialog (271): a screen reader on "Only the chosen sections".
+  - Links during a rebuild (272): Back and Forward have no test of their own; the
+    typed hash uses the same listener.
+  - The "Command" in shortcut hints: a screen reader on a Mac or an iPad, and the
+    ARIA snapshot on WebKit.
+  - Lone pictures (269): one with a caption keeps its size, and so does an SVG
+    with a `viewBox` alone that is short on height. A printed PDF by eye and
+    PowerPoint are not verified.
+  - Loaded pictures (268): the presenter window keeps a clicked picture blocked,
+    so its preview can show other content than the page in the room, and pen
+    marks can sit off it. A phone, and a screen reader on the restored focus,
+    are not verified.
+  - Right-to-left text (266, 267): nobody who reads Arabic or Hebrew has looked
+    at it. A screen reader, an input method, a phone, and PNG and PowerPoint
+    exports by eye are not verified.
 
 ## Next up
 
@@ -620,8 +637,8 @@ Suggested steps:
    - A wide table or a long code line in a frame is not scrolled in place:
      the map takes every wheel and touch. It is read in the focus view or with
      the keyboard.
-   - Zoomed all the way out, the map is not centred and can hang past an edge;
-     step 3's zoom-out key centres it.
+   - A pan, zoom or pinch centres a zoomed-out map (258); a window resize does
+     not.
    - In Turkish at 1440 px the header takes two rows with three view choices
      (143). On a phone the choices are icons.
    - Diagrams keep Mermaid's natural size
@@ -653,10 +670,9 @@ Suggested steps:
      diagram whose code did not load cannot be retried there; the note says to
      reload (146, 148). Presenter previews show that note per diagram where
      they showed an error state before.
-   - A URL edited by hand to the section the deck is already on does not move
-     the map; an outline entry, a palette result or a link does (148).
-   - Right-to-left scroll boxes are not handled by the "can this box still
-     scroll" rule for arrow keys.
+   - The "can this box still scroll" rule for arrow keys reads right-to-left
+     boxes since 258. No box in a frame is known to scroll that way today, so its
+     test turns a code block itself.
    - Not verified: a real screen reader (the status wording, `aria-current` on
      a labelled section), real touch or trackpad input stopping a move, and
      the browser's `online` event (tested with a synthetic one).
@@ -677,8 +693,8 @@ Suggested steps:
    before. Row 149 is the lead's reading and waits for the owner. Left open:
    - The Present button still opens the slides: a map is presented by sharing
      the window. Presenting the map full screen needs a row.
-   - The phone remote's laser shows nothing on the map.
-   - Not verified: a real pen, a real finger (long press, the finger left down
+   - Not verified: the phone remote's laser on the map (256) with a real phone on
+     a real relay; a real pen, a real finger (long press, the finger left down
      after a pinch), Safari's gesture events with the laser on, and
      `cursor: none` in Firefox and WebKit.
 5. Done 2026-11-16 (decision 150): followers on the map. The signed state
@@ -758,9 +774,8 @@ fork, merged with a merge commit.
      `e2e/map.spec.ts` hold the map back across the presenter's reload, on
      the chunk in Chromium and Firefox and on the map's stylesheet in WebKit,
      which takes a reloaded page's scripts from its memory cache past
-     Playwright's routes. Left: with `?sections=`, a
-     link frame in a section the presenter left out gets no stand-in, so
-     followers see the head first, as before. Not verified: Firefox's and
+     Playwright's routes. A link frame in a section the presenter left out with
+     `?sections=` stands in too since 2026-12-30 (259). Not verified: Firefox's and
      WebKit's own Escape in full screen beyond CI, a real phone, tablet or
      second device.
 2. Done 2026-11-25 (decision 156): `MapView` uses `isTextEntry`; one
@@ -799,7 +814,10 @@ fork, merged with a merge commit.
    closing up; frames only right of and below the origin; followers never
    seeing a layout; a dialog before reset or an Undo notice; the words
    ("Çerçeveleri yerleştir", "Yerleşimi sıfırla"); a Shift + arrow step;
-   a layout following a workspace rename or travelling in the zip export.
+   a layout travelling in the zip export. A layout follows its workspace file
+   through a rename or move since 2026-12-30 (260); nobody has tried renaming the
+   open file while its map shows, since the tests cover the stores and not the
+   Files panel.
    Two reviews of PR #17 led to fixes on `fix/pr17-follow-ups` (2026-12-23):
    an arrow's move survives a reload on all three engines, a layout that
    cannot be saved lasts for the page and not for one visit to the map, a
@@ -814,7 +832,8 @@ fork, merged with a merge commit.
 7. Optional simplifications. Still open: the diagram reload retry beyond row
    146's visible note (needs a row, since 147 and 148 chose it; Chromium keeps
    a failed module request for the life of the page, so a retry there needs
-   another URL). Done 2026-11-25: the helpers the map's browser tests shared
+   another URL, which would load the modules it shares with the page twice). Done
+   2026-11-25: the helpers the map's browser tests shared
    moved into `src/map/testMap.ts` (152 lines fewer; each file's own mount
    harness stays, their props differ). Done 2026-12-10 in
    PR #17: the camera no longer guards against NaN, infinities
@@ -1044,11 +1063,10 @@ smallest first; each needs a failing test before code:
   comes. Open: labels with letters outside basic Latin, and a sketch closed
   before the font came.
 - An image that never answered kept the deck closed, fixed 2026-12-24 on
-  `fix/image-wait` (decision 223; the row waits for the owner). Open: an image
-  loaded with a click on its slide still changes no page breaks (since
-  2026-12-24 its slide says what no longer fits), and the next build blocks it
-  again; the document view and the map leave the place of an
-  image that is still loading blank.
+  `fix/image-wait` (decision 223; the row waits for the owner). An image loaded
+  with a click stays loaded and its pages are cut again since 2026-12-30 (268).
+  Open: the document view and the map leave the place of an image that is still
+  loading blank.
 - Mixed diagrams, fixed 2026-12-24 on `fix/mermaid-race` (decision 216,
   merged): the hidden deck and the document view or the map parsed into
   Mermaid's shared state at once, so Git graphs and architecture diagrams
@@ -1064,11 +1082,8 @@ smallest first; each needs a failing test before code:
   - In WebKit an event modeling diagram whose box has data shows the error
     note ("svg element not in render tree") and its source. Mermaid measures
     an empty line as 0 by 0 there and throws; to report upstream.
-  - A diagram's link (a `click` or `link` line) does nothing in docwalk, and
-    no note says so. Decision 220 recommends a Links button in the diagram's
-    focus view that lists them; it waits for the owner and is not built.
-  - A label set smaller to fit its box does not count for "too small to
-    read", which goes by the diagram's scale.
+  - Type that Mermaid itself sets small does not count for "too small to read";
+    a label shrunk to fit its box does since 2026-12-30 (255).
 - Flaky math tests, fixed 2026-12-23 on the same branch: "the next formula
   draws on a new worker" (`mathRender.browser.test.ts`) and "a formula after
   one that overran still draws" (`math.browser.test.ts`) gave a healthy
@@ -1129,8 +1144,8 @@ smallest first; each needs a failing test before code:
   `src/shell/slideTone.browser.test.ts`, `src/shell/idleCursor.browser.test.ts`,
   `e2e/slide-tone.spec.ts`, `e2e/idle-cursor.spec.ts`. Open: nobody listened
   to the tone, beside a screen reader or at all; Safari on a Mac or iPhone,
-  its silent switch included; Firefox with a sound card; a tone for the
-  map's frames.
+  its silent switch included; Firefox with a sound card. The presented map plays
+  the tone for its frames since 2026-12-30 (257); nobody listened to that either.
 - Loop the deck, built 2026-12-24 on `feat/pdf-notes-loop` (decision 241;
   the row waits for the owner): `?loop=on`, More actions and the palette.
   Tests: `src/deck/loop.browser.test.ts`, `e2e/loop.spec.ts` (three
@@ -1143,9 +1158,8 @@ smallest first; each needs a failing test before code:
   240; the row waits for the owner): the PowerPoint file had them since row
   207, and python-pptx and LibreOffice 24.2 read them back whole. LibreOffice
   refused every `.pptx` until this branch. A PDF gets no annotations, because
-  the browser's print dialog writes it. For the owner: a split section has
-  its notes on its last PowerPoint slide only, so PowerPoint's presenter
-  view shows none on the pages before it. PowerPoint, Keynote and Google
+  the browser's print dialog writes it. Since 2026-12-30 each PowerPoint slide of
+  a split section has the section's notes (263). PowerPoint, Keynote and Google
   Slides are still unopened.
 - Folder deck, built 2026-12-24 on `feat/folder-deck` (decision 215,
   merged; the row waits for the owner): the Markdown files of one folder as
@@ -1158,21 +1172,18 @@ smallest first; each needs a failing test before code:
   follower, a share link and an export. On 2026-12-24 a folder of 200 files
   opened in 4.7 s at 0.7 MB (800 slides) and 10.7 s at 2 MB (2,000) in
   Chromium, with one task of 1.2 s and 3.6 s. Open: a real local folder on
-  disk (tests stand in OPFS for it), a phone, a screen reader; a follower and a share link title
-  the deck after its first file; two files whose names differ only in how
-  Unicode writes an accent share one name in addresses; a file name of 60 or
-  more characters with a heading of about 140 is past the 200 an address may
-  have, so that slide's link opens the first one; a label inside an image's
-  alternative text keeps its brackets; choosing files, comments through the
-  deck.
+  disk (tests stand in OPFS for it), a phone, a screen reader; a label inside an
+  image's alternative text keeps its brackets; choosing files, comments through
+  the deck. The follower's title, names that differ only in how Unicode writes an
+  accent, and addresses past 200 code points were fixed on 2026-12-30 (265).
 - Front matter, built 2026-12-24 on `feat/front-matter` (decision 217,
   merged; the row waits for the owner): a YAML block at the top of a file is
   a table in the document view and on the map's first frame, and no slide.
   Tests: `src/sectioning/frontMatter.test.ts` (51, two properties),
   `src/shell/frontMatterView.browser.test.ts` (7),
-  `e2e/front-matter.spec.ts` (4, three engines). Open: a mapping in braces or
-  with `?` keys stays Markdown, and a URL in a value is no link
-  (GitHub makes it one).
+  `e2e/front-matter.spec.ts` (4, three engines). A value that is a web address is
+  a link since 2026-12-30 (264). Open: a mapping in braces or with `?` keys stays
+  Markdown.
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
@@ -1290,8 +1301,12 @@ then code.
    - Left open, each the owner's call: publishing `docwalk-check` to npm
      (the tarball is 5.9 MB, since it carries the app's build; decision 188
      says later, with `docwalk-mcp`); a reusable workflow for other
-     repositories; a list of accepted findings; the block's own line in
-     place of the section's.
+     repositories.
+   - Done 2026-12-30 (decisions 261 and 262, on `feat/roadmap-round-3`): a finding
+     names its block's line, and `--accept` and `--write-accept` keep a list of
+     accepted findings. Tests: `e2e/check.spec.ts`, `check/src/*.test.ts`,
+     `src/deck/blockLines.browser.test.ts`. Not verified: a list written on one
+     operating system and read on another.
    - Not verified: Firefox and WebKit (the check is Chromium only); a
      Playwright older or newer than 1.64.1; Windows and macOS.
 2. Done 2026-12-03 (decision 181, the lead's reading; waits for the owner):
