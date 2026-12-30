@@ -330,7 +330,11 @@ function canScroll(el: Element, { x, y }: { x: number; y: number }): boolean {
   const style = getComputedStyle(el);
   if (x !== 0 && scrolls(style.overflowX)) {
     const max = el.scrollWidth - el.clientWidth;
-    if (x > 0 ? el.scrollLeft < max - 1 : el.scrollLeft > 0) return true;
+    // How far the box has scrolled from its left end. A right-to-left box starts at its
+    // right end, where scrollLeft is 0, and counts down to -max (decision 258).
+    const fromLeft = style.direction === "rtl" ? max + el.scrollLeft : el.scrollLeft;
+    // A pixel of room on either side: the sizes are rounded, the offset is not.
+    if (x > 0 ? fromLeft < max - 1 : fromLeft > 1) return true;
   }
   if (y !== 0 && scrolls(style.overflowY)) {
     const max = el.scrollHeight - el.clientHeight;
