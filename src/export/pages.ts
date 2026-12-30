@@ -3,7 +3,7 @@ import { isBoardAddress } from "../annotate/board";
 import { marksOverlay } from "../annotate/markSvg";
 import { SHOWN_PICTURE } from "../deck/controller";
 import { unmarkFocusTargets } from "../deck/focusTargets";
-import { inTime, unframeLoading } from "../deck/measure";
+import { inTime, unfillPicture, unframeLoading } from "../deck/measure";
 import { rewriteCssUrls } from "./cssText";
 import { openHere } from "../render/externalLinks";
 import { m } from "../paraglide/messages.js";
@@ -151,6 +151,7 @@ export function prepareSlide(el: HTMLElement, policy: ResourcePolicy): HTMLEleme
       img.removeAttribute("src");
       img.classList.add("docwalk-blocked-image");
     }
+    if (!img.hasAttribute("src")) unfillPicture(img);
   }
   for (const style of el.querySelectorAll("style")) {
     style.textContent = rewriteCssUrls(style.textContent ?? "", document.baseURI, policy);
@@ -362,6 +363,7 @@ export async function imagesReady(root: HTMLElement): Promise<boolean> {
         img.hasAttribute(SHOWN_PICTURE) && img.hasAttribute("src") && img.naturalWidth === 0;
       if (ended && !failed) return true;
       img.removeAttribute("src");
+      unfillPicture(img);
       img.classList.add("docwalk-blocked-image");
       return false;
     }),

@@ -382,3 +382,89 @@ export function measureOffscreen(
     }),
   );
 }
+
+/** On an `<img>` that `fillLonePictures` enlarged, whose width an export takes off if it has no picture. */
+const FILLED = "data-docwalk-filled";
+/** Smaller in either direction and a picture is an icon or a badge, which keeps its size. */
+const FILL_FROM_PX = 160;
+/** How far past its natural size a picture is enlarged: further and it shows its pixels. */
+const FILL_SCALE = 2;
+
+const hasText = (el: Element) =>
+  [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+
+/**
+ * The picture that is all a slide body holds, headings aside: alone, or wrapped in a paragraph,
+ * a `<div>`, a link or a `<picture>` that hold nothing else.
+ */
+function lonePicture(body: Element): HTMLImageElement | null {
+  const rest = [...body.children].filter((el) => !el.matches("h1, h2, h3, h4, h5, h6"));
+  if (rest.length !== 1 || hasText(body)) return null;
+  let el = rest[0]!;
+  while (el.matches("p, div, a, picture")) {
+    const [only, ...more] = [...el.children].filter((child) => child.localName !== "source");
+    if (!only || more.length > 0 || hasText(el)) return null;
+    el = only;
+  }
+  return el instanceof HTMLImageElement ? el : null;
+}
+
+/** The width that takes `img` to the edge of the room under it, or `null` to leave it as it is. */
+function filledWidth(body: HTMLElement, img: HTMLImageElement): number | null {
+  // `pinSize` pins both sides on a loaded picture whose author named none: the natural size.
+  if (img.getAttribute(PINNED) !== "size") return null;
+  const width = Number(img.getAttribute("width"));
+  const height = Number(img.getAttribute("height"));
+  // A picture that fills its width already has "100%" there.
+  if (!(width >= FILL_FROM_PX && height >= FILL_FROM_PX)) return null;
+  // A slide that overflows already would only overflow more.
+  if (measureBody(body).overflows) return null;
+  const last = body.lastElementChild!;
+  const used =
+    last.getBoundingClientRect().bottom +
+    Number.parseFloat(getComputedStyle(last).marginBottom) -
+    body.getBoundingClientRect().top;
+  const room = img.offsetHeight + Math.floor(body.clientHeight - used);
+  const holder = img.closest<HTMLElement>("p, div") ?? body;
+  const scale = Math.min(FILL_SCALE, holder.clientWidth / width, room / height);
+  const filled = Math.floor(width * scale);
+  return filled > img.offsetWidth ? filled : null;
+}
+
+/**
+ * A picture that is all a slide holds is enlarged until it meets the free width or height, at
+ * most twice its natural size (decision 269). Runs on finished pages, so it changes no page
+ * break, while `settled`'s pins still give each picture its size.
+ */
+export function fillLonePictures(
+  pages: HTMLElement[],
+  size: { width: number; height: number },
+): void {
+  withOffscreenBox(size, (box) => {
+    for (const page of pages) {
+      const body = page.querySelector(".docwalk-slide-body");
+      const img = body && lonePicture(body);
+      if (!img) continue;
+      const copy = (page.querySelector(".docwalk-slide") ?? page).cloneNode(true) as HTMLElement;
+      box.replaceChildren(copy);
+      const copyBody = copy.querySelector<HTMLElement>(".docwalk-slide-body")!;
+      const shown = lonePicture(copyBody)!;
+      const width = filledWidth(copyBody, shown);
+      if (width === null) continue;
+      shown.style.width = `${width}px`;
+      // Rounding must never cost a note.
+      if (measureBody(copyBody).overflows) continue;
+      img.style.width = `${width}px`;
+      img.setAttribute(FILLED, "");
+    }
+    return [];
+  });
+}
+
+/** Takes the enlarged width off a picture that an export cannot show, so its box stays small. */
+export function unfillPicture(img: HTMLImageElement): void {
+  if (!img.hasAttribute(FILLED)) return;
+  img.removeAttribute(FILLED);
+  img.style.removeProperty("width");
+  if (!img.getAttribute("style")) img.removeAttribute("style");
+}

@@ -147,3 +147,36 @@ test("the overview, the presenter window and the print view show it at the same 
     .locator(".docwalk-export-page img");
   await expect.poll(width(printed)).toBe(1152);
 });
+
+test("a picture that stands alone fills its slide, and as large in the presenter window and print", async ({
+  page,
+  context,
+}) => {
+  await context.route("**/chart.svg", (route) =>
+    route.fulfill(svg('width="400" height="200" viewBox="0 0 400 200"')),
+  );
+  await context.addInitScript(() => {
+    window.print = () => undefined;
+  });
+  await ready(page, docLink("# T\n\n## Chart\n\n![Chart](/chart.svg)\n"));
+  await page.locator(".docwalk-outline-item").nth(1).click();
+  const slide = page.locator(".reveal .slides > section.present");
+  await expect.poll(width(slide.locator("img"))).toBe(800);
+  await expect(slide.locator(".docwalk-overflow")).toBeHidden();
+
+  const popup = context.waitForEvent("page");
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("presenter");
+  await page.getByRole("menuitem", { name: "Open presenter view" }).click();
+  const presenter = await popup;
+  await expect(presenter.getByText("Now", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(width(presenter.locator(".docwalk-presenter-canvas img"))).toBe(800);
+  await presenter.close();
+
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("menuitem", { name: "Print or save as PDF" }).click();
+  const printed = page
+    .frameLocator("iframe[data-docwalk-print]")
+    .locator(".docwalk-export-page img");
+  await expect.poll(width(printed)).toBe(800);
+});
