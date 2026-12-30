@@ -61,16 +61,19 @@ export function deckDocument(
   handle: FileSystemDirectoryHandle,
   where: DeckPlace,
 ): LoadedDocument {
+  // The browser workspace's own directory has a name no reader gave it.
+  const name =
+    where.path !== "" ? baseName(where.path) : where.root === "folder" ? handle.name : "";
   const { markdown, lines, levels } = joinFiles(
     files.map(({ path, text }) => ({ name: baseName(path), text })),
+    name,
   );
   return {
     markdown,
     source: {
       kind: "folder-deck",
       ...where,
-      // The browser workspace's own directory has a name no reader gave it.
-      name: where.path !== "" ? baseName(where.path) : where.root === "folder" ? handle.name : "",
+      name,
       files: files.map(({ path }, i) => ({ path, line: lines[i]! })),
       leftOut,
       levels,

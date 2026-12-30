@@ -1,5 +1,6 @@
 import type { Mermaid } from "mermaid";
 import { m } from "../paraglide/messages.js";
+import { SOURCE_LINE_ATTR } from "../render/sourceLine";
 import { remoteImageUrl } from "../render/toHtml";
 import { purifySvg } from "./purify";
 
@@ -513,6 +514,9 @@ export async function renderDiagrams(
       host.setAttribute("aria-label", m.diagram_label());
       source = block.textContent ?? "";
       host.dataset["source"] = source;
+      // The box that stands for the block keeps its source line (decision 261).
+      const line = pre.getAttribute(SOURCE_LINE_ATTR);
+      if (line !== null) host.setAttribute(SOURCE_LINE_ATTR, line);
       pre.replaceWith(host);
     }
     const key = prepareDiagramSource(source);

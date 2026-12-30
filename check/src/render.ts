@@ -123,10 +123,15 @@ export async function startChecker(options: {
           ];
           const findings: Finding[] = [];
           for (const slide of pages) {
+            // The line of the block to look at when the deck knows it (decision 261), else of the
+            // slide's section.
+            const lineAt = (block: Element | null) => {
+              const line = block?.getAttribute("data-docwalk-line") ?? slide.dataset["line"];
+              return line ? Number(line) : null;
+            };
             const at = {
               address: `${slide.dataset["docwalkId"] ?? ""}/${slide.dataset["page"] ?? "1"}`,
               title: slide.dataset["title"] ?? "",
-              line: slide.dataset["line"] ? Number(slide.dataset["line"]) : null,
             };
             const note = slide.querySelector<HTMLElement>(".docwalk-overflow");
             if (note && !note.hidden) {
@@ -141,12 +146,14 @@ export async function startChecker(options: {
                 kind: "overflow-note",
                 severity,
                 ...at,
+                line: lineAt(note),
                 message: note.textContent ?? "",
               });
             }
             for (const host of slide.querySelectorAll(".docwalk-diagram-error")) {
               const message = host.querySelector(".docwalk-diagnostic")?.textContent ?? "";
-              findings.push({ kind: "diagram-error", severity: "error", ...at, message });
+              const line = lineAt(host);
+              findings.push({ kind: "diagram-error", severity: "error", ...at, line, message });
             }
           }
           const images = pages.flatMap((slide) => [

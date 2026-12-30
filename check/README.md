@@ -11,16 +11,18 @@ are paginated and measured after fonts, code colours, Mermaid and images
 
 ```text
 $ docwalk-check docs/design.md
-docs/design.md:7  error  overflow note  tall-code/1  Does not fit: 1147 px too tall. Scroll inside the slide.
-docs/design.md:72  error  overflow note  text-then-code/2  Does not fit: 1147 px too tall. Scroll inside the slide.
-docs/design.md:146  error  diagram error  broken-diagram/1  This diagram could not be rendered: Parse error on line 4:
-docs/design.md:153  warning  overflow note  wide-diagram/1  1 diagram is too small to read here. Click to open full screen.
+docs/design.md:9  error  overflow note  tall-code/1  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:76  error  overflow note  text-then-code/2  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:148  error  diagram error  broken-diagram/1  This diagram could not be rendered: Parse error on line 4:
+docs/design.md:155  warning  overflow note  wide-diagram/1  1 diagram is too small to read here. Click to open full screen.
 docs/design.md: 3 errors, 1 warning in 8 slides
 ```
 
-Each finding names the file and the line where the slide's section starts,
-its severity, then the slide's address (`<section-id>/<page>`), the form a
-docwalk link takes.
+Each finding names the file and the line of the block that causes it: the
+block that sticks out of the slide, or the diagram that failed or is too
+small. Where no one block is to blame, it is the line where the slide's
+section starts. Then come its severity and the slide's address
+(`<section-id>/<page>`), the form a docwalk link takes.
 
 ## Run it
 
@@ -96,10 +98,12 @@ second repository yet.
 | `--level <auto\|1-6\|1,3>` | The slide level, as the app's `?level=`. Default `auto`.            |
 | `--timeout <seconds>`      | The longest wait for one document. Default 60.                      |
 | `--strict`                 | Warnings fail the run too.                                          |
+| `--accept <file>`          | A list of accepted findings that do not fail the run (below).       |
+| `--write-accept <file>`    | Write the current findings to such a list.                          |
 
 Exit codes: `0` no errors (warnings are allowed unless `--strict`), `1` an
 error, or a warning under `--strict`, `2` a usage error or a run that broke
-(an unreadable file, no browser, a timeout). A CI step can tell "the
+(an unreadable file or list, no browser, a timeout). A CI step can tell "the
 document has findings" from "the check did not run".
 
 ## What counts
@@ -120,8 +124,48 @@ and `warnings` totals; `github` prints errors as `::error` and warnings as
 `::warning`, which GitHub shows in yellow. `--strict` changes the exit code
 only, not the severity printed.
 
-There is no list of accepted findings: a finding goes away when the slide
-fits.
+## Accepted findings
+
+A document you cannot fix today can still be checked for new findings. Write
+what the check finds now to a list, commit it, and give it to every run:
+
+```bash
+docwalk-check --write-accept .docwalk-accepted.json docs/*.md
+docwalk-check --accept .docwalk-accepted.json docs/*.md
+```
+
+```json
+{
+  "version": 1,
+  "accepted": [
+    {
+      "file": "docs/design.md",
+      "kind": "overflow-note",
+      "address": "tall-code/1",
+      "note": "Does not fit: 1147 px too tall. Scroll inside the slide."
+    }
+  ]
+}
+```
+
+An entry matches a finding by its file, kind, slide address and note. It
+holds no line number, and the pixel amounts in a note do not count, since
+fonts differ between machines. Editing the file elsewhere keeps the entry
+matching; renaming the section or moving the block to another page does not.
+One entry accepts one finding, so a second diagram that fails the same way on
+the same slide is a new finding.
+
+- Accepted findings are not printed and do not fail the run, under `--strict`
+  too. The summary counts them; `json` lists them under each file's
+  `accepted`.
+- An entry for a checked file that matches nothing is reported as stale
+  (`stale` in `json`, a notice in `github`). It does not fail the run. Delete
+  it, or write the list again. Entries for files you did not check are left
+  alone.
+- `file` is the path from the folder you run the check in.
+- `--write-accept` replaces the list with what this run found, so give it
+  every file the list covers. The run then exits 0.
+- A list that is missing or malformed stops the run with exit 2.
 
 ## Limits
 

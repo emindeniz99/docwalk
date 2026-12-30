@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { docLink } from "./helpers";
@@ -79,10 +79,17 @@ const FINDINGS_DOC = [
   WIDE_DIAGRAM,
   "",
 ].join("\n");
-const TALL_CODE_LINE = 7;
-const TEXT_THEN_CODE_LINE = FINDINGS_DOC.split("\n").indexOf("## Text then code") + 1;
-const BROKEN_DIAGRAM_LINE = FINDINGS_DOC.split("\n").indexOf("## Broken diagram") + 1;
-const WIDE_DIAGRAM_LINE = FINDINGS_DOC.split("\n").indexOf("## Wide diagram") + 1;
+/** The line of the fence that opens the first block under `heading` (decision 261). */
+const fenceUnder = (heading: string) => {
+  const lines = FINDINGS_DOC.split("\n");
+  const from = lines.indexOf(heading);
+  return lines.findIndex((line, i) => i > from && line.startsWith("```")) + 1;
+};
+const TALL_CODE_LINE = fenceUnder("## Tall code");
+// Not the paragraph above it, which fits, and not the section's heading.
+const TEXT_THEN_CODE_LINE = fenceUnder("## Text then code");
+const BROKEN_DIAGRAM_LINE = fenceUnder("## Broken diagram");
+const WIDE_DIAGRAM_LINE = fenceUnder("## Wide diagram");
 
 const CLEAN_DOC =
   "# Clean fixture\n\n## One\n\nA short paragraph.\n\n## Two\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
@@ -120,7 +127,7 @@ function fixture(name: string, markdown: string): string {
 
 test("a slide that does not fit and a diagram that cannot be drawn fail the check, each at its address", async () => {
   // Why: the team needs to know which slide to fix, in the form a docwalk
-  // link takes (rule 7), and where its section starts in the file.
+  // link takes (rule 7), and which block of the file causes it (decision 261).
   const dir = fixture("design.md", FINDINGS_DOC);
   const run = await check(["design.md"], dir);
 
@@ -164,7 +171,7 @@ test("a diagram too small to read is a warning: exit 0, and exit 1 with --strict
 
   expect(run.stdout).toBe(
     [
-      "small.md:3  warning  overflow note  pipeline/1  1 diagram is too small to read here. Click to open full screen.",
+      "small.md:5  warning  overflow note  pipeline/1  1 diagram is too small to read here. Click to open full screen.",
       "small.md: 1 warning in 2 slides",
       "",
     ].join("\n"),
@@ -246,7 +253,7 @@ test("the JSON form carries the same findings for a script to read", async () =>
   expect(run.code).toBe(1);
 });
 
-test("the GitHub form prints one annotation per finding, on the section's line", async () => {
+test("the GitHub form prints one annotation per finding, on the block's line", async () => {
   // Why: GitHub shows a workflow command with a file and a line on the pull
   // request's diff, which is where the author of the change is looking.
   const dir = fixture("design.md", FINDINGS_DOC);
@@ -448,6 +455,56 @@ test("a document too long for a share link is still checked", async () => {
   const slides = Number(/^long\.md: no findings in (\d+) slides\n$/.exec(run.stdout)?.[1]);
   expect(slides).toBeGreaterThan(120);
   expect(run.code).toBe(0);
+});
+
+test("a list of accepted findings lets a known finding pass and nothing else", async () => {
+  // Why: a team adopts the check on a document it cannot fix today (decision 262): the run
+  // goes green, stays green through edits elsewhere, and still fails on a new finding.
+  const dir = fixture("design.md", FINDINGS_DOC);
+  const written = await check(["--write-accept", "ok.json", "design.md"], dir);
+  expect(written.stderr).toBe("");
+  expect(written.stdout).toBe("design.md: 4 accepted in 8 slides\n");
+  expect(written.code).toBe(0);
+  const list = readFileSync(`${dir}/ok.json`, "utf8");
+
+  // Lines above and between move every finding; the list holds no line number.
+  writeFileSync(
+    `${dir}/design.md`,
+    FINDINGS_DOC.replace("Fits on one slide.", "Fits on one slide.\n\nAnd so does this."),
+  );
+  const moved = await check(["--accept", "ok.json", "--strict", "design.md"], dir);
+  expect(moved.stdout).toBe("design.md: 4 accepted in 8 slides\n");
+  expect(moved.code).toBe(0);
+  // Reading a list does not change it.
+  expect(readFileSync(`${dir}/ok.json`, "utf8")).toBe(list);
+
+  // A fixed block is named stale, and a new finding fails the run.
+  const mended = FINDINGS_DOC.replace("  A -->\n", "  A --> B\n").replace(
+    "## Wide diagram",
+    "## New\n\n```mermaid\nflowchart LR\n  C -->\n```\n\n## Wide diagram",
+  );
+  writeFileSync(`${dir}/design.md`, mended);
+  const changed = await check(["--accept", "ok.json", "design.md"], dir);
+  const lines = changed.stdout.trimEnd().split("\n");
+  expect(lines[0]).toMatch(/^design\.md:\d+  error  diagram error  new\/1  /);
+  expect(lines[1]).toBe("design.md: 1 error, 3 accepted in 9 slides");
+  expect(lines[2]).toMatch(
+    /^design\.md: accepted finding no longer occurs: diagram error  broken-diagram\/1  /,
+  );
+  expect(lines).toHaveLength(3);
+  expect(changed.code).toBe(1);
+});
+
+test("a list that is missing or malformed is a broken run, not an empty list", async () => {
+  // Why: read as empty, a typo would fail every accepted finding, or pass none in silence.
+  const dir = fixture("clean.md", CLEAN_DOC);
+  writeFileSync(`${dir}/bad.json`, "{ not json");
+  for (const name of ["absent.json", "bad.json"]) {
+    const run = await check(["--accept", name, "clean.md"], dir);
+    expect(run.stdout).toBe("");
+    expect(run.stderr).toContain(name);
+    expect(run.code).toBe(2);
+  }
 });
 
 test("a path that cannot be read is a usage error, not a finding", async () => {
