@@ -1825,7 +1825,34 @@ describe("phone remote view", () => {
     mount(h(RemoteView, { creds: { room, key: null, view } }));
     expect(document.querySelector("h1")?.textContent).toBe("This remote link is incomplete");
   });
+
+  test("a remote link without p= says why the phone shows no countdown (decision 252)", async () => {
+    // Made before decision 117: the phone can verify no countdown, and drops every one in silence.
+    const { room, key } = await createPresenterCredentials();
+    mount(
+      h(RemoteView, {
+        creds: { room, key, view: null, verify: null },
+        socketFactory: new FakeRelay().factory,
+        base: BASE,
+      }),
+    );
+    expect(document.body.textContent).toContain(OLD_LINK);
+  });
+
+  test("a current remote link never says it is from an older docwalk (decision 252)", async () => {
+    await setupRemoteView();
+    expect(document.body.textContent).not.toContain("older docwalk");
+  });
+
+  test("a follow link never says it is from an older docwalk (decision 252)", async () => {
+    const { room, view, verify } = await createPresenterCredentials();
+    mount(h(RemoteView, { creds: { room, key: null, view, verify } }));
+    expect(document.body.textContent).not.toContain("older docwalk");
+  });
 });
+
+const OLD_LINK =
+  "This link is from an older docwalk. To see the countdown, ask the presenter for a new link.";
 
 const COUNTDOWN_MIN = 60_000;
 const PAUSED_COUNTDOWN: Countdown = {

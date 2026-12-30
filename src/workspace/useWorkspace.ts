@@ -1250,8 +1250,9 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     ],
   );
 
+  /** `note` follows the report of a successful import, such as what a drop left unopened. */
   const importZip = useCallback(
-    async (file: File) => {
+    async (file: File, note: string | null = null) => {
       if (!active) return;
       try {
         const { MAX_ARCHIVE_BYTES, readArchive } = await import("./zip");
@@ -1294,9 +1295,13 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
           ) ?? contents.files[0]!;
         const count = contents.files.length;
         const report: Notice = {
-          message:
-            m.ws_imported({ count, target }) +
-            (contents.skipped > 0 ? ` ${m.ws_skipped({ count: contents.skipped })}` : ""),
+          message: [
+            m.ws_imported({ count, target }),
+            contents.skipped > 0 ? m.ws_skipped({ count: contents.skipped }) : null,
+            note,
+          ]
+            .filter(Boolean)
+            .join(" "),
           tone: "info",
         };
         setNotice(report);

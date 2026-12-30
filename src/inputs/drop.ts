@@ -29,8 +29,9 @@ export function readDrop(data: DataTransfer): Drop | null {
 }
 
 /**
- * What to say about a dropped zip or folder: which item of the Files menu takes it. Null where
- * the menu has none, and the drop is then refused like any file docwalk does not read.
+ * What to say about a drop that is not taken in, a folder or a zip dropped while presenting:
+ * which item of the Files menu takes it. Null where the menu has none, and the drop is then
+ * refused like any file docwalk does not read.
  */
 export function dropRefusal(
   kind: "zip" | "folder",

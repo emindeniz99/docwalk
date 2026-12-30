@@ -38,6 +38,8 @@ test("a phone remote moves the presenter's deck and points its laser; a follower
   await remote.goto(remoteUrl);
   await expect(remote.getByRole("status").getByText("Connected")).toBeVisible();
   await expect(remote.getByRole("heading", { level: 1 })).toHaveText("Round trip");
+  // A current link carries `p=`, so nothing says it is old (decision 252).
+  await expect(remote.getByText("older docwalk")).toHaveCount(0);
 
   await remote.getByRole("button", { name: "Next" }).click();
   await expect(counter).toHaveText("2 / 3");
@@ -66,9 +68,19 @@ test("a phone remote moves the presenter's deck and points its laser; a follower
   // The room fragment stays: a reload must rejoin, so URL sync may not rewrite it.
   expect(new URL(follower.url()).hash).toMatch(/^#room=/);
 
+  await expect(follower.getByText("older docwalk")).toHaveCount(0);
+
   await remote.getByRole("button", { name: "Next" }).click();
   await expect(counter).toHaveText("3 / 3");
   await expect(followCounter).toHaveText("3 / 3");
+
+  // A link from before decision 117 has no `p=`: the phone still steers, and says why it will
+  // show no countdown.
+  const old = await context.newPage();
+  await old.setViewportSize({ width: 390, height: 844 });
+  await old.goto(remoteUrl.replace(/&p=[\w-]+$/, ""));
+  await expect(old.getByRole("heading", { level: 1 })).toHaveText("Second point");
+  await expect(old.getByText("This link is from an older docwalk.")).toBeVisible();
 
   // The presenter and the phone prove the control key with the same seat token;
   // the follower holds only the view key, so it must not send one (decision 71).

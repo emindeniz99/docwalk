@@ -1,27 +1,34 @@
 import { expect, test, type Page } from "@playwright/test";
+import { strToU8, zipSync } from "fflate";
 import { docLink, opfsTest, ready, replaceSource, SHORT_DOC } from "./helpers";
 
 /**
  * A file dropped on the window opens. The editor under the pointer must not take it as well. One
  * file opens at a time, and what a drop leaves unopened is named: a reader who drops a whole
- * talk, a zip or a folder is told that the rest is not there, and where the menu takes it.
+ * talk or a folder is told that the rest is not there, and where the menu takes it. A dropped
+ * zip is imported as the Files menu's "Import zip…" imports it (decision 247), with its checks.
  */
 
 interface Dropped {
   name: string;
   text?: string;
+  /** The bytes of a binary file, such as a zip; instead of `text`. */
+  bytes?: number[];
   /** Stands in for a folder, which a script cannot put into a drop. */
   folder?: boolean;
 }
 
-/** Drops files on the first line of the source editor, as the file manager does. */
-const dropAllOnEditor = (page: Page, files: Dropped[]) =>
+/** Drops files on an element, the source editor's first line by default, as the file manager does. */
+const dropAllOnEditor = (page: Page, files: Dropped[], on = ".cm-line") =>
   page
-    .locator(".cm-line")
+    .locator(on)
     .first()
     .evaluate((line, dropped) => {
       const dataTransfer = new DataTransfer();
-      for (const file of dropped) dataTransfer.items.add(new File([file.text ?? ""], file.name));
+      for (const file of dropped) {
+        const content = file.bytes ? new Uint8Array(file.bytes) : (file.text ?? "");
+        dataTransfer.items.add(new File([content], file.name));
+      }
       const folders = dropped.filter((file) => file.folder).map((file) => file.name);
       const entry = DataTransferItem.prototype.webkitGetAsEntry;
       DataTransferItem.prototype.webkitGetAsEntry = function () {
@@ -40,6 +47,16 @@ const dropAllOnEditor = (page: Page, files: Dropped[]) =>
 
 const dropOnEditor = (page: Page, name: string, text: string) =>
   dropAllOnEditor(page, [{ name, text }]);
+
+/** A zip holding the given files. */
+const zip = (name: string, files: Record<string, string>): Dropped => ({
+  name,
+  bytes: [
+    ...zipSync(
+      Object.fromEntries(Object.entries(files).map(([path, text]) => [path, strToU8(text)])),
+    ),
+  ],
+});
 
 const title = (page: Page) => page.locator(".docwalk-doc-title > strong");
 const notice = (page: Page) => page.locator(".docwalk-notice");
@@ -109,15 +126,84 @@ test("a file that does not open says why, not that the others were left", async 
   await expect(title(page)).toHaveText("Round trip");
 });
 
-opfsTest("a dropped zip file points to Import zip in the Files menu", async ({ page }) => {
+/** Drops into a browser whose workspace is listed, as "Import zip…" needs it to be. */
+async function readyToImport(page: Page) {
   await ready(page, docLink(SHORT_DOC));
   await expect(page.getByRole("button", { name: "New file" })).toBeEnabled();
-  await dropAllOnEditor(page, [{ name: "talk.zip" }]);
+}
+
+const fileRow = (page: Page, name: string) =>
+  page.getByRole("treegrid").getByRole("row", { name, exact: true });
+
+opfsTest("a dropped zip is imported as Import zip imports it", async ({ page }) => {
+  await readyToImport(page);
+  // A path that climbs out of the workspace and a picture are left out, as from the menu.
+  await dropAllOnEditor(page, [
+    zip("talk.zip", {
+      "../escape.md": "# Escaped\n",
+      "talk/chart.png": "not a picture",
+      "talk/README.md": "# Zipped talk\n\n## Inside\n\nFrom a zip.\n",
+    }),
+  ]);
+  await expect(title(page)).toHaveText("Zipped talk");
+  await expect(notice(page)).toContainText("Imported 1 file into talk. Left out 2 entries");
+  await expect(notice(page)).not.toContainText("was opened");
+  await expect(fileRow(page, "README.md")).toHaveAttribute("aria-selected", "true");
+  await expect(fileRow(page, "escape.md")).toHaveCount(0);
+});
+
+opfsTest(
+  "a dropped zip that cannot be imported says why, and nothing else changes",
+  async ({ page }) => {
+    await readyToImport(page);
+    await dropAllOnEditor(page, [{ name: "talk.zip", text: "not a zip" }]);
+    await expect(notice(page)).toContainText("The file is not a zip archive");
+    await dropAllOnEditor(page, [zip("empty.zip", { "chart.png": "x" }), { name: "chart.csv" }]);
+    await expect(notice(page)).toContainText("holds no Markdown or text files");
+    await expect(notice(page)).not.toContainText("was opened");
+    await expect(title(page)).toHaveText("Round trip");
+    await expect(page.getByRole("treegrid").getByRole("row")).toHaveCount(0);
+  },
+);
+
+opfsTest("a zip ahead of files docwalk cannot read is imported and named", async ({ page }) => {
+  await readyToImport(page);
+  await dropAllOnEditor(page, [
+    zip("talk.zip", { "notes.md": "# Zipped notes\n" }),
+    { name: "chart.csv" },
+  ]);
+  await expect(title(page)).toHaveText("Zipped notes");
+  await expect(notice(page)).toContainText(
+    "Imported 1 file into talk. Only talk.zip was opened. docwalk opens one file at a time.",
+  );
+});
+
+opfsTest("of a zip and a Markdown file, the Markdown file opens", async ({ page }) => {
+  await readyToImport(page);
+  await dropAllOnEditor(page, [
+    zip("talk.zip", { "notes.md": "# Zipped notes\n" }),
+    { name: "plain.md", text: "# Plain file\n" },
+  ]);
+  await expect(title(page)).toHaveText("Plain file");
+  await expect(notice(page)).toContainText("Only plain.md was opened.");
+  await expect(page.getByRole("treegrid").getByRole("row")).toHaveCount(0);
+});
+
+opfsTest("while presenting, a dropped zip stays unimported", async ({ page }) => {
+  // An import replaces the document with a file of the zip, which would end the talk's deck.
+  await readyToImport(page);
+  await page.getByRole("button", { name: "Present", exact: true }).click();
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "present");
+  await dropAllOnEditor(
+    page,
+    [zip("talk.zip", { "notes.md": "# Zipped notes\n" })],
+    ".docwalk-app",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "edit");
   await expect(notice(page)).toContainText("Use “Import zip…” in the Files menu.");
   await expect(title(page)).toHaveText("Round trip");
-  await expect(
-    (await filesMenu(page)).getByRole("menuitem", { name: "Import zip…" }),
-  ).toBeVisible();
+  await expect(page.getByRole("treegrid").getByRole("row")).toHaveCount(0);
 });
 
 opfsTest("a dropped folder points to what the browser's Files menu has", async ({ page }) => {

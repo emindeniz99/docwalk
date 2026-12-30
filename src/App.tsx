@@ -745,8 +745,16 @@ export function App() {
     const dropped = follow ? null : readDrop(event.dataTransfer);
     if (!dropped) return;
     const { file, kind, others } = dropped;
-    // A zip or a folder is not imported by a drop. The notice names the Files menu's own item
-    // for it, where this browser has one, and nothing is asked about the open document.
+    const only = others ? m.drop_one_only({ name: file.name }) : null;
+    // A zip goes to the Files menu's import (decision 247), where there are files to import into.
+    // Not while presenting: the import opens one of its files, which would end the talk's deck.
+    const presenting = view === "present" || mapPresented;
+    if (kind === "zip" && workspace.listing !== null && !presenting) {
+      void workspace.importZip(file, only);
+      return;
+    }
+    // A folder is not imported by a drop. The notice names the Files menu's own item for it,
+    // where this browser has one, and nothing is asked about the open document.
     const refusal = kind === "file" ? null : dropRefusal(kind, workspace);
     if (refusal) {
       setNotice({ message: refusal, tone: "error" });
@@ -755,8 +763,7 @@ export function App() {
     workspace.guard(
       () =>
         void inputs.openFile(file).then((opened) => {
-          if (opened && others)
-            setNotice({ message: m.drop_one_only({ name: file.name }), tone: "info" });
+          if (opened && only) setNotice({ message: only, tone: "info" });
         }),
     );
   };

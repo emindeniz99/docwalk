@@ -452,6 +452,7 @@
   "phone_incomplete_body": "QR kodunu yeniden okutun ya da sunumu yapan kişiden telefon kumandası bağlantısını göndermesini isteyin.",
   "phone_incomplete_title": "Bu kumanda bağlantısı eksik",
   "phone_laser": "Lazer: göstermek için dokunup sürükleyin",
+  "phone_old_link": "Bu bağlantı eski bir docwalk'tan kalma. Geri sayımı görmek için sunumu yapan kişiden yeni bir bağlantı isteyin.",
   "phone_presenter_away": "Sunum ekranı bağlı değil",
   "phone_reconnecting": "Yeniden bağlanılıyor…",
   "phone_slide_of": "Slayt {current}/{total}",
