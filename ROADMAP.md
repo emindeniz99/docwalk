@@ -493,11 +493,15 @@ Later rounds:
   for `vite build`. The build stays on the plugin's default: pinning
   `message-modules` would save 2.9 kB gzip of 432.0 kB.
   `docs/research/2026-12-04-paraglide-3.md`.
-- Dependencies held on 2026-12-23: Mermaid 13.0.0 is a major published on
-  2026-12-16 and changes how plugins and diagrams register; read
-  `remoteImages` and `mermaidFetches.test.ts` against it before taking it.
-  DOMPurify 3.5.2, Shiki 4.8, TypeScript 7.1, fast-check 5, Stryker 10.2 and
-  @codemirror/view 6.44.4 were younger than 7 days.
+- Dependencies held on 2026-12-30. Mermaid 13.0.0 (published 2026-12-16)
+  changes how plugins and diagrams register; read `remoteImages` and
+  `mermaidFetches.test.ts` against it before taking it. Hono 5 and
+  fast-check 5 are majors inside their 30 days, and `@types/node` 26 and
+  Node 26 stay out while the project runs Node 24. Playwright 1.66.1 is old
+  enough, but its browser builds could not be installed where the update ran.
+  `@lhci/cli` belongs to `deps/lhci-latest`. Not verified: Firefox and WebKit
+  with Shiki 4.8.2's new grammars, DOMPurify 3.5.2 and the export's
+  `@font-face` loop.
 - The second half of the 2026-12-24 bug hunt (decisions 227 to 231,
   `fix/bug-hunt-2`) leaves these open:
   - Report reveal.js's uncleared interval upstream with the patch in
@@ -588,8 +592,7 @@ Later rounds:
   - Saved marks (277): a stroke drawn in the instant between a rename's move
     and the reload of the marks would be filed under the old path; nobody has
     reproduced it. A local folder through the File System Access API is not
-    verified: the end-to-end test uses the browser
-    workspace.
+    verified: the end-to-end test uses the browser workspace.
   - Late code colours (278): a slow real network is not verified. On Firefox
     and WebKit look first at a selection in an open code view.
 
