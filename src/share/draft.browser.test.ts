@@ -363,7 +363,11 @@ describe("an agent that rewrites the document (decision 276)", () => {
     // Not yet saved when the next write arrives: it is saved before it goes.
     render(version(2) + "Another note.\n", PASTE);
     agent(version(3));
-    expect(texts()).toEqual([version(3), version(2) + "Another note.\n", version(1) + "My note.\n"]);
+    expect(texts()).toEqual([
+      version(3),
+      version(2) + "Another note.\n",
+      version(1) + "My note.\n",
+    ]);
   });
 
   test("a paste over an agent's text still starts a draft of its own (decision 239)", () => {

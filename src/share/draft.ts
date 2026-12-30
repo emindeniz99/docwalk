@@ -322,9 +322,7 @@ export function saveDraft(markdown: string, source: DraftSource): boolean {
   if (
     held &&
     (rawRecord(held.id) !== held.raw ||
-      (isOnlyCopy(held.source) &&
-        !(byAgent && held.agents) &&
-        startsOver(held.markdown, markdown)))
+      (isOnlyCopy(held.source) && !(byAgent && held.agents) && startsOver(held.markdown, markdown)))
   ) {
     letGo();
   }

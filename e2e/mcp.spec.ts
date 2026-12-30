@@ -4,7 +4,15 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
-import { docLink, opfsTest, outline, ready, replaceSource, SHORT_DOC, storedDrafts } from "./helpers";
+import {
+  docLink,
+  opfsTest,
+  outline,
+  ready,
+  replaceSource,
+  SHORT_DOC,
+  storedDrafts,
+} from "./helpers";
 
 /**
  * An agent edits the presenter's deck through docwalk-mcp (decision 59).
@@ -182,6 +190,9 @@ test("the presenter's switch gates agent writes, and the notice says which agent
   }
 });
 
+/** A text that keeps nothing of the one before it. */
+const version = (n: number) => `# Round ${n}\n\n## Scope ${n}\n\nWholly new words of round ${n}.\n`;
+
 test("an agent that rewrites the document twice leaves one draft beside the person's", async ({
   context,
 }) => {
@@ -196,7 +207,6 @@ test("an agent that rewrites the document twice leaves one draft beside the pers
   await expect(dialogOf(page).getByRole("switch", { name: "Allow agent edits" })).toBeChecked();
   await dialogOf(page).getByRole("button", { name: "Close" }).click();
 
-  const version = (n: number) => `# Round ${n}\n\n## Scope ${n}\n\nWholly new words of round ${n}.\n`;
   const agent = await startAgent(link, "e2e-agent");
   try {
     for (const n of [1, 2, 3]) {
