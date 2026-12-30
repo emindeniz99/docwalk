@@ -1239,6 +1239,43 @@ describe("a file written on Windows (decision 228)", () => {
       expect(await opfsText(`${dir}/plan.md`)).toBe("# Plan\r\n\r\nShort.\r\n"),
     );
   });
+
+  // The file is gone, so there is nothing to read its form from: only what was read before knows it.
+  test("comes back in that form, line by line, when deleted on disk and saved again", async () => {
+    const mixed = "\uFEFF# Plan\r\n\r\none\ntwo\r\n";
+    await writeText(await disk("win"), "plan.md", mixed);
+    const wired = await mount();
+    await openInFolder(wired, "win", "plan.md");
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    for (const word of ["1", "2"]) {
+      // The second round starts from what the first save wrote, not from what was opened.
+      act(() => wired.current!.inputs.edit(`# Plan\n\none${word}\ntwo\n`));
+      await act(async () => void (await wired.current!.workspace.save()));
+      await (await disk("win")).removeEntry("plan.md");
+      await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("missing"));
+      await act(async () => void (await wired.current!.workspace.save()));
+      expect(await bytesOf("win", "plan.md")).toBe(mixed.replace("one", `one${word}`));
+    }
+  });
+
+  test("so does a browser-workspace file that a reload put back on screen", async () => {
+    await writeText(await disk("win"), "plan.md", WINDOWS);
+    const wired = await mount();
+    // As the start-up restores it: the text alone, with no read of the workspace's own.
+    act(() =>
+      wired.current!.inputs.openDocument({
+        markdown: asTyped(WINDOWS),
+        source: { kind: "workspace", root: "opfs", path: `${dir}/win/plan.md` },
+      }),
+    );
+    // An edit shows only once the file's state is read; taking it back leaves nothing to save.
+    act(() => wired.current!.inputs.edit("x"));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saving"));
+    act(() => wired.current!.inputs.edit(asTyped(WINDOWS)));
+    await (await disk("win")).removeEntry("plan.md");
+    await act(async () => void (await wired.current!.workspace.save()));
+    expect(await bytesOf("win", "plan.md")).toBe(WINDOWS);
+  });
 });
 
 describe("a local file that cannot be read on disk (decision 93)", () => {

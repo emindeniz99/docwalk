@@ -193,13 +193,17 @@ export function sameListing(a: WorkspaceListing, b: WorkspaceListing): boolean {
 export interface FileText {
   /** With `\n` line breaks and no byte order mark, as the editors report it; `saveText` puts both back. */
   text: string;
+  /** The text as the file holds it, for a save that finds the file gone. */
+  raw: string;
   lastModified: number;
 }
 
 export async function readText(root: FileSystemDirectoryHandle, path: string): Promise<FileText> {
   let file: File;
+  let head: Uint8Array;
   try {
     file = await (await fileAt(root, path)).getFile();
+    head = new Uint8Array(await file.slice(0, 3).arrayBuffer());
   } catch (error) {
     // A name docwalk refuses says so itself.
     if (error instanceof WorkspaceError) throw error;
@@ -208,7 +212,10 @@ export async function readText(root: FileSystemDirectoryHandle, path: string): P
   const result = await loadFromFile(file);
   if (!result.ok)
     throw new WorkspaceError(m.ws_err_load({ path, reason: describeLoadError(result.error) }));
-  return { text: toLineFeeds(result.doc.markdown), lastModified: file.lastModified };
+  const { markdown } = result.doc;
+  // The loader's decoder drops a byte order mark.
+  const mark = head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? "\uFEFF" : "";
+  return { text: toLineFeeds(markdown), raw: mark + markdown, lastModified: file.lastModified };
 }
 
 /** The file's modification time, or `null` when it no longer exists. */
@@ -244,22 +251,24 @@ export async function writeText(
 
 /**
  * Saves the open document into its file, in the form the file has: its line
- * endings and its byte order mark (decision 228). A file that is gone is
- * written as the editors have it.
+ * endings and its byte order mark (decision 228). A file that is gone takes the
+ * form of `before`, the text last read from or written to it, when the caller
+ * still holds it. Returns what was written.
  */
 export async function saveText(
   root: FileSystemDirectoryHandle,
   path: string,
   text: string,
-): Promise<number> {
-  let bytes: ArrayBuffer;
+  before?: string,
+): Promise<{ lastModified: number; raw: string }> {
   try {
-    bytes = await (await (await fileAt(root, path)).getFile()).arrayBuffer();
+    const bytes = await (await (await fileAt(root, path)).getFile()).arrayBuffer();
+    before = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
   } catch {
-    return writeText(root, path, text);
+    // Gone: the form last seen is all there is.
   }
-  const before = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
-  return writeText(root, path, inFormOf(before, text));
+  const raw = before === undefined ? text : inFormOf(before, text);
+  return { lastModified: await writeText(root, path, raw), raw };
 }
 
 /** Creates a file that must not exist yet. */

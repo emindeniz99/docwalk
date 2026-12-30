@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { docLink, ready } from "./helpers";
+import { docLink, ready, replaceSource } from "./helpers";
 
 /**
  * Speaker notes (decision 79): the HTML comments of a section, shown in the
@@ -173,6 +173,36 @@ test("a comment between two thematic breaks opens no slide, and its note shows o
   await expect(notes(presenter)).toHaveCount(0);
   await presenter.getByRole("button", { name: "Next slide" }).click();
   await expect(notes(presenter)).toHaveText([between]);
+});
+
+test("print and PowerPoint take the notes of the slides on screen, not of text the deck has yet to show", async ({
+  page,
+}) => {
+  // The deck waits for a pause in the typing before it rebuilds. A print in that
+  // wait put the new text's notes on the old slides, and lost a renamed section's.
+  await page.addInitScript(() => {
+    window.print = () => {};
+  });
+  await page.clock.install();
+  const doc = (first: string, second: string, heading: string) =>
+    `## Kept\n\n<!-- ${first} -->\n\nAlpha.\n\n## ${heading}\n\n<!-- ${second} -->\n\nBeta.\n`;
+  await ready(page, docLink(doc("Old first.", "Old second.", "Before")));
+  await expect(page.getByRole("button", { name: "Export" })).toBeEnabled();
+
+  // With the clock stopped the deck cannot rebuild: the slides stay the old ones.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+  await replaceSource(page, doc("New first.", "New second.", "After"));
+  await expect(page.locator(".cm-content")).toContainText("New second.");
+  await expect(page.locator(".reveal .slides")).not.toContainText("After");
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("menuitem", { name: "Print with speaker notes" }).click();
+  // The slides are collected on the click; the print itself waits on frames and timers.
+  await page.clock.resume();
+
+  const notes = page.frameLocator("iframe[data-docwalk-print]").locator(".docwalk-export-notes");
+  await expect(notes).toHaveCount(2);
+  await expect(notes.first()).toContainText("Old first.");
+  await expect(notes.last()).toContainText("Old second.");
 });
 
 test("the audience deck and the document view never show a note, a directive or a comment", async ({
