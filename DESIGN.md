@@ -29,6 +29,7 @@ colors:
   slide-ink: "#17181c"
   slide-muted: "#5c5e66"
   slide-shadow: "rgba(0, 0, 0, 0.35)"
+  slide-dark: "#000000"
   canvas-dark: "#0f1115"
   surface-dark: "#17191f"
   border-dark: "#2c2f38"
@@ -149,6 +150,8 @@ components:
   slide-shadow:
     backgroundColor: "{colors.slide-shadow}"
     size: 48px
+  slide-filled-dark:
+    backgroundColor: "{colors.slide-dark}"
   stage:
     backgroundColor: "{colors.stage}"
     textColor: "{colors.stage-ink}"
@@ -476,7 +479,9 @@ Components come from React Aria Components, styled only with these tokens.
   or restyle content into cards.
 - Do say what docwalk changed ("split at H3 · 7 slides", "diagram at 26%").
   Don't scale content down without a note.
-- Do keep the slide white and the stage dark in both themes.
+- Do keep the slide white and the stage dark in both themes. Dark slides for a
+  dim room (decision 273) are that white slide through a filter on screen,
+  never a second design: `slide-dark` is what the filter turns `slide` into.
 - Don't use the accent as the only signal of state.
 - Don't load fonts, icons or anything else from a third-party host at
   runtime.
