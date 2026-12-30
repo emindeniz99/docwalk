@@ -1,6 +1,6 @@
 import type { Definition, FootnoteDefinition, Heading, Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
-import { deckMark, fileAnchor, fileMark, markedFile } from "./fileAnchors";
+import { deckMark, fileAnchors, fileMark, markedFile } from "./fileAnchors";
 import { frontMatter } from "./frontMatter";
 import { onlyComments } from "./notes";
 import {
@@ -63,10 +63,11 @@ const SEPARATOR = "\n\n---\n\n";
 export function joinFiles(files: readonly SourceFile[], name = ""): JoinedFiles {
   const parts = files.map(parsePart);
   const label = freshLabels(files);
+  const marks = fileAnchors(files.map((f) => f.name)).map(fileMark);
   const ids = headingIds({
     type: "root",
-    children: parts.flatMap(({ file, root, title }): RootContent[] => [
-      { type: "html", value: fileMark(fileAnchor(file.name)) },
+    children: parts.flatMap(({ root, title }, i): RootContent[] => [
+      { type: "html", value: marks[i]! },
       ...(title ? [title] : []),
       ...root.children.filter((n) => markedFile(n) === null),
     ]),
@@ -76,16 +77,23 @@ export function joinFiles(files: readonly SourceFile[], name = ""): JoinedFiles 
     ({ root }) => new Map([...headingIds(root)].map(([heading, id]) => [id, heading])),
   );
   // macOS keeps an accent apart from its letter (NFD), links mostly do not: both forms find a file.
-  const byName = new Map(files.map((f, i) => [f.name.normalize("NFC"), i]));
+  // Where two files differ in that alone, a link finds the one it spells, else the composed one.
+  const byName = new Map(files.map((f, i) => [f.name, i]));
+  const byForm = new Map<string, number>();
+  files.forEach(({ name }, i) => {
+    const composed = name.normalize("NFC");
+    if (name === composed || !byForm.has(composed)) byForm.set(composed, i);
+  });
 
   /** Where a link of file `from` goes inside the deck, or `null` when the link stays as it is. */
   const inDeck = (from: number, url: string): string | null => {
     const [path = "", anchor] = splitOnce(url, "#");
-    const to = path === "" ? from : byName.get(decoded(path.replace(/^\.\//, "")).normalize("NFC"));
+    const name = decoded(path.replace(/^\.\//, ""));
+    const to = path === "" ? from : (byName.get(name) ?? byForm.get(name.normalize("NFC")));
     if (to === undefined) return null;
     // `#why/2` is a slide's address, as the deck writes it: the second page of `why` (rule 7).
-    const [, name, page = ""] = /([^]*?)(\/[1-9]\d*)?$/.exec(decoded(anchor ?? ""))!;
-    const heading = anchors[to]!.get(name!);
+    const [, slug, page = ""] = /([^]*?)(\/[1-9]\d*)?$/.exec(decoded(anchor ?? ""))!;
+    const heading = anchors[to]!.get(slug!);
     // GitHub opens a file at its top when the anchor is missing; within one file it stays put.
     const target = heading ?? (path === "" ? null : parts[to]!.top);
     return target && `#${ids.get(target)}${heading ? page : ""}`;
@@ -104,7 +112,7 @@ export function joinFiles(files: readonly SourceFile[], name = ""): JoinedFiles 
   if (named) append(`${named}\n\n`);
   for (const [i, { file, root, from, title }] of parts.entries()) {
     if (i > 0) append(SEPARATOR);
-    append(`${fileMark(fileAnchor(file.name))}\n\n`);
+    append(`${marks[i]!}\n\n`);
     lines.push(line);
     if (title) append(`# ${escaped(headingText(title))}\n\n`);
     append(

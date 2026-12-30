@@ -504,6 +504,54 @@ describe("addresses while the folder changes", () => {
     expect(fileAnchor(`${"a".repeat(61)}.md`)).toMatch(/^a{60}~[0-9a-z]+$/);
   });
 
+  // Linux and Git keep a name's bytes, so one folder can hold both spellings of an accent.
+  const spellings = ["caf\u00e9.md", "cafe\u0301.md"] as const;
+  const [composed, decomposed] = spellings;
+
+  test("two names that differ only in how Unicode writes an accent have different addresses", () => {
+    const own = (name: string) => file(name, `# T\n\n## Context\n\n${name}\n\n[up](#context)\n`);
+    // In either order, the composed name keeps the address it had alone.
+    for (const files of [spellings, spellings.toReversed()]) {
+      const d = deck(...files.map(own));
+      const ids = d.plan.sections.map((s) => s.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids.filter((id) => id.startsWith("caf\u00e9~") && !/~.*~/.test(id))).toHaveLength(2);
+      expect(ids).toContain("caf\u00e9~context");
+      // Each file's links stay in the file.
+      const targets = links(d.root).map(([, url]) => url);
+      expect(new Set(targets).size).toBe(2);
+      for (const [i, target] of targets.entries()) {
+        const slide = d.plan.sections.find((s) => `#${s.id}` === target)!;
+        expect(toString({ type: "root", children: slide.nodes })).toContain(files[i]!);
+      }
+    }
+  });
+
+  test("the address of the second spelling depends on the two names alone", () => {
+    const ids = (...names: string[]) =>
+      deck(...names.map(adr)).plan.sections.map((s) => s.id);
+    const pair = ids(composed, decomposed);
+    expect(ids(composed, decomposed, "other.md").slice(0, pair.length)).toEqual(pair);
+    // Alone, either spelling has the address a link writes, as before.
+    expect(ids(decomposed)).toEqual(ids(composed));
+    expect(pair.slice(0, 4)).toEqual(ids(composed));
+    // With other characters than an anchor may have, both had a hash already, of one string.
+    const spaced = spellings.map((name) => `my ${name}`);
+    expect(new Set(ids(...spaced)).size).toBe(8);
+  });
+
+  test("a link names the file it spells, and the composed one when it spells neither", () => {
+    const names = ["a\u0302\u0323.md", "a\u0323\u0302.md", "\u1ead.md"];
+    const written = names.map((name) => `[x](${encodeURIComponent(name)})`);
+    const d = deck(
+      file("index.md", `# I\n\n${written.join(" ")} [y](\u00e2\u0323.md)\n`),
+      ...names.map((name) => file(name, "# T\n")),
+    );
+    const ids = d.plan.sections.slice(1).map((s) => `#${s.id}`);
+    expect(new Set(ids).size).toBe(3);
+    expect(links(d.root).map(([, url]) => url)).toEqual([...ids, ids[2]]);
+  });
+
   test("a file saved from a deck's text keeps to its own place in the next deck", () => {
     // Its comments name the files it was joined from, `b` among them.
     const saved = joinFiles([file("b.md", "# Old\n\n## Context\n\n[up](#old)\n")]).markdown;

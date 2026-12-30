@@ -81,9 +81,33 @@ export function fileAnchor(name: string): string {
   // macOS keeps names decomposed (`e` and an accent), Git and links composed.
   const composed = name.normalize("NFC");
   const stem = composed.replace(/\.md$/, "");
-  if (WHOLE.test(stem)) return stem;
+  return WHOLE.test(stem) ? stem : hashed(composed, composed);
+}
+
+/**
+ * `fileAnchor` of each name of one deck. Names that differ only in how Unicode writes an accent,
+ * which Linux and Git keep apart, have one such spelling (decision 265): the composed name keeps
+ * it (the first by code units, when none is composed), and each other takes a hash of its own.
+ */
+export function fileAnchors(names: readonly string[]): string[] {
+  const keepers = new Map<string, string>();
+  for (const name of names) {
+    const composed = name.normalize("NFC");
+    const held = keepers.get(composed);
+    if (held === undefined || name === composed || (held !== composed && name < held))
+      keepers.set(composed, name);
+  }
+  return names.map((name) => {
+    const composed = name.normalize("NFC");
+    return keepers.get(composed) === name ? fileAnchor(name) : hashed(composed, name);
+  });
+}
+
+/** What an anchor may hold of the name `composed`, cut to size, and a hash of `whole`. */
+function hashed(composed: string, whole: string): string {
+  const stem = composed.replace(/\.md$/, "");
   const kept = [...stem.replace(OTHERS, "-")].slice(0, MAX_NAME).join("");
-  return `${kept}${SEPARATOR}${hash(composed)}`;
+  return `${kept}${SEPARATOR}${hash(whole)}`;
 }
 
 /** 32-bit FNV-1a, as src/annotate/markKeys.ts: it tells names apart and guards nothing. */
