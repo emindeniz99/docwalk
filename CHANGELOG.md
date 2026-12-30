@@ -19,17 +19,27 @@ The first release.
   addressed by section (`<section-id>/<n>`) so links survive edits.
 - YAML front matter (`---`, `status: accepted`, `---` at the top of a file)
   shows as a table in the document view and on the map, as on GitHub, and
-  makes no slide. Its `title` names a document without an H1.
+  makes no slide. Its `title` names a document without an H1. A value that is
+  a web address is a link.
 - Semantic pagination: an overflowing slide splits at sub-headings, then at
   paragraphs, list items and table rows, with "· continued" titles and
   repeated table headers. Code blocks, diagrams and images stay whole, and
-  one taller than a slide gets a visible note.
+  one taller than a slide gets a visible note. A picture that is all a slide
+  holds is enlarged to the free space, up to twice its size.
 - Mermaid diagrams in strict mode, fitted from their viewBox, with diagram
   focus: zoom, pan, pen and laser. Labels that Mermaid writes as HTML show
   as SVG text, and a formula in a label shows its source. A diagram with an
-  image in it shows a note and its source.
+  image in it shows a note and its source. A diagram with `click` or `link`
+  lines has a Links button in its focus view that lists each node's address.
+  The note about a diagram too small to read counts labels that were shrunk to
+  fit their box.
 - An editor view with live preview, outline, command palette and slide
   overview; a GitHub-style document view; presentation mode.
+- A map view: the whole document on one canvas you zoom and pan, one frame per
+  section in a column, with arrow keys to go from frame to frame. Arrange
+  frames lets you move them by drag or arrow key; this browser keeps the
+  layout, and Reset layout undoes it. Present the map shows it full screen,
+  and the phone remote and followers go from frame to frame with it.
 - A presenter window on the same machine; a phone remote and follow-along
   links through end-to-end encrypted rooms on the Cloudflare Worker. A
   follow screen fills the screen like the presenter's, with its status in a
@@ -39,7 +49,11 @@ The first release.
   without it and says so. The HTML file, PowerPoint and PNG images carry
   the pictures the slides show, an HTML file up to 25 MB of them. A remote one
   is in it once you have loaded it and if its host lets the page read it. A
-  note says when one is left out.
+  note says when one is left out, and the HTML file does not name the host of a
+  picture you did not load.
+- Ctrl+P (⌘P on a Mac) on the slides, the editor and the map prints the slides,
+  as Export › Print or save as PDF does. The command palette lists that command
+  with the key.
 - Export › Slide numbers on PNG images writes `n / total` on each image. It
   is off by default. Cancel stops a PNG export, and no image is saved then:
   they download together once all are drawn.
@@ -51,12 +65,14 @@ The first release.
   `markdownlint-…`, `eslint-…`, `textlint-…`, `cspell:…`, `toc`) are
   skipped. GitHub hides comments, so the file reads the same there.
   Comments above the first heading open no slide; their notes go to the
-  first one.
+  first one. A heading above the slide level with nothing but notes under it
+  opens none either; its notes go to the next slide.
 - Saved marks: pen and arrow marks stay in this browser per document and
   come back when you reopen it, on slides whose text has not changed. The
   PDF, HTML, PowerPoint and PNG exports draw them unless you untick
   Export › Include marks; More actions › Delete saved marks removes them
-  after a confirmation.
+  after a confirmation. They follow a workspace file you rename or move in
+  docwalk, and go when you delete it.
 - Math and emoji shortcodes as GitHub renders them: `$…$`, ``$`…`$``,
   `$$…$$`, ` ```math ` fences and `:rocket:`. Formulas are drawn as MathML
   in a worker that stops after 500 ms, and a dollar amount such as
@@ -78,8 +94,9 @@ The first release.
   made in the browser, with a full-slide picture per slide and the slide's
   title for PowerPoint's outline and screen readers. The text on a slide
   cannot be edited. While the document has notes, Download PowerPoint with
-  speaker notes puts them in the notes pane. Cancel export stops a long one.
-  LibreOffice opens the file too; it used to refuse it.
+  speaker notes puts them in the notes pane, on each slide of a split
+  section. Cancel export stops a long one. LibreOffice opens the file too; it
+  used to refuse it.
 - A diagram tour: in a diagram's focus view, press T or Tour to step
   through a flowchart, class, state or ER diagram node by node along its
   edges. Nodes and edges off the path fade, and a status line names what the
@@ -100,7 +117,15 @@ The first release.
 - A slide tone for blind and low-vision presenters: with More actions › Play
   a tone on each slide change, or Slide tone in the palette, each slide you
   move to while presenting plays a soft tone that rises through the deck.
-  Off by default; followers hear it only if they turn it on themselves.
+  Off by default; followers hear it only if they turn it on themselves. While
+  you present the map, it plays on each change of frame.
+- Dark slides for a dim room: with More actions › Dark slides when presenting,
+  or Dark slides in the palette, presented slides, the presented map and
+  follow screens show light text on black, with pictures in their own colours.
+  Off by default; each follower decides for their own screen.
+- A fade between slides: with More actions › Fade between slides when
+  presenting, or Slide fade in the palette, each new slide fades in. Off by
+  default, and off while the system asks for reduced motion.
 - Loop the deck, for a screen in a lobby: with More actions › Loop the deck,
   or Loop the deck in the palette, going forward from the last slide shows
   the first. Off by default, and kept in the address as `?loop=on`. Going
@@ -117,6 +142,9 @@ The first release.
 - While you present slides or the map, a mouse cursor that stays still for
   three seconds disappears, on follow screens too; move the mouse and it is
   back.
+- On the map, the phone remote's laser pad points at the presenter's map. A map
+  layout you arranged follows its workspace file through a rename or move, and
+  goes when you delete the file.
 - Inputs: paste, file drop, `?src=` links, `?repo=&path=` links, pasted
   fine-grained tokens and GitHub App sign-in.
 - Share links with the document compressed into the URL fragment.
@@ -155,10 +183,13 @@ The first release.
   or More actions. The link keeps the choice as `?sections=<id>,<id>`, and
   the deck, outline, palette, overview, presenter list and exports hold the
   chosen sections only; document mode and the editor keep the whole file.
+  With sections chosen, the Share dialog has "Only the chosen sections", which
+  puts them in the share link. The link still gives the whole document.
 - Code blocks coloured by language in 24 grammars, light and dark, loaded
   only for the languages a document uses. A grammar that loads late colours
-  its blocks in place, and Markdown bold and italic in a code block take the
-  function colour.
+  its blocks in place, also in an open slide overview, an open code view and
+  the presenter window's previews. Markdown bold and italic in a code block
+  take the function colour.
 - Monaco as an optional desktop editor beside CodeMirror. A switch of
   editor keeps the cursor line, the command palette offers the other
   editor, a pick in one tab applies in the others, a list item's indented
@@ -190,9 +221,15 @@ The first release.
   title and without its front matter, links between the files go to their slides, and what one file
   defines or leaves open does not reach the next. The deck follows its files,
   and a file that comes or goes leaves the slide on screen, marks and shared
-  links where they are. A file that cannot be read is left out and named. The
+  links where they are. A follow screen and a share link show the folder's name
+  as the title. A file that cannot be read is left out and named. The
   deck is read-only: comments are off, marks last until you leave it and stay
   out of exports, and a press on a file in the source pane opens it.
+- `docwalk-check`, a command that fails a pull request when a slide of a
+  Markdown file does not fit or a diagram cannot be drawn. It names the line of
+  the block that causes a finding. `--write-accept <file>` lists what a run
+  finds, `--accept <file>` lets those findings pass, and the check reports an
+  entry that no longer occurs as stale.
 - `docwalk-mcp`, a local MCP server through which a coding agent reads the
   presenter's document, moves the deck and, when allowed, edits it.
 - English and Turkish UI.
@@ -224,7 +261,9 @@ The first release.
   its own. Drafts in the sidebar lists them with title and time, opens one and
   deletes one. There used to be one place for all of them: while it held an
   earlier draft, or another tab's text, what you typed was saved nowhere.
-- Pasting over a whole draft starts a new one and keeps the old text.
+- Pasting over a whole draft starts a new one and keeps the old text. An
+  agent that rewrites the whole document again and again keeps one draft,
+  beside the one with your text.
 - The header says "saved in this browser" only while that is true. When the
   browser's storage is full or blocked, docwalk says so and asks before the
   text would be lost.
@@ -303,9 +342,13 @@ The first release.
 - PNG images and PowerPoint slides show the alt text of a picture that is
   not there. A remote picture you had not loaded left an empty box, a broken
   one left nothing.
-- Arabic and Hebrew paragraphs, headings and lists run from right to left,
-  as on GitHub. A sentence with an English word, a number or code in it
-  showed its parts in the wrong order. Code stays left to right.
+- Arabic and Hebrew paragraphs, headings, lists, table cells and section names
+  run from right to left. A sentence with an English word, a number or code in
+  it showed its parts in the wrong order. Both editors set each line of the
+  source in the direction of its own text. Code stays left to right.
+- A wide formula inside right-to-left text gets its overflow note and scrolls.
+  Part of it was cut off.
+- A table column's alignment applies to its header cell on a slide too.
 - Undoing an agent's change takes back the agent's change alone. In Monaco
   it took what you had typed before it as well, and in CodeMirror when the
   change came within half a second, in the same place.
@@ -321,9 +364,12 @@ The first release.
 - "Back to top" and other links to no heading leave the address alone in the
   document view and on the map. They replaced a shared document in it, so a
   reload showed the sample.
-- A slide says so when a picture you load pushes text off it. The pages are
-  cut around the small placeholder, and the text below the picture went out
-  of sight without a note.
+- A remote picture you load with a click stays loaded until you reload the page,
+  and docwalk cuts its slide's pages again around the picture's size. The next
+  edit used to block it again, and the text below it went out of sight without
+  a note.
+- The presenter window shows the nearest page of a section when the audience's
+  slides are cut differently. It said "No preview".
 - Loading a remote picture with the keyboard keeps the keyboard's place on
   it. Focus used to fall back to the page.
 - A remote picture with an `http:` address shows its alt text and no "Load
@@ -337,3 +383,17 @@ The first release.
   turned two, so a thumb at the corner skipped one.
 - Enter in the command palette works when the mouse rests over the list. For
   "map" from the editor, say, it did nothing in Chromium and Firefox.
+- A diagram's focus view closes when the slide changes, on the presenter's
+  screen and on followers'. A phone remote used to turn the slide behind it.
+- A link you follow right after an edit opens its slide. The preview went back
+  to the editor's cursor.
+- A section address typed by hand moves the map when the deck is already on that
+  section.
+- Zooming out past the map's column centres it.
+- With a choice of sections, followers stay on the frame of a section left out
+  while the presenter's map reloads.
+- In a folder deck, files whose names differ only in how Unicode writes an accent
+  get addresses of their own, and a long file name with a long heading no longer
+  makes a link that opens the first slide.
+- A screen reader on a Mac hears "Command" in shortcut hints. It heard the letter
+  alone.

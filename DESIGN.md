@@ -344,6 +344,9 @@ gains a border, so colour-blind readers see the state too.
   as more page, not as bars; `stage` stays only under the presenting bar.
 - `slide` stays white in both themes. A slide is a document page, and
   presenters expect the projected page to look the same on every laptop.
+  `slide-dark` is the one exception, and only on screen: with dark slides on
+  (decision 273), a filter turns the presented slide's white into it, and the
+  fill frame's ground takes it too. Pictures keep a `slide` ground.
 - `note-*` colours carry diagnostics: content that was split, scaled down
   or is too tall. They are yellow, not red: a note is information, not an
   error.
@@ -356,10 +359,10 @@ gains a border, so colour-blind readers see the state too.
 - `alert-*` colours are GitHub's own for `> [!NOTE]`, `[!TIP]`,
   `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]`: a 4px left edge and a
   coloured title with its octicon, so an alert looks the same here as on
-  GitHub. Slides always use the light set (the slide is white); document
-  mode switches to the `-dark` set with the theme. Every title passes 4.5:1
-  on its surface (lowest: `alert-warning` on white, 4.9:1; computed
-  2026-11-05).
+  GitHub. Slides always use the light set (the slide is white, and dark
+  slides invert the set with it); document mode switches to the `-dark` set
+  with the theme. Every title passes 4.5:1 on its surface (lowest:
+  `alert-warning` on white, 4.9:1; computed 2026-11-05).
 - `code-*` colours are GitHub's own syntax colours for fenced code blocks
   (decision 76): keyword, string, comment, constant, function and parameter,
   plus added and removed lines in a diff, each on its own tinted surface.
@@ -443,8 +446,9 @@ phone controls. Pills (`full`) are only for status chips.
 - **Command palette** (⌘K): jump to any slide by title, run any command,
   change any setting.
 - **Note**: yellow box with a count chip; every note links to the source line.
-- **Slide**: white page, `overline` breadcrumb, `slide-title` heading,
-  "· continued" in `slide-muted` on continuation pages.
+- **Slide**: white page (inverted on screen by dark slides, decision 273),
+  `overline` breadcrumb, `slide-title` heading, "· continued" in
+  `slide-muted` on continuation pages.
 - **Printed slide** (print view and HTML file): the slide on a page of its
   own; in its bottom padding, `n / total` at the end and, when chosen, the
   document title at the start, in `caption` type and `slide-muted`. A PNG
@@ -463,7 +467,8 @@ phone controls. Pills (`full`) are only for status chips.
 - **Slide overview** (O, or the grid button beside the slide counter): every
   page as a white thumbnail on the stage, numbered, with a `stage-note`
   "Note" chip on flagged pages. The current slide has an accent border and a
-  "Current" chip. Arrow keys move, Enter jumps, Escape closes.
+  "Current" chip. Arrow keys move, Enter jumps, Escape closes. Dark slides
+  leave the thumbnails white.
 - **Update prompt**: a toast at the bottom end, `surface` with a
   `border-strong` edge and the popover shadow; title, one caption line, a
   primary "Reload" and a dismiss button. It never takes focus, so it cannot

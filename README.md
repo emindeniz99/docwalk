@@ -53,10 +53,18 @@ lists every settled design decision.
   image taller than a slide gets a visible note.
 - YAML front matter, as in an ADR or a docs site page, is a table above the
   text in the document view and on the map, as on GitHub. It makes no slide.
-- Three views: an editor with a live slide preview and an outline, a
-  document view that renders the file as GitHub would, and presentation
-  mode. ⌘K or Ctrl+K opens a command palette that finds a slide by its title
-  or by any words on it; O opens a slide overview.
+- Four views: an editor with a live slide preview and an outline, a
+  document view that renders the file as GitHub would, a map of the whole
+  document, and presentation mode. ⌘K or Ctrl+K opens a command palette that
+  finds a slide by its title or by any words on it; O opens a slide overview.
+  Ctrl+P or ⌘P on the slides, the editor or the map prints the slides or saves
+  them as a PDF.
+- The map puts the whole document on one canvas: a frame per section, in one
+  column you scroll, zoom and pan. The arrow keys go from frame to frame.
+  Arrange frames lets you move a frame by drag or arrow key; the layout stays
+  in this browser and never touches the Markdown, and Reset layout undoes it.
+  Present the map shows it full screen, and followers go with you from frame
+  to frame.
 - Presenting, the slide fills the screen edge to edge, and any room a
   screen that is not 16:9 leaves around it takes the slide's colour. More
   actions › Fill the screen when presenting switches back to a card on a
@@ -73,6 +81,10 @@ lists every settled design decision.
   present, low on the first slide and higher towards the last, for a
   presenter who cannot see the screen. It comes from the computer that shows
   the slides. Off by default.
+- More actions › Dark slides when presenting: light text on black for a dim
+  room, with pictures in their own colours. Fade between slides when
+  presenting fades each new slide in, unless your system asks for reduced
+  motion. Both are off by default, and each follower has their own switches.
 - Drawing: a pen (P), a see-through highlighter (H), an arrow (A), a
   straight line (S; Shift keeps it level, upright or at 45 degrees), a
   rectangle (R), an ellipse (C), an eraser (E) and a laser (L). W opens a whiteboard, a blank page over the
@@ -83,7 +95,8 @@ lists every settled design decision.
   touched the screen your fingers change slides instead of drawing. More
   actions › Stylus draws, fingers change slides turns that off.
 - Diagram focus: click a Mermaid diagram to fit, zoom, pan, draw on it with
-  a pen or point with a laser.
+  a pen or point with a laser. A Links button lists the addresses in the
+  diagram's `click` and `link` lines.
 - Focus view for code blocks, tables and loaded images: click one, or focus
   it and press Enter, to see it full screen. Code and tables scroll and
   zoom their type. Code has line numbers there, so you can say "line 14";
@@ -143,7 +156,7 @@ lists every settled design decision.
   each slide shows its marks again, as long as its text has not changed.
   The PDF, HTML, PowerPoint and PNG exports draw them over the slides; untick Export ›
   Include marks for clean slides, or remove them with More actions › Delete
-  saved marks.
+  saved marks. They follow a workspace file you rename or move in docwalk.
 - A workspace of files and folders in the browser's private file system,
   with templates and zip import and export. In Chromium you can open a local
   folder instead: docwalk reloads files that change on disk and writes only
@@ -153,7 +166,8 @@ lists every settled design decision.
   first, links between the files go to their slides, and the deck follows
   edits to the files. The deck is read-only: open a file to edit or comment.
 - Share links: `?src=` and `?repo=` links for files on GitHub, or the whole
-  document compressed into the link's fragment.
+  document compressed into the link's fragment. With sections chosen, the link
+  can carry the choice; it still holds the whole document.
 - English and Turkish UI, switched in More actions › Language.
 - Installable as an app. After one online visit it opens and presents
   offline, and it asks before reloading into a new version.
@@ -181,19 +195,20 @@ pages.
 not fit or a diagram cannot be drawn, and warns about a diagram too small to
 read at slide size. It renders the file with docwalk's own pagination in
 headless Chromium, loads images from the file's own folder, makes no
-outbound request, and names each slide by its address:
+outbound request, and names each finding by its line and the slide's address:
 
 ```text
 $ node check/dist/docwalk-check.js docs/design.md
-docs/design.md:7  error  overflow note  tall-code/1  Does not fit: 1147 px too tall. Scroll inside the slide.
-docs/design.md:72  error  overflow note  text-then-code/2  Does not fit: 1147 px too tall. Scroll inside the slide.
-docs/design.md:146  error  diagram error  broken-diagram/1  This diagram could not be rendered: Parse error on line 4:
-docs/design.md:153  warning  overflow note  wide-diagram/1  1 diagram is too small to read here. Click to open full screen.
+docs/design.md:9  error  overflow note  tall-code/1  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:76  error  overflow note  text-then-code/2  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:148  error  diagram error  broken-diagram/1  This diagram could not be rendered: Parse error on line 4:
+docs/design.md:155  warning  overflow note  wide-diagram/1  1 diagram is too small to read here. Click to open full screen.
 docs/design.md: 3 errors, 1 warning in 8 slides
 ```
 
 It exits 0 when there is no error, 1 with any error and 2 when the run
-itself broke; `--strict` makes warnings fail too.
+itself broke; `--strict` makes warnings fail too. `--write-accept <file>` lists
+what a run finds, and `--accept <file>` lets those findings pass.
 `--format github` prints annotations for a pull request and `--format json`
 one object for a script. The package is not on npm yet: build it in a
 checkout (`pnpm install && pnpm build`) and run the bin with the path of
