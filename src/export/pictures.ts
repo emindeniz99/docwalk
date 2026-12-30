@@ -64,20 +64,21 @@ async function pictureIn(response: Response): Promise<Blob | null> {
  */
 async function readPicture(address: string): Promise<Blob | Lost> {
   let own = false;
+  const signal = AbortSignal.timeout(FONT_TIMEOUT_MS);
   try {
     const url = new URL(address, document.baseURI);
     own = url.origin === location.origin;
     const response = await fetch(url, {
       ...(own ? {} : { credentials: "omit", cache: "reload" }),
       referrerPolicy: "no-referrer",
-      signal: AbortSignal.timeout(FONT_TIMEOUT_MS),
+      signal,
     });
     if (response.ok) return (await pictureIn(response)) ?? "kept-back";
     return own ? "late" : "kept-back";
-  } catch (error) {
+  } catch {
     // A host that refuses the read looks like a lost connection; only running out of time differs.
-    const slow = error instanceof DOMException && error.name === "TimeoutError";
-    return own || slow ? "late" : "kept-back";
+    // The signal says so: WebKit's error for it is an abort like any other.
+    return own || signal.aborted ? "late" : "kept-back";
   }
 }
 

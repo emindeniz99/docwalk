@@ -145,6 +145,19 @@ describe("pictures in the HTML file (decision 248)", () => {
     expect(said).toEqual(["missing"]);
   });
 
+  test.each(["TimeoutError", "AbortError"])(
+    "a remote picture that ran out of time is one that did not arrive, reported as %s",
+    async (name) => {
+      // WebKit reports a timed-out read as aborted, and a reader there was told that exporting
+      // again changes nothing.
+      vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+      serve({ [`${REMOTE}/slow.png`]: () => Promise.reject(new DOMException("late", name)) });
+      const { options, said } = deck(slide("a", shown(`${REMOTE}/slow.png`, "Slow")));
+      await exportHtml(options);
+      expect(new Set(said)).toEqual(new Set(["missing"]));
+    },
+  );
+
   test("only raster types and SVG go in, and an SVG stays a picture, never markup", async () => {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script></svg>`;
     serve({
