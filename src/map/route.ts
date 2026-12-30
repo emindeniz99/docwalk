@@ -9,6 +9,7 @@
  * comes out of camera.ts's `clamp` or from here.
  */
 
+import { onlyComments } from "../sectioning/notes";
 import type { Section } from "../sectioning/sectionize";
 import { type Camera, type Size, zoomAt } from "./camera";
 import type { MapFrame } from "./layout";
@@ -94,8 +95,8 @@ type MapLocated = Pick<Section, "id" | "line" | "heading" | "nodes">;
 /**
  * The deck section for the frame `frameId` (decisions 145, 147 and 148,
  * Address). A frame the deck shows only as a breadcrumb (a heading above the
- * deck's lowest slide level `min(deckLevels)`, no text of its own and no deck
- * section of its id) gets the first deck section at or after its line, the
+ * deck's lowest slide level `min(deckLevels)`, no text of its own beside
+ * comments (275) and no deck section of its id) gets the first deck section at or after its line, the
  * slide that carries it, or the last deck section when none follows. Any
  * other frame gets the deck section that holds its first line: the one with
  * the greatest line at or before the frame's, or the first deck section when
@@ -117,7 +118,7 @@ export function sectionForFrame(
   const breadcrumb =
     frame.heading !== null &&
     frame.heading.depth < lowest &&
-    frame.nodes.length === 0 &&
+    onlyComments(frame.nodes) &&
     !deckSections.some((s) => s.id === frame.id);
   if (breadcrumb) {
     const after = deckSections.find((s) => s.line >= frame.line);

@@ -163,6 +163,12 @@ describe("sectionForFrame: the deck slide that holds a frame's first line (decis
     expect(sectionForFrame(deck, map, "part-two", levels)).toBe("b");
   });
 
+  test("a heading whose only text is a note has no slide either, and maps to the one after (275)", () => {
+    const { deck, map, levels } = plans("## A\n\na\n\n# Part two\n\n<!-- n -->\n\n## B\n\nb\n");
+    expect(deck.map((s) => s.id)).toEqual(["a", "b"]);
+    expect(sectionForFrame(deck, map, "part-two", levels)).toBe("b");
+  });
+
   test("a leading breadcrumb heading maps to the first slide after it", () => {
     // Two parts, so neither "#" is the document's title (a lone one would be the cover).
     const { deck, map, levels } = plans("# Part one\n\n# Part two\n\n## A\n\na\n\n## B\n\nb\n");

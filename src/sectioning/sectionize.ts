@@ -32,7 +32,7 @@ export interface Section {
   breadcrumb: string[];
   /** Body nodes in document order, without the opening heading. */
   nodes: RootContent[];
-  /** The comment-only parts just before the section, which open no slide (decision 202). */
+  /** The comment-only parts and title sections just before it, which open no slide (202, 275). */
   commentsBefore?: RootContent[];
   /** 1-based source line where the section starts, for editor sync. */
   line: number;
@@ -112,22 +112,28 @@ function findTitleHeading(root: Root): Heading | null {
  * followed immediately by content rather than by another heading
  * (https://pandoc.org/MANUAL.html#structuring-the-slide-show). The document
  * title heading is skipped, so a README-shaped document gets `##` slides.
+ * A comment is not content (decision 275), unless no heading has any other: an
+ * outline of headings and speaker notes keeps its slides.
  */
 export function autoSlideLevel(
   root: Root,
   titleHeading = findTitleHeading(root),
 ): HeadingDepth | null {
-  let level: HeadingDepth | null = null;
+  let shown: HeadingDepth | null = null;
+  let noted: HeadingDepth | null = null;
   const children = root.children;
+  const isContent = (node?: RootContent) =>
+    node !== undefined && node.type !== "heading" && node.type !== "thematicBreak";
   for (let i = 0; i < children.length; i++) {
     const node = children[i];
     if (node?.type !== "heading" || node === titleHeading) continue;
-    const next = children[i + 1];
-    if (next && next.type !== "heading" && next.type !== "thematicBreak") {
-      if (level === null || node.depth < level) level = node.depth;
-    }
+    if (!isContent(children[i + 1])) continue;
+    if (noted === null || node.depth < noted) noted = node.depth;
+    let next = i + 1;
+    while (children[next] && onlyComments([children[next]!])) next++;
+    if (isContent(children[next]) && (shown === null || node.depth < shown)) shown = node.depth;
   }
-  return level;
+  return shown ?? noted;
 }
 
 function resolveLevels(
@@ -353,9 +359,10 @@ export function sectionize(
   let lead = 0;
   while (sections[lead]?.heading === null && onlyCommentsOrSpace(sections[lead]!.nodes)) lead++;
   const leadingComments = sections.slice(0, lead).flatMap((s) => s.nodes);
-  // A later part that holds only comments shows nothing either: the next slide
-  // takes them, or the last one when none follows (decisions 79 and 202). Ids
-  // were given above, so every other slide keeps its address.
+  // A later part that holds only comments shows nothing either, nor does a
+  // heading above the slide level with comments alone (decision 275): the next
+  // slide takes them, or the last one when none follows (decisions 79 and 202).
+  // Ids were given above, so every other slide keeps its address.
   const kept: Section[] = [];
   let hidden: Section[] = [];
   const keep = (section: Section) => {
@@ -367,12 +374,13 @@ export function sectionize(
     // A title-level heading with no content of its own is a breadcrumb only,
     // unless the caller asks for it (the map, decision 141).
     if (section.kind === "title" && section.nodes.length === 0 && !emptyTitles) continue;
-    if (section.heading === null && onlyComments(section.nodes)) hidden.push(section);
+    const mayHide = section.heading === null || (section.kind === "title" && !emptyTitles);
+    if (mayHide && onlyComments(section.nodes)) hidden.push(section);
     else keep(section);
   }
   const last = kept.at(-1);
   if (last) last.nodes.push(...hidden.flatMap((s) => s.nodes));
-  // Nothing else to show: the part that carries the heading's title keeps its slide.
+  // Nothing else to show: the last of them keeps its slide, under its heading's title.
   else if (hidden.length > 0) keep(hidden.pop()!);
   return {
     levels,
