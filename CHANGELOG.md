@@ -87,8 +87,9 @@ The first release.
   made in the browser, with a full-slide picture per slide and the slide's
   title for PowerPoint's outline and screen readers. The text on a slide
   cannot be edited. While the document has notes, Download PowerPoint with
-  speaker notes puts them in the notes pane, on each slide of a split section. Cancel export stops a long one.
-  LibreOffice opens the file too; it used to refuse it.
+  speaker notes puts them in the notes pane, on each slide of a split
+  section. Cancel export stops a long one. LibreOffice opens the file too; it
+  used to refuse it.
 - A diagram tour: in a diagram's focus view, press T or Tour to step
   through a flowchart, class, state or ER diagram node by node along its
   edges. Nodes and edges off the path fade, and a status line names what the

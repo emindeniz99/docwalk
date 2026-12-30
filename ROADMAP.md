@@ -264,11 +264,12 @@ Later rounds:
   phone says so (252), an agent does not.
 - Workspace: no fallback for Safari before 26 (no `createWritable`) or
   private windows; the panel stays hidden there (decision 89). A rename or
-  move made on disk, outside docwalk, does not carry
-  comments, sketches and the map's layout: a file's identity is its folder and path (65), and a guess from size, time
-  or text would hand one file's annotations to another (decision 92). A
-  rename in another tab reads as a deletion in this one (decision 90).
-  Without `FileSystemObserver` a change can show up to about 3 s late.
+  move made on disk, outside docwalk, does not carry comments, sketches and
+  the map's layout: a file's identity is its folder and path (65), and a
+  guess from size, time or text would hand one file's annotations to another
+  (decision 92). A rename in another tab reads as a deletion in this one
+  (decision 90). Without `FileSystemObserver` a change can show up to about
+  3 s late.
 - Agents: the e2e relay copies `worker/room.ts` instead of running the
   Worker under Miniflare; `e2e/mcp.spec.ts`, a real-socket session with the
   built bin, passed 3 of 3 on Node 22.23.4 on 2026-11-09 (the MCP unit tests
