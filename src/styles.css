@@ -496,6 +496,110 @@ section[data-docwalk-id] {
   font-size: var(--dw-type-caption-size);
 }
 
+/* ---- Dark slides (decision 273) ------------------------------------------ */
+
+/*
+ * White stays the one design (decision 49); a dim room gets it inverted, hues
+ * kept. The filter is a layer over the slide that filters what lies behind it
+ * (`backdrop-filter`), not a filter on the slide: a picture can then lie above
+ * the layer with its own colours. A filter on the slide would have to be undone
+ * on each picture, and it cannot be: hue rotation clips, so pure blue came back
+ * navy. Paint only, so pagination and measurement cannot see it.
+ */
+.docwalk-deck-host .docwalk-slide {
+  position: relative;
+}
+
+/*
+ * The fade between slides (decision 274): a blank of the slide's colour over
+ * it, which src/deck/slideFade.ts lifts from the slide just shown. Above the
+ * pictures, and transparent until then.
+ */
+.docwalk-deck-host .docwalk-slide::before {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  background: var(--dw-color-slide);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Forced colours choose the viewer's own pair, and print stays white. */
+@media screen and (forced-colors: none) {
+  .docwalk-app[data-dim] :is(.docwalk-deck-host .docwalk-slide, .docwalk-map-frame)::after,
+  body:has(.docwalk-app[data-dim]) .docwalk-focus:not([data-kind="image"])::after {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+    content: "";
+    pointer-events: none;
+    -webkit-backdrop-filter: invert(1) hue-rotate(180deg);
+    backdrop-filter: invert(1) hue-rotate(180deg);
+  }
+
+  .docwalk-app[data-dim] .docwalk-deck-host .docwalk-slide::before {
+    background: var(--dw-color-slide-dark);
+  }
+
+  /* The focus view's stage, not its toolbar: the row the stage stands in. */
+  body:has(.docwalk-app[data-dim]) .docwalk-focus:not([data-kind="image"])::after {
+    grid-area: 1 / 1;
+  }
+
+  /* The pen, the highlighter and the board go with the slide: ink would not show on black. */
+  .docwalk-app[data-dim] .docwalk-deck-host :is(.docwalk-annotate, .docwalk-mirror) {
+    filter: invert(1) hue-rotate(180deg);
+  }
+
+  /*
+   * Pictures lie above the filter, on the white they were drawn for: a drawing
+   * with a clear ground keeps its black lines. A blocked picture's <img> is an
+   * invisible button over its own words, which go with the slide.
+   */
+  .docwalk-app[data-dim]
+    :is(.docwalk-deck-host .docwalk-slide, .docwalk-map-frame)
+    :is(img:not(.docwalk-blocked-image), video),
+  body:has(.docwalk-app[data-dim])
+    .docwalk-focus-stage[data-mode="sheet"]
+    :is(img:not(.docwalk-blocked-image), video) {
+    position: relative;
+    z-index: 2;
+    background: var(--dw-color-slide);
+  }
+
+  /* An image's own view has nothing to invert but the ground around it. */
+  body:has(.docwalk-app[data-dim]) .docwalk-focus[data-kind="image"] .docwalk-focus-stage {
+    background: var(--dw-color-slide-dark);
+  }
+
+  body:has(.docwalk-app[data-dim]) .docwalk-focus[data-kind="image"] img {
+    background: var(--dw-color-slide);
+  }
+
+  /* The map's ground: the stage, so that dark frames stand out on it. */
+  .docwalk-app[data-dim] .docwalk-map-pane {
+    background: var(--dw-color-stage);
+  }
+
+  /* The fill frame paints the ground around the slide the slide's colour (decision 77). */
+  .docwalk-app[data-dim][data-frame="fill"],
+  .docwalk-app[data-dim][data-frame="fill"] :is(.docwalk-deck-pane, .docwalk-deck) {
+    background: var(--dw-color-slide-dark);
+  }
+
+  .docwalk-app[data-dim][data-frame="fill"]
+    :is(.docwalk-deck-host .reveal .controls, .docwalk-stage-wait, .docwalk-stage-empty) {
+    color: var(--dw-color-stage-muted);
+  }
+
+  .docwalk-app[data-dim][data-frame="fill"] .docwalk-deck-host .reveal:focus-visible::after {
+    border-color: var(--dw-color-focus-dark);
+  }
+}
+
 /* ---- Diagram focus ------------------------------------------------------- */
 
 .docwalk-focus {
