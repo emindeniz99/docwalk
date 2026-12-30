@@ -58,7 +58,7 @@ const BAR = ".docwalk-preview-head";
 /** The chrome that hides: the bar (with the tools) and reveal.js's arrows. */
 const CHROME = `${BAR}, .reveal .controls`;
 /** Open layers that keep the chrome up: the overview, the palette, a menu, diagram focus. */
-const OPEN_LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+export const OPEN_LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 /** The first-time hint (App.tsx): an empty live region until it shows. */
 const HINT = ".docwalk-chrome-hint";
 /** The slide the room is looking at. */

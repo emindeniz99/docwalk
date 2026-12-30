@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DeckController, SlideInfo } from "../deck/controller";
 import {
+  readInitialAdvance,
   readInitialLoop,
   readInitialSections,
   useUrlSync,
@@ -364,6 +365,27 @@ describe("useUrlSync: the loop (decision 241)", () => {
     rerender({ loop: true });
     expect(window.location.search).toBe("?src=x&loop=on");
     rerender({ loop: false });
+    expect(window.location.search).toBe("?src=x");
+    expect(window.history.length).toBe(before);
+  });
+});
+
+describe("useUrlSync: advance on a timer (decision 251)", () => {
+  test("choosing a time writes and removes ?advance=, and a page that does not manage it leaves the link alone", () => {
+    openAt("?advance=45&src=x", "");
+    expect(readInitialAdvance()).toBe(45);
+    const render = mount({});
+    render({ level: 2 });
+    expect(window.location.search).toContain("?advance=45&src=x&level=2");
+    act(() => root?.unmount());
+
+    openAt("?src=x", "");
+    expect(readInitialAdvance()).toBeNull();
+    const rerender = mount({ advance: null });
+    const before = window.history.length;
+    rerender({ advance: 20 });
+    expect(window.location.search).toBe("?src=x&advance=20");
+    rerender({ advance: null });
     expect(window.location.search).toBe("?src=x");
     expect(window.history.length).toBe(before);
   });

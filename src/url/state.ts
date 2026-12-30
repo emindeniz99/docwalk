@@ -46,6 +46,15 @@ const ViewSchema = v.picklist(["edit", "document", "map", "present", "presenter"
 
 const LoopSchema = v.literal("on");
 
+/** Whole seconds from 5 to 600, written without a sign, a dot or a leading zero (decision 251). */
+const AdvanceSchema = v.pipe(
+  v.string(),
+  v.regex(/^[1-9]\d{0,2}$/),
+  v.transform(Number),
+  v.minValue(5),
+  v.maxValue(600),
+);
+
 const LevelSchema = v.union([
   v.literal("auto"),
   v.pipe(
@@ -121,6 +130,7 @@ export function parseViewerUrl(url: URL): ViewerUrlState {
     // A frame lies inside the address's section (decision 153): no address, no frame.
     frame: address === null ? null : validate(SectionIdSchema, url.searchParams.get("frame")),
     loop: validate(LoopSchema, url.searchParams.get("loop")) !== null,
+    advance: validate(AdvanceSchema, url.searchParams.get("advance")),
   };
 }
 
@@ -193,6 +203,11 @@ export function formatViewerUrl(base: URL, state: Partial<ViewerUrlState>): URL 
   if (view !== undefined) setQueryParam(url, "view", view);
   if (state.sections !== undefined) setQueryParam(url, "sections", formatSections(state.sections));
   if (state.loop !== undefined) setQueryParam(url, "loop", state.loop ? "on" : null);
+  if (state.advance !== undefined) {
+    // Round-trip through the parser so format never writes what parse rejects.
+    const raw = String(state.advance);
+    setQueryParam(url, "advance", validate(AdvanceSchema, raw) === null ? null : raw);
+  }
   if (state.address !== undefined && !isReservedHash(url.hash)) {
     const address = state.address === null ? null : canonicalAddress(state.address.split("/"));
     url.hash = address ?? "";

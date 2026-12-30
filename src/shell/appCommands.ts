@@ -23,6 +23,7 @@ import {
   setSlideTone,
   type PresentFrame,
 } from "./presentChrome";
+import { ADVANCE_CHOICES } from "./useAutoAdvance";
 import type { ThemeChoice } from "./theme";
 import type { View } from "./view";
 
@@ -82,6 +83,8 @@ export function appCommands({
   slideTone,
   loop,
   setLoop,
+  advance,
+  setAdvance,
   resolved,
   setLevel,
   locale,
@@ -126,6 +129,8 @@ export function appCommands({
   slideTone: boolean;
   loop: boolean;
   setLoop: (on: boolean) => void;
+  advance: number | null;
+  setAdvance: (seconds: number | null) => void;
   resolved: string;
   setLevel: (level: LevelOption) => void;
   locale: Locale;
@@ -234,6 +239,15 @@ export function appCommands({
     loop
       ? { id: "loop-off", label: m.cmd_loop_off(), run: () => setLoop(false) }
       : { id: "loop-on", label: m.cmd_loop_on(), run: () => setLoop(true) },
+    // The times not in use (decision 251), so one can be set or dropped during the talk.
+    ...(advance === null
+      ? []
+      : [{ id: "advance-off", label: m.cmd_advance_off(), run: () => setAdvance(null) }]),
+    ...ADVANCE_CHOICES.filter((seconds) => seconds !== advance).map((seconds) => ({
+      id: `advance-${seconds}`,
+      label: m.cmd_advance_every({ seconds }),
+      run: () => setAdvance(seconds),
+    })),
     {
       id: "level-auto",
       label: m.level_command({ level: m.level_auto_resolved({ resolved }) }),

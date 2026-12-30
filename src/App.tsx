@@ -68,8 +68,11 @@ import { usePhonePane } from "./shell/usePhonePane";
 import { useAgendaSlide, useSectionProgress, useSlideToneOn } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
 import { useSlideTone } from "./shell/slideTone";
+import { AdvanceButton } from "./shell/AdvanceButton";
+import { useAutoAdvance } from "./shell/useAutoAdvance";
 import type { View } from "./shell/view";
 import {
+  readInitialAdvance,
   readInitialLoop,
   readInitialSection,
   readInitialSections,
@@ -277,6 +280,14 @@ export function App() {
   );
   // Forward from the last slide shows the first (decision 241). A follower shows its presenter's slide.
   const [loop, setLoop] = useState(() => !follow && readInitialLoop());
+  // Advance on a timer (decision 251): the link's seconds, and Pause, which lasts until Resume
+  // or until a time is chosen again.
+  const [advance, setAdvanceSeconds] = useState(() => (follow ? null : readInitialAdvance()));
+  const [advancePaused, setAdvancePaused] = useState(false);
+  const setAdvance = useCallback((seconds: number | null) => {
+    setAdvanceSeconds(seconds);
+    setAdvancePaused(false);
+  }, []);
   // Another document than the page's first one starts without a choice: ids such as `summary` repeat.
   const [shownDocument, setShownDocument] = useState({ id: inputs.openedId, loaded: doc !== null });
   if (shownDocument.id !== inputs.openedId) {
@@ -458,6 +469,7 @@ export function App() {
     view,
     sections: follow ? undefined : sections,
     loop: follow ? undefined : loop,
+    advance: follow ? undefined : advance,
     // Written only for a frame the address alone would not open; left alone until the map reports one.
     frame: follow || mapFrame === null ? undefined : mapFrame.head ? null : mapFrame.frame,
     onFrame: setLinkFrame,
@@ -547,6 +559,13 @@ export function App() {
     mapLaser,
     setMapLaser,
     show,
+  });
+
+  useAutoAdvance({
+    controller,
+    seconds: view === "present" && !follow && !advancePaused ? advance : null,
+    loop,
+    pane: deckRef,
   });
 
   const { diagnostics, onCursorLine, onBrowse } = useEditorSync({
@@ -726,6 +745,8 @@ export function App() {
     slideTone,
     loop,
     setLoop,
+    advance,
+    setAdvance,
     resolved,
     setLevel,
     locale,
@@ -906,7 +927,13 @@ export function App() {
                 />
               </Suspense>
               {comments.toggle}
-              <MoreMenu actions={moreActions} loop={loop} onLoopChange={setLoop} />
+              <MoreMenu
+                actions={moreActions}
+                loop={loop}
+                onLoopChange={setLoop}
+                advance={advance}
+                onAdvanceChange={setAdvance}
+              />
               {!phone && (
                 <IconButton
                   label={m.theme_button({ theme, next: NEXT_THEME[theme] })}
@@ -1152,6 +1179,12 @@ export function App() {
             {/* The header is gone on a follow screen (decision 113): its status and theme button live here. */}
             {follow && !followMap && subline}
             {follow && !followMap && followTheme}
+            {view === "present" && !follow && advance !== null && (
+              <AdvanceButton
+                paused={advancePaused}
+                onToggle={() => setAdvancePaused((paused) => !paused)}
+              />
+            )}
             {!follow && (
               <IconButton
                 label={m.cmd_overview()}
