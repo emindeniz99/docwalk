@@ -186,6 +186,13 @@ describe("a note names the block that causes it", () => {
     expect(blamed(pages).map(([, line]) => line)).toEqual([lineOf(md, "```mermaid")]);
   });
 
+  test("a diagram that fits with a label too small to read (decision 255)", async () => {
+    const task = Array.from({ length: 14 }, (_, i) => `word${i}`).join(" ");
+    const md = `## Journey\n\nLead.\n\n\`\`\`mermaid\njourney\n  section S\n    ${task}: 3: Me\n\`\`\`\n`;
+    const pages = await deckPages(md);
+    expect(blamed(pages).map(([, line]) => line)).toEqual([lineOf(md, "```mermaid")]);
+  });
+
   test("a diagram that cannot be drawn keeps its line on the box that says so", async () => {
     const md = "## Broken\n\nLead.\n\n```mermaid\nflowchart LR\n  A -->\n```\n";
     const pages = await deckPages(md);

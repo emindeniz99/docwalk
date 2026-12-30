@@ -1648,11 +1648,11 @@ function mountMap(
       const to =
         direction === 1 ? nextFrame(order, currentFrame) : previousFrame(order, currentFrame);
       if (to === null) return false;
-      // As a slide change closes them on the slides, which Next on the last slide is not;
-      // a diagram view stays (decision 152).
+      // As a slide change closes it on the slides, which Next on the last slide is not
+      // (decisions 152 and 254).
       if (to !== currentFrame) {
         const focused = document.activeElement;
-        focusWiring.closeContent();
+        focusWiring.close();
         // A closing view hands focus back to its block, and the focus rule would make that
         // block's frame current again once the step has moved on: the step's frame wins.
         const returned = document.activeElement;

@@ -7,8 +7,9 @@ import { openElsewhere } from "../render/externalLinks";
 import { BLOCKED_IMAGE_CLASS } from "../render/toHtml";
 import type { DiagramTour } from "./diagramTour";
 import { emitFocus } from "./focusEvents";
+import { linkList } from "./focusLinks";
 import { FOCUS_VIEW_CLASS } from "./focusView";
-import { type DiagramEdge, diagramEdges } from "./mermaid";
+import { type DiagramEdge, diagramEdges, diagramLinks } from "./mermaid";
 import { focusKind, isLoadedImage, locateBlock, unmarkFocusTargets } from "./focusTargets";
 import { TAP_SLOP } from "./tapSlop";
 import { panDelta, wheelPixels, zoomDelta, zoomFactor } from "./wheelGesture";
@@ -93,16 +94,36 @@ type AddButton = (label: string, title: string, action: () => void) => HTMLButto
 /** Safari's `GestureEvent`, which the DOM types do not name. */
 type GestureLike = Event & { scale?: number; clientX?: number; clientY?: number };
 
-let current: { kind: ViewKind; origin: HTMLElement; close: () => void } | null = null;
+/**
+ * The open view. `deck` is the element that React keeps across rebuilds of its deck, and
+ * `slide` the address the block stood on; both are null for a view opened elsewhere.
+ */
+let current: {
+  kind: ViewKind;
+  origin: HTMLElement;
+  deck: Element | null;
+  slide: string | null;
+  close: () => void;
+} | null = null;
 
 /**
  * Closes an open code, table or image view whose block is inside `root`. A
- * rebuild or a change of slide calls it with the deck: the copy comes from a
- * slide that is gone. The diagram view is left as it was (decision 87), and
- * so is a view opened from the document view (decision 129).
+ * rebuild calls it with the deck: the copy comes from a block that is gone.
+ * The diagram view stays open over a rebuild that keeps its slide (decision
+ * 254), and so does a view opened from the document view (decision 129).
  */
 export function closeContentFocus(root: Element): void {
   if (current && current.kind !== "diagram" && root.contains(current.origin)) current.close();
+}
+
+/**
+ * Closes the view of `deck`, a diagram's too, when none of `slides` is the one it was
+ * opened on: the slide changed, or a rebuild lost it (decision 254).
+ */
+export function closeFocusOffSlide(deck: Element, slides: readonly string[]): void {
+  if (current?.deck === deck && current.slide !== null && !slides.includes(current.slide)) {
+    current.close();
+  }
 }
 
 /** Called when a view closes; `byViewer` is true for Escape, Close or Sketch, false for a rebuild or a slide change. */
@@ -275,10 +296,10 @@ function mountView(
     else deckHost?.querySelector<HTMLElement>(".reveal")?.focus({ preventScroll: true });
   }
 
-  current = { kind, origin, close };
+  const where = locateBlock(origin, kind);
+  current = { kind, origin, close, deck: deckHost, slide: where?.slide ?? null };
   // Every kind is mirrored to followers (decisions 88 and 106). The open goes
   // first, so the view a stage reports as it starts belongs to this block.
-  const where = locateBlock(origin, kind);
   if (where) {
     announced = true;
     emitFocus({ kind: "open", ...where });
@@ -412,7 +433,10 @@ function diagramStage(stage: HTMLElement, diagram: HTMLElement, close: () => voi
     count >= TOUR_MIN_NODES
       ? tourControls(stage, copy, diagramEdges(diagram), count, base.fitted ?? Promise.resolve())
       : null;
-  if (source === undefined && !tour) return base;
+  // The addresses of the drawing's `click` and `link` lines, which it cannot hold (253).
+  const addresses = diagramLinks(diagram);
+  const links = addresses.length > 0 ? linkList(addresses) : null;
+  if (source === undefined && !tour && !links) return base;
   return {
     ...base,
     extras(add, toolbar) {
@@ -429,8 +453,13 @@ function diagramStage(stage: HTMLElement, diagram: HTMLElement, close: () => voi
         });
       }
       tour?.mount(add, toolbar);
+      links?.mount(add, toolbar);
     },
-    ...(tour && { key: tour.key, setTour: tour.setTour }),
+    // An open list takes its keys first: Escape closes it before it ends a tour.
+    ...((tour || links) && {
+      key: (event: KeyboardEvent) => (links?.key(event) ?? false) || (tour?.key(event) ?? false),
+    }),
+    ...(tour && { setTour: tour.setTour }),
     dispose() {
       tour?.dispose();
       base.dispose();

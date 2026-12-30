@@ -63,10 +63,21 @@ type ParsedDiagram = Awaited<ReturnType<Mermaid["mermaidAPI"]["getDiagramFromTex
 /** The parts of Mermaid's parsed state that the checks below read. */
 interface ParsedState {
   getData?: () => {
-    nodes?: { img?: unknown }[];
+    nodes?: { id?: unknown; label?: unknown; link?: unknown; img?: unknown }[];
     edges?: { id?: unknown; start?: unknown; end?: unknown }[];
   };
-  getActors?: () => Map<string, { properties?: Record<string, unknown> }>;
+  getActors?: () => Map<
+    string,
+    {
+      name?: unknown;
+      description?: unknown;
+      links?: Record<string, unknown>;
+      properties?: Record<string, unknown>;
+    }
+  >;
+  /** A state diagram maps each state to a link, a Gantt chart each task's id to an address. */
+  getLinks?: () => unknown;
+  getTasks?: () => { id?: unknown; task?: unknown }[];
 }
 
 type ParsedGraph = ReturnType<NonNullable<ParsedState["getData"]>>;
@@ -111,6 +122,83 @@ function parsedEdges(graph: ParsedGraph | undefined): DiagramEdge[] {
     edges.push({ id: String(edge.id), start: String(edge.start), end: String(edge.end) });
   }
   return edges;
+}
+
+/** One node's address as the author gave it in a `click` or `link` line (decision 253). */
+export interface DiagramLink {
+  readonly label: string;
+  /** An absolute `http:`, `https:` or `mailto:` address, as the URL parser writes it. */
+  readonly href: string;
+}
+
+/** Only an absolute web or mail address is a link; anything else in a diagram is dropped. */
+function usableAddress(value: unknown): string | null {
+  if (typeof value !== "string" || !URL.canParse(value)) return null;
+  const url = new URL(value);
+  return ["http:", "https:", "mailto:"].includes(url.protocol) ? url.href : null;
+}
+
+/**
+ * A label in the characters the reader sees: Mermaid's parse keeps an entity (`#quot;`) as
+ * a placeholder and a line break as `<br>`. Only the placeholder's own reference, a number
+ * or a name, is ever parsed.
+ */
+function plainLabel(label: unknown): string {
+  if (typeof label !== "string") return "";
+  return label
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/ﬂ°(°?)(\w+)¶ß/g, (_, number: string, name: string) => {
+      const reference = `&${number ? "#" : ""}${name};`;
+      return new DOMParser().parseFromString(reference, "text/html").body.textContent ?? "";
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * The links of a parsed diagram, each with its node's label, or its id when it has none. The
+ * drawing loses them (the sanitizer allows no `<a>`), so they come from the parse: a node of
+ * a flowchart or class diagram holds its own, a state or a Gantt task stands in a map beside
+ * the nodes, and a sequence actor lists its own by title.
+ */
+function parsedLinks(diagram: ParsedDiagram, graph: ParsedGraph | undefined): DiagramLink[] {
+  const db = diagram.db as ParsedState;
+  const found: { id: unknown; label: unknown; address: unknown }[] = [];
+  for (const node of graph?.nodes ?? []) {
+    if (node.link) found.push({ id: node.id, label: node.label, address: node.link });
+  }
+  const links = db.getLinks?.();
+  if (links instanceof Map && links.size > 0) {
+    const labels = new Map<unknown, unknown>([
+      ...(graph?.nodes ?? []).map((node) => [node.id, node.label] as const),
+      ...(db.getTasks?.() ?? []).map((task) => [task.id, task.task] as const),
+    ]);
+    for (const [key, value] of links as Map<unknown, unknown>) {
+      const id = typeof key === "string" ? key : (key as { id?: unknown }).id;
+      // A state diagram keeps the quotes round its address.
+      const address =
+        typeof value === "string"
+          ? value
+          : String((value as { url?: unknown }).url).replace(/^"+|"+$/g, "");
+      found.push({ id, label: labels.get(id), address });
+    }
+  }
+  for (const actor of db.getActors?.().values() ?? []) {
+    for (const [title, address] of Object.entries(actor.links ?? {})) {
+      const name = plainLabel(actor.description) || String(actor.name);
+      found.push({ id: actor.name, label: `${name}: ${title}`, address });
+    }
+  }
+  return found.flatMap(({ id, label, address }) => {
+    const href = usableAddress(address);
+    return href ? [{ label: plainLabel(label) || String(id), href }] : [];
+  });
+}
+
+/** What a drawn diagram keeps of Mermaid's parse, which its SVG cannot say. */
+interface Parsed {
+  readonly edges: readonly DiagramEdge[];
+  readonly links: readonly DiagramLink[];
 }
 
 /**
@@ -187,7 +275,7 @@ async function drawDiagram(
   mermaid: Mermaid,
   id: string,
   prepared: string,
-): Promise<{ svg: string; edges: DiagramEdge[] }> {
+): Promise<{ svg: string } & Parsed> {
   let late = false;
   const draw = async () => {
     // Parse first and refuse a diagram that names an image: rendering a remote
@@ -203,9 +291,10 @@ async function drawDiagram(
     }
     if (images.length > 0) throw new Error(m.diagram_image());
     const edges = parsedEdges(graph);
+    const links = parsedLinks(parsed, graph);
     // Not `mermaid.render`: its own queue would wait for ever on a diagram that ran into the limit.
     const { svg } = await mermaid.mermaidAPI.render(id, withoutFormulas(parsed.type, prepared));
-    return { svg: svg.replaceAll(`$${WORD_JOINER}`, "$"), edges };
+    return { svg: svg.replaceAll(`$${WORD_JOINER}`, "$"), edges, links };
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_, reject) => {
@@ -232,15 +321,15 @@ interface DiagramResult {
  * Mermaid config is fixed in `loadMermaid`, so the source alone is the key.
  * Each entry holds the sanitized nodes as rendered, before fitting.
  */
-const rendered = new Map<string, { nodes: DocumentFragment; edges: readonly DiagramEdge[] }>();
+const rendered = new Map<string, { nodes: DocumentFragment } & Parsed>();
 /**
- * The edges of the diagram each host shows, from Mermaid's parse. The cache
- * entry carries them too, but a host outlives its entry: in a deck of more
- * than `RENDERED_LIMIT` diagrams the first hosts keep an SVG on the page
- * after the cache dropped it, and the tour still needs their edges (decision
- * 109). Keyed by the host, so they go with it.
+ * The edges and links of the diagram each host shows, from Mermaid's parse. The
+ * cache entry carries them too, but a host outlives its entry: in a deck of more
+ * than `RENDERED_LIMIT` diagrams the first hosts keep an SVG on the page after
+ * the cache dropped it, and the tour and the focus view still need them
+ * (decisions 109 and 253). Keyed by the host, so they go with it.
  */
-const edgesByHost = new WeakMap<HTMLElement, readonly DiagramEdge[]>();
+const parsedByHost = new WeakMap<HTMLElement, Parsed>();
 /** Enough for several documents' diagrams; the oldest entry goes first. */
 const RENDERED_LIMIT = 64;
 
@@ -252,21 +341,26 @@ const RENDERED_LIMIT = 64;
  * runs here.
  */
 export function diagramEdges(host: HTMLElement): readonly DiagramEdge[] {
-  return edgesByHost.get(host) ?? [];
+  return parsedByHost.get(host)?.edges ?? [];
+}
+
+/** The links of the diagram in `host`, kept as its edges are (decision 253). */
+export function diagramLinks(host: HTMLElement): readonly DiagramLink[] {
+  return parsedByHost.get(host)?.links ?? [];
 }
 
 const hostsIn = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>(".docwalk-diagram")];
 
 /**
- * Gives the diagrams in `copies` the edges of the ones in `original`, which
- * they were cloned from: the same diagrams in the same order. A clone is a
+ * Gives the diagrams in `copies` the edges and links of the ones in `original`,
+ * which they were cloned from: the same diagrams in the same order. A clone is a
  * new host, so on its own it has none.
  */
-export function copyDiagramEdges(original: HTMLElement, copies: HTMLElement[]): void {
+export function copyDiagramParse(original: HTMLElement, copies: HTMLElement[]): void {
   const hosts = hostsIn(original);
   for (const [i, copy] of copies.flatMap(hostsIn).entries()) {
-    const edges = edgesByHost.get(hosts[i] as HTMLElement);
-    if (edges) edgesByHost.set(copy, edges);
+    const parsed = parsedByHost.get(hosts[i] as HTMLElement);
+    if (parsed) parsedByHost.set(copy, parsed);
   }
 }
 
@@ -303,7 +397,7 @@ function showError(
   host.replaceChildren(note, pre);
   host.classList.add("docwalk-diagram-error");
   host.toggleAttribute("data-load-failed", loadFailed);
-  edgesByHost.delete(host);
+  parsedByHost.delete(host);
 }
 
 /** Shows a diagram drawn before, if there is one. */
@@ -314,7 +408,7 @@ function showRendered(host: HTMLElement, prepared: string): boolean {
   rendered.delete(prepared);
   rendered.set(prepared, hit);
   showSvg(host, hit.nodes.cloneNode(true));
-  edgesByHost.set(host, hit.edges);
+  parsedByHost.set(host, hit);
   return true;
 }
 
@@ -361,10 +455,10 @@ async function renderNow(
   }
   const id = `docwalk-mermaid-${++counter}`;
   try {
-    const { svg, edges } = await drawDiagram(mermaid, id, prepared);
+    const { svg, edges, links } = await drawDiagram(mermaid, id, prepared);
     showSvg(host, purifySvg(svg));
-    edgesByHost.set(host, edges);
-    rendered.set(prepared, { nodes: cloneChildren(host), edges });
+    parsedByHost.set(host, { edges, links });
+    rendered.set(prepared, { nodes: cloneChildren(host), edges, links });
     if (rendered.size > RENDERED_LIMIT) {
       rendered.delete(rendered.keys().next().value as string);
     }

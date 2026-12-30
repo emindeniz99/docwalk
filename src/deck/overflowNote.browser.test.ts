@@ -7,7 +7,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
-import { fitDiagrams, measureOffscreen, settled, slideBodySize } from "./measure";
+import { fitDiagrams, measureOffscreen, settled, slideBodySize, tooSmallDiagrams } from "./measure";
 import { renderDiagrams } from "./mermaid";
 import { paginateSlide } from "./paginate";
 import { describeOverflow, flagPages } from "./pages";
@@ -146,5 +146,41 @@ describe("the note names what it reports", () => {
       both: "overflow too-small",
       fits: null,
     });
+  });
+});
+
+const journey = (words: number) => {
+  const task = Array.from({ length: words }, (_, i) => `word${i}`).join(" ");
+  return `## Journey\n\n\`\`\`mermaid\njourney\n  section S\n    ${task}: 3: Me\n\`\`\``;
+};
+const diagramOf = (page: HTMLElement) => page.querySelector<HTMLElement>(".docwalk-diagram")!;
+
+// A label longer than its box is set smaller until it fits (218). The diagram's scale alone
+// does not say so, and such a label can show far below the readable size (decision 255).
+describe("a label set smaller to fit its box counts for the note", () => {
+  test("one that shows under the readable size raises the note, on a diagram that fits", async () => {
+    const [page] = await deckPages(journey(14));
+    // Fitted at a readable scale: only the label is too small.
+    expect(Number(diagramOf(page!).dataset["scale"])).toBeGreaterThanOrEqual(0.65);
+    expect(noteOf(page!).hidden).toBe(false);
+    expect(noteOf(page!).dataset["kinds"]).toBe("too-small");
+    expect(noteOf(page!).textContent).toContain("too small to read");
+  });
+
+  test("one that is smaller and still readable raises none", async () => {
+    const [page] = await deckPages(journey(8));
+    // The label was set smaller, to about 11 px on the slide.
+    expect(diagramOf(page!).querySelector("[data-docwalk-shrunk]")).not.toBeNull();
+    expect(noteOf(page!).hidden).toBe(true);
+  });
+
+  test("no diagram of the sample document has a label set smaller", async () => {
+    const pages = await deckPages(fixture);
+    const diagrams = pages.flatMap((page) => [...page.querySelectorAll(".docwalk-diagram")]);
+    expect(diagrams.length).toBeGreaterThan(0);
+    for (const host of diagrams) expect(host.querySelector("[data-docwalk-shrunk]")).toBeNull();
+    // The warnings the sample has are those its diagrams' scales give.
+    const byScale = diagrams.filter((h) => Number((h as HTMLElement).dataset["scale"]) < 0.65);
+    expect(tooSmallDiagrams(document.body)).toBe(byScale.length);
   });
 });
