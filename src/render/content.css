@@ -54,6 +54,14 @@
 }
 
 /*
+ * A formula's block too: set from the right, a wide formula ran off its left edge, where no
+ * scroll goes and the measure saw nothing (rule 3). It stays centred.
+ */
+:is(.docwalk-slide-body, .docwalk-document) .docwalk-math-display {
+  direction: ltr;
+}
+
+/*
  * A long address or identifier breaks at the end of the line instead of running off the page,
  * where a reader could not get at the rest. `break-word`, not `anywhere`: a table's columns then
  * stay as wide as their longest word. A diagram's labels keep the breaks Mermaid measured.
