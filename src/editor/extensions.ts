@@ -26,6 +26,7 @@ import {
 import { tags as t } from "@lezer/highlight";
 import { m } from "../paraglide/messages.js";
 import { frontMatter } from "../sectioning/frontMatter";
+import { lineDirection } from "./direction";
 import type { LineNotes } from "./sync";
 
 /** Marks a transaction that applies the parent's value, so it is not echoed back as an edit. */
@@ -205,6 +206,7 @@ export function editorExtensions({ label, onUpdate }: SetupOptions): Extension[]
     markdown({ base: markdownLanguage }),
     syntaxHighlighting(markdownHighlight),
     frontMatterField,
+    lineDirection,
     search({ top: true }),
     keymap.of([...searchKeymap, ...historyKeymap, ...defaultKeymap]),
     notesField,
