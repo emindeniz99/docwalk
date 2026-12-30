@@ -53,7 +53,9 @@ export function sameOriginRules(doc: Document = document): SheetRule[] {
 
 function fontFace(rule: CSSFontFaceRule): SheetRule["fontFace"] {
   const declarations: string[] = [];
-  for (const name of rule.style) {
+  // By index: TypeScript's DOM types give an @font-face's style no iterator.
+  for (let i = 0; i < rule.style.length; i++) {
+    const name = rule.style.item(i);
     if (name === "src") continue;
     declarations.push(`${name}: ${rule.style.getPropertyValue(name)};`);
   }

@@ -198,6 +198,8 @@ describe("exportHtml", () => {
       const { doc } = await parseExport(deck(slide("a", "Fonts")));
       const css = doc.querySelector("style")?.textContent ?? "";
       expect(css).toMatch(/@font-face \{ src: url\("data:font\/woff2;base64,[A-Za-z0-9+/=]+"\)/);
+      // The face keeps its name, or the text never asks for the embedded bytes.
+      expect(css).toMatch(/@font-face \{ src: url\("data:[^}]*font-family: "Export Test";/);
       expect(css).toContain("Fonts embedded as data: URLs");
     } finally {
       style.remove();
