@@ -329,6 +329,10 @@ section[data-docwalk-id] {
 .docwalk-slide-body th {
   padding: var(--dw-space-sm) var(--dw-space-md);
   border-bottom: 2px solid var(--dw-color-slide-ink);
+}
+
+/* At its own start, unless the table names a side for the column: `align` wins (decision 266). */
+.docwalk-slide-body th:not([align]) {
   text-align: start;
 }
 

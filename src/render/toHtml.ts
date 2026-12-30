@@ -135,12 +135,13 @@ export function remoteImageUrl(src: string): string | null {
   return null;
 }
 
-const DIRECTED = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol"]);
+const DIRECTED = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "th", "td"]);
 
 /**
  * Each block of text takes its direction from its own first letter, as GitHub sets it (decision
  * 234): left to right, an Arabic sentence with an English word in it showed its parts in the wrong
- * order. A direction the author set holds for everything inside it.
+ * order. So does each table cell (decision 266); the order of the columns stays. A direction the
+ * author set holds for everything inside it.
  */
 function rehypeTextDirection() {
   return (tree: HastRoot) => {

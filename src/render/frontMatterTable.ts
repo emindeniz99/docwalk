@@ -12,8 +12,12 @@ export function frontMatterTable(entries: readonly FrontMatterEntry[]): HTMLTabl
     const head = document.createElement("th");
     head.scope = "row";
     head.textContent = key;
+    // Each cell in the direction of its own text, as the renderer gives the document's tables.
+    head.dir = "auto";
     row.append(head);
-    row.insertCell().textContent = value;
+    const cell = row.insertCell();
+    cell.dir = "auto";
+    cell.textContent = value;
   }
   return table;
 }
