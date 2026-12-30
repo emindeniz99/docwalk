@@ -4,6 +4,7 @@ import { requestSketch } from "../canvas/request";
 import { nodesInDiagram } from "../comments/diagramNodes";
 import { m } from "../paraglide/messages.js";
 import { openElsewhere } from "../render/externalLinks";
+import { copyColours, onCodeColoured } from "../render/highlight";
 import { BLOCKED_IMAGE_CLASS } from "../render/toHtml";
 import type { DiagramTour } from "./diagramTour";
 import { emitFocus } from "./focusEvents";
@@ -865,6 +866,9 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
     report();
   };
   stage.addEventListener("scroll", report, { passive: true });
+  // A grammar that lands while the view is open colours its copy too (decision 278).
+  const colours = () => copyColours(origin, copy);
+  let stopColours: (() => void) | null = null;
 
   const base: Stage = {
     zoomOut: () => zoom(scale - SCALE_STEP),
@@ -884,6 +888,8 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
       // must not have put anything on the window by then.
       window.addEventListener("pointerup", onFingerUp);
       window.addEventListener("pointercancel", onFingerUp);
+      stopColours = onCodeColoured(colours);
+      colours();
       fit();
     },
     setTransform(view) {
@@ -893,6 +899,7 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
       stage.scrollTop = unit(view.y) * down;
     },
     dispose() {
+      stopColours?.();
       stage.removeEventListener("scroll", report);
       stage.removeEventListener("pointerdown", onFingerDown);
       stage.removeEventListener("pointermove", onFingerMove);

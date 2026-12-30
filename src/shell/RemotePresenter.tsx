@@ -7,6 +7,7 @@ import type { LevelOption } from "../sectioning/sectionize";
 import { JoinDialog } from "../remote/JoinDialog";
 import { useRemoteHost } from "../remote/host";
 import { m } from "../paraglide/messages.js";
+import { agentWrites } from "../share/draft";
 import { buildShareLink } from "../share/link";
 import type { Notice } from "./useDocument";
 import { useStageLaser } from "./useStageLaser";
@@ -92,6 +93,8 @@ export function RemotePresenter({
     (markdown: string, name: string) => {
       // First, so the draft warning an edit can raise replaces it: that one asks for a decision.
       setNotice({ message: m.agent_changed({ name }), tone: "info" });
+      // The drafts tell an agent's rewrite from a person's paste (decision 276).
+      agentWrites(markdown);
       edit(markdown);
     },
     [edit, setNotice],

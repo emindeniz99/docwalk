@@ -50,6 +50,8 @@ export interface DeckController {
 export interface ClonedPage {
   info: SlideInfo;
   element: HTMLElement;
+  /** The deck's own page, to read what reaches it later (decision 278); never changed. */
+  source: HTMLElement;
 }
 
 /**
@@ -85,7 +87,7 @@ export function clonePages(controller: DeckController): ClonedPage[] {
     if (!page) throw new Error(`Slide ${info.address} is not in the deck.`);
     const element = page.cloneNode(true) as HTMLElement;
     markShownPictures(page, element);
-    return { info, element };
+    return { info, element, source: page };
   });
 }
 

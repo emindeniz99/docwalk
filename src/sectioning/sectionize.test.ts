@@ -388,6 +388,56 @@ describe("the cover option: the document title under a level list (decision 140)
   });
 });
 
+describe("a comment is not content (decision 275)", () => {
+  // GitHub shows nothing for a comment, so a speaker note must not make a slide of its own heading.
+  const parts = (note: string) => `# One\n\n${note}\n\n## A\n\na\n\n# Two\n\n## B\n\nb\n`;
+
+  test.each([
+    ["a note", "<!-- Say hello. -->"],
+    ["a tool directive and an empty comment", "<!-- markdownlint-disable -->\n\n<!---->"],
+    ["a note after a line of its own", "<!-- one -->\n<!-- two -->"],
+  ])("under auto, %s under a heading does not make its level the slide level", (_, note) => {
+    const p = plan(parts(note));
+    expect(p.levels).toEqual([2]);
+    expect(ids(p)).toEqual(["a", "b"]);
+    expect(before(p, 0)?.every((t) => t === "html")).toBe(true);
+    expect(speakerNotes(p).has("b")).toBe(false);
+  });
+
+  test("a heading above the slide level with a note alone gets no title slide", () => {
+    const p = plan(parts("<!-- Say hello. -->"), 2);
+    expect(ids(p)).toEqual(["a", "b"]);
+    expect(p.sections[0]?.breadcrumb).toEqual(["One"]);
+    expect(speakerNotes(p).get("a")).toEqual(["Say hello."]);
+  });
+
+  test.each(["&nbsp;", "<!-- open", "<!-- a --> words"])(
+    "%j under it is content, so the heading keeps its title slide",
+    (body) => {
+      expect(ids(plan(`## A\n\na\n\n# Part\n\n${body}\n`, 2))).toEqual(["a", "part"]);
+    },
+  );
+
+  test("the notes of a last heading with no slide go to the last slide", () => {
+    const p = plan("## A\n\na\n\n# End\n\n<!-- bye -->\n");
+    expect(p.levels).toEqual([2]);
+    expect(ids(p)).toEqual(["a"]);
+    expect(speakerNotes(p).get("a")).toEqual(["bye"]);
+  });
+
+  test("where no heading has shown text, a comment still picks the level, so every slide stays", () => {
+    // A talk outline: headings and notes alone. Without this it would show one slide or none.
+    const p = plan("## A\n\n<!-- one -->\n\n## B\n\n<!-- two -->\n");
+    expect(p.levels).toEqual([2]);
+    expect(ids(p)).toEqual(["a", "b"]);
+    expect(speakerNotes(p).get("b")).toEqual(["two"]);
+  });
+
+  test("a heading and a note are all there is: the slide stays, as a deck is not left empty", () => {
+    expect(ids(plan("# Part\n\n<!-- n -->\n", 2))).toEqual(["part"]);
+  });
+});
+
 describe("the emptyTitles option: headings above the slide level with no text (decision 141)", () => {
   // The map keeps every heading above L as a frame; the deck keeps such a
   // heading only as a breadcrumb.
@@ -510,6 +560,11 @@ const emittedNodes = (p: SectionPlan): RootContent[] =>
  */
 function withoutTheRule(md: string, opt: LevelOption) {
   const root = parseMarkdown(md);
+  // The level under `auto` is that of the document without its comments (decision 275), or with
+  // them when that has none.
+  const bare = parseMarkdown(md);
+  bare.children = bare.children.filter((n) => n.type !== "html" || !n.value.startsWith("<!--"));
+  const level = opt === "auto" ? autoSlideLevel(bare) : null;
   const commented = new Map<RootContent, string>();
   for (const [i, node] of root.children.entries()) {
     if (node.type !== "html" || !node.value.startsWith("<!--")) continue;
@@ -520,7 +575,8 @@ function withoutTheRule(md: string, opt: LevelOption) {
   }
   const blank = (n: RootContent) => commented.has(n) || toString(n).trim() === "";
   let leading = true;
-  return sectionize(root, opt).sections.map((s) => {
+  const given = level === null ? opt : level;
+  return sectionize(root, given, { cover: opt === "auto" }).sections.map((s) => {
     // Until the first heading or other content, a no-break space shows nothing either (107).
     leading &&= s.title === "" && s.nodes.every((n) => n.type === "paragraph" && blank(n));
     return {
@@ -528,7 +584,9 @@ function withoutTheRule(md: string, opt: LevelOption) {
       kind: s.kind,
       title: s.title,
       line: s.line,
-      hidden: leading || (s.heading === null && s.nodes.every((n) => commented.has(n))),
+      hidden:
+        leading ||
+        ((s.heading === null || s.kind === "title") && s.nodes.every((n) => commented.has(n))),
       notes: s.nodes.flatMap((n) => /speaker note \d+/.exec(commented.get(n) ?? "")?.[0] ?? []),
     };
   });
