@@ -63,6 +63,29 @@ test("the full screen a new tab takes does not end the talk", async ({ page }) =
   await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "edit");
 });
 
+test("a click that only loads a linked picture does not keep the talk when full screen ends", async ({
+  page,
+}) => {
+  // The first click on a blocked badge loads it and opens no tab, yet it counted as one that did.
+  await page.route("https://img.example/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="20"/>',
+    }),
+  );
+  await ready(page, docLink(`## One\n\n[![build](https://img.example/b.svg)](${SITE}ci)\n`));
+  await page.getByRole("button", { name: "Present", exact: true }).click();
+  const full = () => page.evaluate(() => document.fullscreenElement !== null);
+  await expect.poll(full).toBe(true);
+  const badge = present(page).locator("img");
+  await badge.click();
+  await expect.poll(() => badge.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(90);
+  expect(page.context().pages()).toHaveLength(1);
+  // The browser keeps Escape for leaving full screen, so the page hears of the exit alone.
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "edit");
+});
+
 test("a link in a table opens from the slide and from the table's focus view", async ({ page }) => {
   await ready(page, docLink(DOC));
   await page.locator(".docwalk-outline-item").nth(2).click();

@@ -17,7 +17,13 @@ function useOpenedElsewhere(): RefObject<boolean> {
     const onClick = (event: MouseEvent) => {
       // With Ctrl or Cmd the tab opens behind this one, which keeps the full screen.
       if (event.ctrlKey || event.metaKey) return;
-      if ((event.target as Element).closest?.('a[target="_blank"]')) opened.current = true;
+      if (!(event.target as Element).closest?.('a[target="_blank"]')) return;
+      opened.current = true;
+      // A blocked picture in the link takes its first click to load, and then no tab opens. Known
+      // only once the click has been through the page.
+      setTimeout(() => {
+        if (event.defaultPrevented) opened.current = false;
+      });
     };
     const forget = () => {
       opened.current = false;
