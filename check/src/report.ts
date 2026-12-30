@@ -12,7 +12,10 @@ export interface Finding {
   address: string;
   /** The section's title. */
   title: string;
-  /** The source line where the slide's section starts, when the deck knows it. */
+  /**
+   * The source line of the block the finding is about, else where the slide's section starts
+   * (decision 261); `null` when the deck knows neither.
+   */
   line: number | null;
   /** The note as the slide shows it. */
   message: string;

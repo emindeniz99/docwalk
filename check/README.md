@@ -11,16 +11,18 @@ are paginated and measured after fonts, code colours, Mermaid and images
 
 ```text
 $ docwalk-check docs/design.md
-docs/design.md:7  error  overflow note  tall-code/1  Does not fit: 1147 px too tall. Scroll inside the slide.
-docs/design.md:72  error  overflow note  text-then-code/2  Does not fit: 1147 px too tall. Scroll inside the slide.
-docs/design.md:146  error  diagram error  broken-diagram/1  This diagram could not be rendered: Parse error on line 4:
-docs/design.md:153  warning  overflow note  wide-diagram/1  1 diagram is too small to read here. Click to open full screen.
+docs/design.md:9  error  overflow note  tall-code/1  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:76  error  overflow note  text-then-code/2  Does not fit: 1147 px too tall. Scroll inside the slide.
+docs/design.md:148  error  diagram error  broken-diagram/1  This diagram could not be rendered: Parse error on line 4:
+docs/design.md:155  warning  overflow note  wide-diagram/1  1 diagram is too small to read here. Click to open full screen.
 docs/design.md: 3 errors, 1 warning in 8 slides
 ```
 
-Each finding names the file and the line where the slide's section starts,
-its severity, then the slide's address (`<section-id>/<page>`), the form a
-docwalk link takes.
+Each finding names the file and the line of the block that causes it: the
+block that sticks out of the slide, or the diagram that failed or is too
+small. Where no one block is to blame, it is the line where the slide's
+section starts. Then come its severity and the slide's address
+(`<section-id>/<page>`), the form a docwalk link takes.
 
 ## Run it
 

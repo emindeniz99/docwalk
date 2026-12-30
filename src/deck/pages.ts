@@ -97,7 +97,8 @@ function markWide(body: HTMLElement, m: SlideMeasurement): void {
 /**
  * Show, update or hide a page's note for `m`; true when it changed. The note's
  * `data-kinds` lists what it reports, `overflow` and `too-small`, so a tool
- * reading the page (docwalk-check, decision 188) need not parse its text.
+ * reading the page (docwalk-check, decision 188) need not parse its text, and
+ * it holds the line of the block it is about (decision 261).
  */
 function showNote(page: HTMLElement | undefined, m: SlideMeasurement | undefined): boolean {
   const diagnostic = page?.querySelector<HTMLElement>(".docwalk-overflow");
@@ -106,6 +107,8 @@ function showNote(page: HTMLElement | undefined, m: SlideMeasurement | undefined
   if (kinds.length > 0) diagnostic.dataset["kinds"] = kinds.join(" ");
   else delete diagnostic.dataset["kinds"];
   const flagged = m.overflows || m.tooSmall > 0;
+  if (flagged && m.line !== null) diagnostic.dataset["docwalkLine"] = String(m.line);
+  else delete diagnostic.dataset["docwalkLine"];
   const text = flagged ? describeOverflow(m) : "";
   if (diagnostic.hidden === !flagged && (!flagged || diagnostic.textContent === text)) return false;
   diagnostic.hidden = !flagged;

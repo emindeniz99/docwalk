@@ -27,6 +27,7 @@
  * callers that await it still measure after math has rendered (rule 4).
  */
 import { loadWithin } from "./lazy";
+import { SOURCE_LINE_ATTR } from "./sourceLine";
 
 /** Class on the block that holds a display equation. It scrolls inside itself, and the measure reads it. */
 export const MATH_DISPLAY_CLASS = "docwalk-math-display";
@@ -140,6 +141,9 @@ async function draw(code: HTMLElement, build: MathBuilder, stop: () => boolean):
     const host = code.ownerDocument.createElement("div");
     host.className = MATH_DISPLAY_CLASS;
     host.append(math);
+    // The box that stands for the block keeps its source line (decision 261).
+    const line = pre.getAttribute(SOURCE_LINE_ATTR);
+    if (line !== null) host.setAttribute(SOURCE_LINE_ATTR, line);
     pre.replaceWith(host);
   } else {
     code.replaceWith(math);

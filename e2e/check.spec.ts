@@ -79,10 +79,17 @@ const FINDINGS_DOC = [
   WIDE_DIAGRAM,
   "",
 ].join("\n");
-const TALL_CODE_LINE = 7;
-const TEXT_THEN_CODE_LINE = FINDINGS_DOC.split("\n").indexOf("## Text then code") + 1;
-const BROKEN_DIAGRAM_LINE = FINDINGS_DOC.split("\n").indexOf("## Broken diagram") + 1;
-const WIDE_DIAGRAM_LINE = FINDINGS_DOC.split("\n").indexOf("## Wide diagram") + 1;
+/** The line of the fence that opens the first block under `heading` (decision 261). */
+const fenceUnder = (heading: string) => {
+  const lines = FINDINGS_DOC.split("\n");
+  const from = lines.indexOf(heading);
+  return lines.findIndex((line, i) => i > from && line.startsWith("```")) + 1;
+};
+const TALL_CODE_LINE = fenceUnder("## Tall code");
+// Not the paragraph above it, which fits, and not the section's heading.
+const TEXT_THEN_CODE_LINE = fenceUnder("## Text then code");
+const BROKEN_DIAGRAM_LINE = fenceUnder("## Broken diagram");
+const WIDE_DIAGRAM_LINE = fenceUnder("## Wide diagram");
 
 const CLEAN_DOC =
   "# Clean fixture\n\n## One\n\nA short paragraph.\n\n## Two\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
@@ -120,7 +127,7 @@ function fixture(name: string, markdown: string): string {
 
 test("a slide that does not fit and a diagram that cannot be drawn fail the check, each at its address", async () => {
   // Why: the team needs to know which slide to fix, in the form a docwalk
-  // link takes (rule 7), and where its section starts in the file.
+  // link takes (rule 7), and which block of the file causes it (decision 261).
   const dir = fixture("design.md", FINDINGS_DOC);
   const run = await check(["design.md"], dir);
 
@@ -164,7 +171,7 @@ test("a diagram too small to read is a warning: exit 0, and exit 1 with --strict
 
   expect(run.stdout).toBe(
     [
-      "small.md:3  warning  overflow note  pipeline/1  1 diagram is too small to read here. Click to open full screen.",
+      "small.md:5  warning  overflow note  pipeline/1  1 diagram is too small to read here. Click to open full screen.",
       "small.md: 1 warning in 2 slides",
       "",
     ].join("\n"),
@@ -246,7 +253,7 @@ test("the JSON form carries the same findings for a script to read", async () =>
   expect(run.code).toBe(1);
 });
 
-test("the GitHub form prints one annotation per finding, on the section's line", async () => {
+test("the GitHub form prints one annotation per finding, on the block's line", async () => {
   // Why: GitHub shows a workflow command with a file and a line on the pull
   // request's diff, which is where the author of the change is looking.
   const dir = fixture("design.md", FINDINGS_DOC);
