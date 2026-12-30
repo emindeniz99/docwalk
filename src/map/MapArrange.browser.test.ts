@@ -951,24 +951,74 @@ describe("the stored layout and this page's moves (decision 158, Storage)", () =
     );
   });
 
-  test("a reset confirmed while one document gives way to another leaves the next one's unseen record", async () => {
-    const first = layoutKey();
-    const next = layoutKey();
-    await storeLayout(first, { beta: { x: 1500, y: 100 } });
-    await storeLayout(next, { gamma: { x: 1600, y: 0 } });
-    const m = await mount({ key: first });
+  for (const [when, openedFirst] of [
+    ["opened before the switch", true],
+    ["opened during the switch", false],
+  ] as const) {
+    test(`a reset confirmed while one document gives way to another, ${when}, deletes the first one's record and leaves the next one's`, async () => {
+      const first = layoutKey();
+      const next = layoutKey();
+      await storeLayout(first, { beta: { x: 1500, y: 100 } });
+      await storeLayout(next, { gamma: { x: 1600, y: 0 } });
+      const m = await mount({ key: first });
+      await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+      if (openedFirst) flushSync(() => outside.setResetOpen?.(true));
+      flushSync(() => outside.setKey?.(null));
+      if (!openedFirst) flushSync(() => outside.setResetOpen?.(true));
+      await expect.poll(dialog).not.toBeNull();
+      await userEvent.click(dialogButton("Reset layout")!);
+      await expect.poll(dialog).toBeNull();
+      // The reader reset the places they saw: the first document's.
+      await expect.poll(() => stored(first)).toEqual(new Map());
+      flushSync(() => outside.setKey?.(next));
+      // Never a record the next document's read had yet to show.
+      await drawnAt(m.container, "gamma", { x: 1600, y: 0 });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(await stored(next)).toEqual(new Map([["gamma", { x: 1600, y: 0 }]]));
+      expect(placeOn(m.container, "gamma")).toEqual({ x: 1600, y: 0 });
+    });
+  }
+
+  for (const [how, gap] of [
+    ["after a gap in the key", true],
+    ["with no gap", false],
+  ] as const) {
+    test(`another document that arrives under the open reset dialog, ${how}, closes it: nothing is reset`, async () => {
+      // Confirmed now, the dialog would reset a document it was not opened for.
+      const first = layoutKey();
+      const next = layoutKey();
+      await storeLayout(first, { beta: { x: 1500, y: 100 } });
+      await storeLayout(next, { gamma: { x: 1600, y: 0 } });
+      const m = await mount({ key: first });
+      await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+      await arrange(true);
+      await userEvent.click(buttonNamed(m.container, "Reset layout")!);
+      await expect.poll(dialog).not.toBeNull();
+      if (gap) flushSync(() => outside.setKey?.(null));
+      flushSync(() => outside.setKey?.(next));
+      await expect.poll(dialog).toBeNull();
+      await drawnAt(m.container, "gamma", { x: 1600, y: 0 });
+      expect(await stored(first)).toEqual(new Map([["beta", { x: 1500, y: 100 }]]));
+      expect(await stored(next)).toEqual(new Map([["gamma", { x: 1600, y: 0 }]]));
+      // The Reset button that opened the dialog went with the first document's places.
+      expect(m.container.contains(document.activeElement), "focus on the map").toBe(true);
+    });
+  }
+
+  test("the same document's key going away and coming back leaves the reset dialog open", async () => {
+    // A file reloaded from disk is read again: the reader's question still stands.
+    const key = layoutKey();
+    await storeLayout(key, { beta: { x: 1500, y: 100 } });
+    const m = await mount({ key });
     await drawnAt(m.container, "beta", { x: 1500, y: 100 });
-    flushSync(() => outside.setKey?.(null));
     flushSync(() => outside.setResetOpen?.(true));
     await expect.poll(dialog).not.toBeNull();
-    await userEvent.click(dialogButton("Reset layout")!);
-    await expect.poll(dialog).toBeNull();
-    flushSync(() => outside.setKey?.(next));
-    // The reader reset the places they saw, not a record the next document's read had yet to show.
-    await drawnAt(m.container, "gamma", { x: 1600, y: 0 });
+    flushSync(() => outside.setKey?.(null));
+    flushSync(() => outside.setKey?.(key));
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(await stored(next)).toEqual(new Map([["gamma", { x: 1600, y: 0 }]]));
-    expect(placeOn(m.container, "gamma")).toEqual({ x: 1600, y: 0 });
+    await userEvent.click(dialogButton("Reset layout")!);
+    await expect.poll(() => stored(key)).toEqual(new Map());
+    await expect.poll(() => placeOn(m.container, "beta").x).toBe(0);
   });
 
   test("a key that goes away and comes back (K, none, K) before its read lands: drawn and stored agree", async () => {
