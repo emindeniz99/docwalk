@@ -18,6 +18,7 @@ import type { Command } from "./CommandPalette";
 import type { MoreAction } from "./MoreMenu";
 import {
   setAgendaSlide,
+  setDarkSlides,
   setPresentFrame,
   setSectionProgress,
   setSlideTone,
@@ -81,6 +82,7 @@ export function appCommands({
   agenda,
   sectionProgress,
   slideTone,
+  darkSlides,
   loop,
   setLoop,
   advance,
@@ -127,6 +129,7 @@ export function appCommands({
   agenda: boolean;
   sectionProgress: boolean;
   slideTone: boolean;
+  darkSlides: boolean;
   loop: boolean;
   setLoop: (on: boolean) => void;
   advance: number | null;
@@ -236,6 +239,10 @@ export function appCommands({
     slideTone
       ? { id: "tone-off", label: m.cmd_tone_off(), run: () => setSlideTone(false) }
       : { id: "tone-on", label: m.cmd_tone_on(), run: () => setSlideTone(true) },
+    // For a room whose lights go down during the talk (decision 273).
+    darkSlides
+      ? { id: "dark-off", label: m.cmd_dark_off(), run: () => setDarkSlides(false) }
+      : { id: "dark-on", label: m.cmd_dark_on(), run: () => setDarkSlides(true) },
     loop
       ? { id: "loop-off", label: m.cmd_loop_off(), run: () => setLoop(false) }
       : { id: "loop-on", label: m.cmd_loop_on(), run: () => setLoop(true) },

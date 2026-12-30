@@ -52,6 +52,8 @@ const AGENDA_KEY = "docwalk.agendaSlide";
 const NO_PROGRESS_KEY = "docwalk.hideSectionProgress";
 /** Set ("true") when the viewer turned the slide tone on (decision 209). */
 const TONE_KEY = "docwalk.slideTone";
+/** Set ("true") when the viewer turned dark slides on (decision 273). */
+const DARK_KEY = "docwalk.darkSlides";
 
 /** The bar above the slide: counter, address, overview, Exit and the tools. */
 const BAR = ".docwalk-preview-head";
@@ -303,6 +305,24 @@ export function setSlideTone(on: boolean): void {
 
 export function useSlideToneOn(): boolean {
   return useSyncExternalStore(subscribe, getSlideTone, () => false);
+}
+
+let darkSlides: boolean | null = null;
+
+function getDarkSlides(): boolean {
+  darkSlides ??= read(DARK_KEY);
+  return darkSlides;
+}
+
+/** "Dark slides when presenting" (decision 273): off by default, kept like the settings above. */
+export function setDarkSlides(on: boolean): void {
+  darkSlides = on;
+  write(DARK_KEY, on);
+  for (const listener of listeners) listener();
+}
+
+export function useDarkSlides(): boolean {
+  return useSyncExternalStore(subscribe, getDarkSlides, () => false);
 }
 
 // ---- The hook -------------------------------------------------------------

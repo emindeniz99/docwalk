@@ -65,7 +65,12 @@ import { useLazyDialog } from "./shell/useLazyDialog";
 import { useMediaQuery } from "./shell/useMediaQuery";
 import { usePaneFocus } from "./shell/usePaneFocus";
 import { usePhonePane } from "./shell/usePhonePane";
-import { useAgendaSlide, useSectionProgress, useSlideToneOn } from "./shell/presentChrome";
+import {
+  useAgendaSlide,
+  useDarkSlides,
+  useSectionProgress,
+  useSlideToneOn,
+} from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
 import { useSlideTone } from "./shell/slideTone";
 import { AdvanceButton } from "./shell/AdvanceButton";
@@ -395,6 +400,7 @@ export function App() {
       : undefined;
   // The slide tone (decision 209): while slides are presented or followed. The presented map
   // plays it for its frames (decision 257).
+  const darkSlides = useDarkSlides();
   const slideTone = useSlideToneOn();
   useSlideTone(controller, slideTone && (view === "present" || (follow && !followMap)));
   // reveal.js lays out on window resize, so nudge it when the deck comes back.
@@ -761,6 +767,7 @@ export function App() {
     agenda: agendaOn,
     sectionProgress: progressOn,
     slideTone,
+    darkSlides,
     loop,
     setLoop,
     advance,
@@ -885,6 +892,8 @@ export function App() {
       data-chrome={chrome.hidden ? "hidden" : chrome.hides ? "shown" : undefined}
       data-cursor={cursorIdle ? "hidden" : undefined}
       data-frame={staged ? frame : undefined}
+      // Dark slides (decision 273) are for what the room sees: never the editor or the document.
+      data-dim={darkSlides && (follow || view === "present" || mapPresented) ? "" : undefined}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
     >

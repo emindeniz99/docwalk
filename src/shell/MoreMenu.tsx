@@ -3,6 +3,7 @@ import {
   ImageOff,
   ListOrdered,
   Maximize,
+  MoonStar,
   Music,
   PanelTopDashed,
   PenLine,
@@ -27,11 +28,13 @@ import { setLoadRemoteImages, useLoadRemoteImages } from "../render/remoteImages
 import { IconButton } from "./IconButton";
 import {
   setAgendaSlide,
+  setDarkSlides,
   setKeepChromeVisible,
   setPresentFrame,
   setSectionProgress,
   setSlideTone,
   useAgendaSlide,
+  useDarkSlides,
   useKeepChromeVisible,
   usePresentFrame,
   useSectionProgress,
@@ -54,6 +57,7 @@ const STYLUS_DRAWS = "stylus-draws";
 const AGENDA_SLIDE = "agenda-slide";
 const SECTION_PROGRESS = "section-progress";
 const SLIDE_TONE = "slide-tone";
+const DARK_SLIDES = "dark-slides";
 const LOOP = "loop";
 const ADVANCE_OFF = "advance-off";
 
@@ -80,6 +84,7 @@ export function MoreMenu({
   const agendaSlide = useAgendaSlide();
   const sectionProgress = useSectionProgress();
   const slideTone = useSlideToneOn();
+  const darkSlides = useDarkSlides();
   const editor = useStoredEditorChoice();
   const coarse = useMediaQuery(COARSE_POINTER);
   const locale = useLocale();
@@ -108,7 +113,8 @@ export function MoreMenu({
           </MenuSection>
           {/* Checkbox items (decision 33's "always load" setting, decision 75's
               presenting controls, decision 77's frame, decision 183's agenda and
-              progress mark, decision 209's tone, decision 241's loop), so their state is announced. */}
+              progress mark, decision 209's tone, decision 241's loop, decision 273's dark
+              slides), so their state is announced. */}
           <MenuSection
             selectionMode="multiple"
             selectedKeys={[
@@ -119,6 +125,7 @@ export function MoreMenu({
               ...(agendaSlide ? [AGENDA_SLIDE] : []),
               ...(sectionProgress ? [SECTION_PROGRESS] : []),
               ...(slideTone ? [SLIDE_TONE] : []),
+              ...(darkSlides ? [DARK_SLIDES] : []),
               ...(loop ? [LOOP] : []),
             ]}
             onSelectionChange={(keys) => {
@@ -133,6 +140,7 @@ export function MoreMenu({
               if (on(SECTION_PROGRESS) !== sectionProgress)
                 setSectionProgress(on(SECTION_PROGRESS));
               if (on(SLIDE_TONE) !== slideTone) setSlideTone(on(SLIDE_TONE));
+              if (on(DARK_SLIDES) !== darkSlides) setDarkSlides(on(DARK_SLIDES));
               if (on(LOOP) !== loop) onLoopChange(on(LOOP));
             }}
           >
@@ -180,6 +188,10 @@ export function MoreMenu({
             <MenuItem id={SLIDE_TONE} textValue={m.more_tone()} className="docwalk-menu-item">
               <Music size={16} aria-hidden="true" />
               {m.more_tone()}
+            </MenuItem>
+            <MenuItem id={DARK_SLIDES} textValue={m.more_dark()} className="docwalk-menu-item">
+              <MoonStar size={16} aria-hidden="true" />
+              {m.more_dark()}
             </MenuItem>
             <MenuItem id={LOOP} textValue={m.more_loop()} className="docwalk-menu-item">
               <Repeat size={16} aria-hidden="true" />
