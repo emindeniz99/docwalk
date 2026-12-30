@@ -675,3 +675,66 @@ describe("a stage that throws as the view opens (decisions 87 and 129)", () => {
     }
   });
 });
+
+const openView = () => document.querySelector(".docwalk-focus");
+
+/*
+ * Decision 254: a diagram view closes when the slide changes, as the other focus views do.
+ * A phone remote or the presenter window can move the slide under an open view, and the
+ * view would then stay open over it, on this screen and on every follower's.
+ */
+describe("a diagram view and the slide under it (decision 254)", () => {
+  const LATER =
+    "## First\n\nText.\n\n## Diagram\n\n```mermaid\nflowchart LR\n  a --> b\n```\n\n## Last\n\nEnd.\n";
+
+  /** The deck on its second slide, the diagram view open, and what the mirror was told. */
+  async function openOnSecond() {
+    const events: FocusEvent[] = [];
+    const stop = observeFocus((event) => events.push(event));
+    const deck = mountDeck(LATER);
+    await deck.ready(1);
+    const controller = deck.readies.at(-1)!;
+    const address = controller.slides()[1]!.address;
+    controller.goTo(address);
+    const diagram = deck.container.querySelector<HTMLElement>(
+      ".reveal .slides section.present .docwalk-diagram",
+    )!;
+    diagram.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(document.querySelector(".docwalk-focus")).not.toBeNull();
+    return { deck, controller, address, events, stop };
+  }
+
+  test("a move to another slide closes it, tells the mirror and gives the deck focus", async () => {
+    const { deck, controller, events, stop } = await openOnSecond();
+    controller.next();
+    await expect.poll(openView).toBeNull();
+    expect(events.at(-1)).toEqual({ kind: "close" });
+    expect(deck.container.querySelector(".reveal")!.contains(document.activeElement)).toBe(true);
+    expect([...document.body.children].some((el) => (el as HTMLElement).inert)).toBe(false);
+    stop();
+  });
+
+  test("a rebuild that keeps the slide leaves it open, and the next move still closes it", async () => {
+    const { deck, address, events, stop } = await openOnSecond();
+    deck.show(LATER.replace("End.", "End, edited."));
+    await deck.ready(2);
+    // As the app does after a rebuild (useUrlSync): back to the slide the viewer was on.
+    const rebuilt = deck.readies.at(-1)!;
+    rebuilt.goTo(address);
+    expect(openView(), "the slide is the same one").not.toBeNull();
+    rebuilt.next();
+    await expect.poll(openView).toBeNull();
+    expect(events.at(-1)).toEqual({ kind: "close" });
+    stop();
+  });
+
+  test("a rebuild that loses the slide closes it", async () => {
+    const { deck, events, stop } = await openOnSecond();
+    deck.show(LATER.replace(/## Diagram[\s\S]*?(?=## Last)/, ""));
+    await deck.ready(2);
+    await expect.poll(openView).toBeNull();
+    expect(events.at(-1)).toEqual({ kind: "close" });
+    stop();
+  });
+});

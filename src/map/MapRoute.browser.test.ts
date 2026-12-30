@@ -1531,7 +1531,7 @@ describe("a step from the phone remote (decision 152)", () => {
   });
 
   test(
-    "it leaves an open diagram view open, as a slide change does on the slides",
+    "it closes an open diagram view, as a slide change does on the slides (decision 254)",
     { timeout: 60_000 },
     async () => {
       const m = await mountRoute(
@@ -1547,7 +1547,7 @@ describe("a step from the phone remote (decision 152)", () => {
         .toBe("diagram");
       await m.step(1);
       expect(currentIds(m.container)).toEqual(["two"]);
-      expect(document.querySelector(".docwalk-focus")?.getAttribute("data-kind")).toBe("diagram");
+      expect(document.querySelector(".docwalk-focus")).toBeNull();
     },
   );
 });
