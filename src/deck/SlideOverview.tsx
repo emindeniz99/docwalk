@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   Dialog,
@@ -11,6 +11,7 @@ import {
 } from "react-aria-components";
 import { rich } from "../i18n/rich";
 import { m } from "../paraglide/messages.js";
+import { copyColours, onCodeColoured } from "../render/highlight";
 import { clonePages, type ClonedPage, type DeckController } from "./controller";
 import { SLIDE_SIZE } from "./pages";
 import { renameIds } from "./renameIds";
@@ -43,6 +44,15 @@ export function SlideOverview({
     () => (isOpen && controller ? thumbnails(controller) : []),
     [isOpen, controller],
   );
+  // Code coloured after the copies were made reaches them (decision 278).
+  useEffect(() => {
+    if (slides.length === 0) return;
+    const colour = () => {
+      for (const { source, element } of slides) copyColours(source, element);
+    };
+    colour();
+    return onCodeColoured(colour);
+  }, [slides]);
   return (
     <ModalOverlay
       isOpen={isOpen}

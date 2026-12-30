@@ -18,7 +18,7 @@ import { buildAgenda, buildSlides } from "../deck/slides";
 import { ariaLocale, useLocale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
 import { renderEmoji } from "../render/emoji";
-import { highlightCode } from "../render/highlight";
+import { copyColours, highlightCode, onCodeColoured } from "../render/highlight";
 import { renderMath } from "../render/math";
 import { AGENDA_ID } from "../sectioning/agenda";
 import { speakerNotes } from "../sectioning/notes";
@@ -409,7 +409,11 @@ function SlidePreview({ className, label, title, page, empty, marks }: SlidePrev
   }, []);
 
   useEffect(() => {
-    canvas.current?.replaceChildren(...(page ? [page.cloneNode(true)] : []));
+    const shown = canvas.current;
+    shown?.replaceChildren(...(page ? [page.cloneNode(true)] : []));
+    // Code coloured after the page was copied reaches the copy (decision 278).
+    if (!shown || !page) return;
+    return onCodeColoured(() => copyColours(page, shown));
   }, [page]);
 
   return (
@@ -524,8 +528,10 @@ async function buildPreviews(
     // out again in WebKit: about 4.5 s of pagination and notes for the
     // fixture, against about 1 s with them detached. A stopped build
     // colours no more code and renders no more diagrams.
+    // A grammar that lands later looks for its blocks on the pages the slide became.
+    let built: HTMLElement[] | null = null;
     await Promise.all([
-      highlightCode(slide, { stop: stopped }),
+      highlightCode(slide, { stop: stopped, lateRoots: () => built ?? [slide] }),
       renderMath(slide, { stop: stopped }),
       renderEmoji(slide, { stop: stopped }),
       renderDiagrams(slide, stopped, { seen, pause: yieldToEventLoop }),
@@ -534,7 +540,7 @@ async function buildPreviews(
     // Also a turn of the event loop: it waits for an animation frame.
     await settled(slide, onLateFonts);
     if (stopped()) return null;
-    const built = paginateSlide(slide, { size: SLIDE_SIZE });
+    built = paginateSlide(slide, { size: SLIDE_SIZE });
     // The presenter must see the same notes the audience deck shows, or a
     // clipped slide or an unreadable diagram looks fine in the preview.
     flagPages(built, SLIDE_SIZE);
