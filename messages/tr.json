@@ -540,6 +540,7 @@
   "share_title": "Bu belgeyi paylaş",
   "share_token_removed": "Dosya adresindeki erişim anahtarı bu bağlantıdan çıkarıldı. Dosyayı GitHub’da açamayan kişiler bu bağlantıyı da açamaz.",
   "share_too_long": "Bu belge bir bağlantıya sığmayacak kadar uzun. Dosya olarak dışa aktarın ya da GitHub’a koyup o bağlantıyı paylaşın.",
+  "shortcut_command_key": "Komut",
   "sketch_blocked": "kaydedilmedi: bu tarayıcı depolamayı engelliyor",
   "sketch_close": "Çizimi kapat",
   "sketch_convert_failed": "Bu diyagram çizime dönüştürülemedi: {reason}",

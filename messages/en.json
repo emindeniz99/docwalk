@@ -540,6 +540,7 @@
   "share_title": "Share this document",
   "share_token_removed": "The access key in the file's address was removed from this link. People who cannot open the file on GitHub will not be able to open it.",
   "share_too_long": "This document is too long to fit in a link. Export it as a file, or put it on GitHub and share that link.",
+  "shortcut_command_key": "Command",
   "sketch_blocked": "not saved: this browser blocks storage",
   "sketch_close": "Close sketch",
   "sketch_convert_failed": "This diagram could not be converted into a sketch: {reason}",
