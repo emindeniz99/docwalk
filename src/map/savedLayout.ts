@@ -4,7 +4,8 @@ import { clampPlace, MAX_PLACE, type Place } from "./layout";
 
 /**
  * Stored map layouts (decision 158): the frames a reader moved on the map,
- * kept in this browser per document key (the comments' key, decision 65).
+ * kept in this browser per document key (the comments' key, decision 65). A
+ * workspace file renamed, moved or deleted takes its record along (260).
  * The IndexedDB side is in layoutStore.ts; this file holds what does not need
  * the DOM, so the Node-run unit tests import it: the record's schema and
  * caps, and the store that reads, writes and clears through a backend.
@@ -106,6 +107,12 @@ export interface LayoutStore {
    * `failed`, as it does when the browser refuses the delete. It never rejects.
    */
   clear(doc: string): Promise<void>;
+  /**
+   * The places of `from` go under `to`, and the record of `from` goes; with `to`
+   * null it only goes. A document with no layout leaves both alone, and places
+   * that could not be saved under `to` stay under `from` too. It never rejects.
+   */
+  move(from: string, to: string | null): Promise<void>;
 }
 
 /** The layout store over a backend; `onProblem` hears of a layout it does not save. */
@@ -125,7 +132,7 @@ export function layoutStore(
   const unread = new Set<string>();
   /** What this page could not save whole, by document: a read gives it back. */
   const unsaved = new Map<string, Map<string, Place>>();
-  return {
+  const store: LayoutStore = {
     read: async (doc) => {
       const kept = unsaved.get(doc);
       if (kept) return new Map(kept);
@@ -173,7 +180,17 @@ export function layoutStore(
         tell("failed", doc);
       }
     },
+    move: async (from, to) => {
+      const places = await store.read(from);
+      if (places.size === 0) return;
+      if (to !== null) {
+        await store.write(to, places, new Set(places.keys()));
+        if (unsaved.has(to)) return;
+      }
+      await store.clear(from);
+    },
   };
+  return store;
 }
 
 /** Layouts for this page only, where IndexedDB is missing or the document has no key (and for tests). */

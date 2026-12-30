@@ -42,6 +42,12 @@ export interface UrlSyncOptions {
    * whether it has that frame and whether it lies in the address's section.
    */
   onFrame?: ((frame: string) => void) | undefined;
+  /**
+   * Called when the address is changed from outside (typed into the address
+   * bar, or Back), with an address the deck has, after the deck went there. The
+   * deck's own slide changes do not call it.
+   */
+  onAddress?: ((address: string) => void) | undefined;
 }
 
 function isSecurityError(error: unknown): boolean {
@@ -151,11 +157,12 @@ export function useUrlSync({
   onLevel,
   onView,
   onFrame,
+  onAddress,
 }: UrlSyncOptions): void {
-  const callbacks = useRef({ onLevel, onView, onFrame });
+  const callbacks = useRef({ onLevel, onView, onFrame, onAddress });
   const shownId = useRef(documentId);
   useLayoutEffect(() => {
-    callbacks.current = { onLevel, onView, onFrame };
+    callbacks.current = { onLevel, onView, onFrame, onAddress };
     shownId.current = documentId;
   });
 
@@ -244,7 +251,7 @@ export function useUrlSync({
 
     const follow = () => {
       const address = currentState()?.address;
-      if (address) goTo(controller, address);
+      if (address && goTo(controller, address)) callbacks.current.onAddress?.(address);
     };
     window.addEventListener("hashchange", follow);
     window.addEventListener("popstate", follow);
