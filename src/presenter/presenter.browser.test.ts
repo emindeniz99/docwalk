@@ -449,8 +449,10 @@ describe("presenter view", () => {
     test("brings forward the slide the presenter moves to while the rest are still building", async () => {
       const channel = fakeChannel({ answersHellos: true });
       const el = renderView(channel.factory);
+      // Watched, not polled for a second: on a busy machine the first two previews take longer.
+      const started = whenPreviewShows(el, "docwalk-presenter-current", "Part 1", () => {});
       await channel.deliver(stateAt(addresses[1] as string));
-      await expect.poll(() => previewHeading(el, "docwalk-presenter-current")).toBe("Part 1");
+      await started;
       const shown = whenPreviewShows(el, "docwalk-presenter-current", "Part 40", () => status(el));
       await channel.deliver(stateAt(addresses[40] as string));
       // Built in document order, the last slide would come last, with the status already clear.
@@ -464,9 +466,9 @@ describe("presenter view", () => {
     test("stops building as soon as the previews are no longer wanted", async () => {
       const channel = fakeChannel({ answersHellos: true });
       const el = renderView(channel.factory);
+      const started = whenPreviewShows(el, "docwalk-presenter-current", "Part 1", () => status(el));
       await channel.deliver(stateAt(addresses[1] as string));
-      await expect.poll(() => previewHeading(el, "docwalk-presenter-current")).toBe("Part 1");
-      expect(status(el)).toMatch(/rendering/i);
+      expect(await started).toMatch(/rendering/i);
       // Every slide the build paginates is measured in a box of its own on <body>.
       let measured = 0;
       const observer = new MutationObserver((records) => {
