@@ -452,6 +452,7 @@
   "phone_incomplete_body": "Scan the QR code again, or ask the presenter to send the phone remote link.",
   "phone_incomplete_title": "This remote link is incomplete",
   "phone_laser": "Laser: touch and drag to point",
+  "phone_old_link": "This link is from an older docwalk. To see the countdown, ask the presenter for a new link.",
   "phone_presenter_away": "Presenter not connected",
   "phone_reconnecting": "Reconnecting…",
   "phone_slide_of": "Slide {current} of {total}",

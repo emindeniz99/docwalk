@@ -313,6 +313,10 @@ export function RemoteView({ creds, socketFactory, base }: RemoteViewProps) {
             : m.phone_slide_unknown()}
         </span>
       </p>
+      {/* A link from before decision 117 has no state key, so no countdown can be checked (252). */}
+      {!creds.verify && (
+        <p className="docwalk-remote-muted docwalk-remote-note">{m.phone_old_link()}</p>
+      )}
       {/* Only while the presenter answers: a clock from a presenter that is away would run on unseen. */}
       {countdown && !disabled && (
         <RemoteClock
