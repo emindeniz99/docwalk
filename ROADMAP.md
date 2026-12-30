@@ -816,11 +816,11 @@ fork, merged with a merge commit.
    dragged frame stays under the pointer while the map changes, and the
    status says where the arrows took a frame. A part whose code does not load
    no longer blanks the page (206, waits for the owner).
-   Left: a reset confirmed while one document gives way to another clears
-   the frames on screen but keeps the first document's record, and arrange
-   mode does not block a long press's context menu as the laser does. Not
-   verified: real touch and pen devices (synthetic PointerEvents skip
-   `touch-action`), Firefox and WebKit beyond CI.
+   Done 2026-12-30 (decision 160, waits for the owner): arrange mode holds
+   back the context menu and the middle click as the laser does, and a reset
+   touches only the document its dialog asked about. Not verified: real touch
+   and pen devices (synthetic PointerEvents skip `touch-action`; iOS Safari's
+   callout has no test), Firefox and WebKit beyond CI.
 7. Optional simplifications. Still open: the diagram reload retry beyond row
    146's visible note (needs a row, since 147 and 148 chose it; Chromium keeps
    a failed module request for the life of the page, so a retry there needs
@@ -836,9 +836,9 @@ fork, merged with a merge commit.
    NaN pointer `local()` gives. `camera.ts` went from 338 to 295 lines and
    `camera.test.ts` from 740 to 661 (most of the 285 test lines guarded inputs
    callers do send); the property tests draw measured values. 158's camera
-   helpers added 30 and 67 lines to them since. `route.ts` keeps
-   guards of the same kind (`sound`, `half`, `progress`), and `SCALE_FLOOR`'s
-   comment still describes the side-by-side layout.
+   helpers added 30 and 67 lines to them since. Done 2026-12-30: `route.ts`
+   lost its guards of the same kind, and `SCALE_FLOOR`'s comment describes the
+   one-column layout.
 8. Done: the owner accepted rows 139 to 150 on 2026-11-16; 151 refines
    136, 142, 145, 149 and 150.
 9. Done 2026-12-03 on `fix/map-followups` (decisions 176 to 179): what the
