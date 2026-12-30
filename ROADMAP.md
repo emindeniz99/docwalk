@@ -340,8 +340,9 @@ Later rounds:
   heading, and under `auto` Pandoc's rule counts a comment as content. Only Print with
   speaker notes carries them out of the app (decision 114); they show
   Markdown as plain text and are not private: the document text carries
-  them in every share link and room (decision 121). A print started during a rebuild can miss
-  a renamed section's notes.
+  them in every share link and room (decision 121). For up to 250 ms after an
+  edit the presenter window can show a new note beside the old slide (read in
+  the code on 2026-12-30, not reproduced).
 - Countdown, pacing bar and wake lock (decision 80): the target cannot change
   while it runs (Reset, then a new value, restarts the clock), and the
   countdown ends when the presenter window closes. The real wake lock is
@@ -520,8 +521,6 @@ Later rounds:
     marks layer's observers close over the controller they were made with
     (`src/annotate/useSavedMarksLayer.ts`). It does not grow. A helper
     function did not help, because the minifier inlines it.
-  - A file deleted on disk and saved again comes back with `\n` line endings
-    and no byte order mark.
   - A switch between CodeMirror and Monaco starts a new undo history.
 
 - Done 2026-12-24 (`feat/drafts`, decisions 237 to 239; they wait for the
@@ -547,11 +546,10 @@ Later rounds:
     owner's call (decision 232).
   - The HTML file leaves out each picture, docwalk's own and remote ones the
     reader loaded, and PowerPoint and the PNG images leave out the loaded
-    remote ones. The alt text stands there, and the menu says "Downloaded"
-    with no word about it, against 221's idea. A slide that overflowed because
-    of the picture keeps its "Does not fit" note. Export a deck with
-    `![x](/chart.png)` as HTML to see it. Putting pictures into the file needs
-    a size limit and, for remote ones, a host that allows it.
+    remote ones. Since 2026-12-30 the menu says so (243). A slide that
+    overflowed because of the picture keeps its "Does not fit" note. Putting
+    pictures into the file needs a size limit and, for remote ones, a host
+    that allows it.
   - A picture wider than a slide (a 2,880 px screenshot) is not scaled: the
     slide says "1728 px too wide" and scrolls, and a PDF or a PNG shows its
     left part. GitHub scales it. Rule 3 forbids a global shrink; a picture
@@ -1047,9 +1045,10 @@ smallest first; each needs a failing test before code:
   failed on CI's Firefox (5 of 27 here under load). A product fault: the deck
   measured before it had asked for its fonts, so a follower opened the code
   view at another Fit and cut its pages elsewhere than the presenter (up to
-  27 of 42 pages). Open, found 2026-12-24 beside decision 221: two waits
-  outside the slides have no limit, Excalifont in `SketchDialog.tsx` and the
-  code of an exporter on its first use.
+  27 of 42 pages). Two waits without a limit, found
+  beside decision 221, ended on 2026-12-30: Excalifont in the sketch dialog
+  has the deck's 5 s, an exporter's code 30 s (243). Open: a sketch converted
+  in the fallback font is not measured again when Excalifont comes.
 - An image that never answered kept the deck closed, fixed 2026-12-24 on
   `fix/image-wait` (decision 223; the row waits for the owner). Open: an image
   loaded with a click on its slide still changes no page breaks (since
@@ -1086,6 +1085,9 @@ smallest first; each needs a failing test before code:
 - Flaky candidate, found 2026-12-23: `src/render/highlight.browser.test.ts`,
   "keywords, strings, comments and numbers each get their own colour", failed
   1 of 12 runs at load 27 with eight spinners on two cores, after 12.5 s.
+  Since 2026-12-30 it loads its grammar first, as the cpp test does: with the
+  grammar held for 6 s the old test failed and the new one passed. The failed
+  run's own message was not kept, so the cause is likely, not proven.
 - Flaky candidate, found 2026-12-24: `e2e/editor-choice.spec.ts`, "a pick
   made in one tab switches the other open tab", on WebKit at load 18: Monaco
   was not up after the default 5 s in the second tab (0 of 4 when run again
@@ -1176,8 +1178,8 @@ smallest first; each needs a failing test before code:
   Tests: `src/sectioning/frontMatter.test.ts` (51, two properties),
   `src/shell/frontMatterView.browser.test.ts` (7),
   `e2e/front-matter.spec.ts` (4, three engines). Open: a mapping in braces or
-  with `?` keys stays Markdown, a URL in a value is no link (GitHub makes
-  it one), and Monaco does not mute the block.
+  with `?` keys stays Markdown, and a URL in a value is no link
+  (GitHub makes it one).
 - Eraser (drauu 1.0): fixed 2026-12-03. A drag cut short by a slide change or
   the whiteboard toggle took strokes off the screen and not out of the saved
   record, and left no undo step. `cutShort` in `layer.ts` now ends such a drag
@@ -1224,8 +1226,8 @@ smallest first; each needs a failing test before code:
     left the page inert under an overlay with no toolbar and no key handler.
     `mountView` in `src/deck/focus.ts` now removes the overlay, clears the
     `inert` it set and rethrows. Listings of 150,000 lines or more, which made
-    it throw, open since decision 204. Left: the code stage's window listeners
-    stay behind when it throws.
+    it throw, open since decision 204. Fixed 2026-12-30: the code
+    stage's window listeners stayed behind when it threw.
   - Checked 2026-12-10, not a defect: saved marks and an export after a text
     change. The export and the annotation layer both fingerprint the pages of
     the deck on screen (`slideFingerprint`, `src/annotate/markKeys.ts`), never
@@ -1233,9 +1235,9 @@ smallest first; each needs a failing test before code:
     Export is disabled, and after it a slide whose text changed shows and
     exports no marks, as row 105 says. A scratch Chromium probe with the
     rebuild held by a paused clock confirmed the four cases. Found on the way,
-    not changed: Print with speaker notes reads notes from the editor's
-    latest plan, so in the 250 ms before a rebuild it can print notes the
-    slides do not show yet.
+    fixed 2026-12-30: Print and PowerPoint with speaker notes read the notes
+    from the editor's latest plan, so in the 250 ms before a rebuild they
+    could carry notes the slides did not show yet.
 
 - Left by the fixes of 132: a comment stored before 132 under GitHub's old
   `-1` slug of a second heading with an empty slug, or on a diagram node under
