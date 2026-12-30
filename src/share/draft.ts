@@ -10,7 +10,8 @@
  *
  * One record per draft, so two tabs never rewrite one list. A page writes
  * over a draft only while its record is what the page last read or wrote;
- * otherwise its text goes into a new draft.
+ * otherwise its text goes into a new draft. An agent that rewrites its own
+ * text goes on in one draft (decision 276); no record says who wrote it.
  */
 import { useEffect, useSyncExternalStore } from "react";
 import * as v from "valibot";
@@ -123,6 +124,8 @@ interface Held {
   source: DraftSource;
   /** This page created the draft; it did not open one that was there. */
   created: boolean;
+  /** An agent wrote the text, and the draft holds nothing of a person's that is nowhere else. */
+  agents: boolean;
 }
 let held: Held | null = null;
 
@@ -198,7 +201,7 @@ export function openDraft(id: string | null = null): LoadedDocument | null {
   const raw = draft && rawRecord(draft.id);
   if (!draft || !raw) return null;
   const { markdown, source } = draft;
-  hold({ id: draft.id, raw, markdown, source, created: false });
+  hold({ id: draft.id, raw, markdown, source, created: false, agents: false });
   return { markdown, source };
 }
 
@@ -212,6 +215,19 @@ let pendingFlush: (() => boolean) | null = null;
  */
 export function flushDraft(): boolean {
   return pendingFlush?.() ?? true;
+}
+
+/** The text of the last write an agent made in this page. */
+let agentText: string | null = null;
+
+/**
+ * An agent's write is about to replace the text on screen (decision 276).
+ * What still waits for the autosave is saved first: after it, the text is gone
+ * from this page, and a person may have typed it.
+ */
+export function agentWrites(markdown: string): void {
+  flushDraft();
+  agentText = markdown;
 }
 
 /**
@@ -302,10 +318,13 @@ export function saveDraft(markdown: string, source: DraftSource): boolean {
     if (state.failed) update({ failed: false });
     return true;
   }
+  const byAgent = markdown === agentText;
   if (
     held &&
     (rawRecord(held.id) !== held.raw ||
-      (isOnlyCopy(held.source) && startsOver(held.markdown, markdown)))
+      (isOnlyCopy(held.source) &&
+        !(byAgent && held.agents) &&
+        startsOver(held.markdown, markdown)))
   ) {
     letGo();
   }
@@ -328,7 +347,8 @@ export function saveDraft(markdown: string, source: DraftSource): boolean {
     update({ failed: isOnlyCopy(source) });
     return false;
   }
-  hold({ id, raw, markdown, source: kept, created: goesOn?.created ?? true });
+  const agents = byAgent && (held === null || !isOnlyCopy(held.source) || held.agents);
+  hold({ id, raw, markdown, source: kept, created: goesOn?.created ?? true, agents });
   return true;
 }
 
