@@ -1,4 +1,5 @@
 import { strToU8, Zip, ZipDeflate } from "fflate";
+import { isBoardAddress, sectionOf } from "../annotate/board";
 import { m } from "../paraglide/messages.js";
 import { slidePlaces } from "./pages";
 import { slidePictures } from "./png";
@@ -57,9 +58,16 @@ export async function exportPptx(
   };
 
   const places = slidePlaces(options.slides);
+  // A split section's notes come on its last page (decision 114), and each of its slides shows
+  // them, as the presenter window does on every page (79, 263). A whiteboard page is none of them.
+  const notes = new Map(
+    options.slides.flatMap((slide) =>
+      slide.notes ? [[sectionOf(slide.address), slide.notes] as const] : [],
+    ),
+  );
   const slides = options.slides.map((slide, i) => ({
     title: shownTitle(slide) || (places[i] ? m.export_page_label(places[i]) : ""),
-    notes: slide.notes ?? [],
+    notes: isBoardAddress(slide.address) ? [] : (notes.get(sectionOf(slide.address)) ?? []),
   }));
   for (const [path, xml] of pptxParts(options.title, slides)) add(path, strToU8(xml), 6);
   let index = 0;

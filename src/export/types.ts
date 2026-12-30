@@ -28,7 +28,7 @@ export interface ExportSlide {
    * The section's speaker notes (decision 79) as plain strings, set on the
    * section's last page only. Only the print view and the PowerPoint file
    * with notes carry them (decisions 114, 207); the HTML file and the PNGs
-   * never do.
+   * never do. PowerPoint puts them on each of the section's slides (263).
    */
   notes?: readonly string[];
 }
