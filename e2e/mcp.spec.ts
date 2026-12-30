@@ -4,7 +4,15 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
-import { docLink, opfsTest, outline, ready, replaceSource, SHORT_DOC } from "./helpers";
+import {
+  docLink,
+  opfsTest,
+  outline,
+  ready,
+  replaceSource,
+  SHORT_DOC,
+  storedDrafts,
+} from "./helpers";
 
 /**
  * An agent edits the presenter's deck through docwalk-mcp (decision 59).
@@ -176,6 +184,36 @@ test("the presenter's switch gates agent writes, and the notice says which agent
     await expect(toggle).not.toBeChecked();
     expect((await agent.call("write_document", { markdown: "# Again\n" })).isError).toBe(true);
     await expect(page.locator(".docwalk-outline-item")).toHaveCount(4);
+  } finally {
+    agent.stop();
+    relay.close();
+  }
+});
+
+/** A text that keeps nothing of the one before it. */
+const version = (n: number) => `# Round ${n}\n\n## Scope ${n}\n\nWholly new words of round ${n}.\n`;
+
+test("an agent that rewrites the document twice leaves one draft beside the person's", async ({
+  context,
+}) => {
+  const relay = await startRelay();
+  await fullMode(context, relay.port);
+  const page = await context.newPage();
+  await ready(page);
+  await replaceSource(page, SHORT_DOC);
+  await expect.poll(() => storedDrafts(page)).toBe(SHORT_DOC);
+  const link = await agentLink(page, relay.port);
+  await switchLabel(page).click();
+  await expect(dialogOf(page).getByRole("switch", { name: "Allow agent edits" })).toBeChecked();
+  await dialogOf(page).getByRole("button", { name: "Close" }).click();
+
+  const agent = await startAgent(link, "e2e-agent");
+  try {
+    for (const n of [1, 2, 3]) {
+      expect((await agent.call("write_document", { markdown: version(n) })).isError).toBeFalsy();
+      // Each version is saved before the next write, as when an agent works over minutes.
+      await expect.poll(() => storedDrafts(page)).toBe(`${version(n)}\n\n${SHORT_DOC}`);
+    }
   } finally {
     agent.stop();
     relay.close();

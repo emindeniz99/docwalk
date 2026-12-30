@@ -115,3 +115,11 @@ export async function openMarksStore(name = MARKS_DB): Promise<MarksStore> {
     return memoryMarksStore();
   }
 }
+
+let page: Promise<MarksStore> | null = null;
+
+/**
+ * The page's marks store, opened once. A workspace rename or delete moves marks in the store the
+ * open document saves into (decision 277), so marks kept in memory alone follow it too.
+ */
+export const pageMarksStore = (): Promise<MarksStore> => (page ??= openMarksStore());
