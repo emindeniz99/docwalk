@@ -272,7 +272,7 @@ export function PresenterView({ channel }: PresenterViewProps) {
               className="docwalk-presenter-current"
               label={m.presenter_now()}
               title={titleOf(state.current, pages)}
-              page={pages?.get(state.current)}
+              page={pageFor(pages, state.current)}
               empty={ready ? m.presenter_no_preview() : ""}
               marks={{ store: mirror, address: state.current }}
             />
@@ -285,7 +285,7 @@ export function PresenterView({ channel }: PresenterViewProps) {
               title={
                 nextAddress ? titleOf(nextAddress, pages) : { name: m.presenter_end(), nth: "" }
               }
-              page={nextAddress ? pages?.get(nextAddress) : undefined}
+              page={nextAddress ? pageFor(pages, nextAddress) : undefined}
               empty={ready && nextAddress ? m.presenter_no_preview() : ""}
             />
             <ListBox
@@ -568,11 +568,37 @@ interface SlideName {
 
 const slideText = ({ name, nth }: SlideName) => `${name}${nth}`;
 
+const pageNumber = (address: string) => Number(address.slice(address.lastIndexOf("/") + 1));
+
+/**
+ * The window's page for one of the audience's addresses. The window cuts its own pages, and can
+ * cut them otherwise than the audience, which has a picture the reader loaded (decision 268) or
+ * "always load". For a page it lacks, it shows the section's last page before that number.
+ */
+function pageFor(
+  pages: ReadonlyMap<string, HTMLElement> | null,
+  address: string,
+): HTMLElement | undefined {
+  const exact = pages?.get(address);
+  if (exact || !pages) return exact;
+  let nearest: HTMLElement | undefined;
+  let at = 0;
+  // Over the pages there are: the address comes from another tab, and its number can be anything.
+  for (const [key, page] of pages) {
+    const n = pageNumber(key);
+    if (sectionOf(key) !== sectionOf(address) || n > pageNumber(address) || n <= at) continue;
+    nearest = page;
+    at = n;
+  }
+  return nearest;
+}
+
 function titleOf(address: string, pages: ReadonlyMap<string, HTMLElement> | null): SlideName {
-  const page = pages?.get(address);
+  const page = pageFor(pages, address);
   if (!page) return { name: address, nth: "" };
   const name = page.dataset["title"] || address;
-  const n = Number(page.dataset["page"] ?? 1);
+  // The number is the audience's: that is where the room is.
+  const n = pageNumber(address);
   return { name, nth: n > 1 ? ` (${n})` : "" };
 }
 
