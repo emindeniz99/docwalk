@@ -22,7 +22,7 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
-function openDb(name: string): Promise<IDBDatabase> {
+function openDb(name: string, onClosed: () => void): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, DB_VERSION);
     // An open that never answers counts as no IndexedDB (decision 186).
@@ -45,7 +45,10 @@ function openDb(name: string): Promise<IDBDatabase> {
         return;
       }
       // Let another tab upgrade or delete the database instead of blocking it forever.
-      req.result.addEventListener("versionchange", () => req.result.close());
+      req.result.addEventListener("versionchange", () => {
+        req.result.close();
+        onClosed();
+      });
       resolve(req.result);
     });
     req.addEventListener("error", () => {
@@ -106,11 +109,17 @@ function idbStore(db: IDBDatabase): MarksStore {
   };
 }
 
-/** Opens the IndexedDB store, or a memory store when IndexedDB is unavailable. */
-export async function openMarksStore(name = MARKS_DB): Promise<MarksStore> {
+/**
+ * Opens the IndexedDB store, or a memory store when IndexedDB is unavailable. `onClosed` runs when
+ * another tab's upgrade or delete has closed the store, which answers nothing from then on.
+ */
+export async function openMarksStore(
+  name = MARKS_DB,
+  onClosed: () => void = () => {},
+): Promise<MarksStore> {
   try {
     if (typeof indexedDB === "undefined") return memoryMarksStore();
-    return idbStore(await openDb(name));
+    return idbStore(await openDb(name, onClosed));
   } catch {
     return memoryMarksStore();
   }
@@ -119,7 +128,11 @@ export async function openMarksStore(name = MARKS_DB): Promise<MarksStore> {
 let page: Promise<MarksStore> | null = null;
 
 /**
- * The page's marks store, opened once. A workspace rename or delete moves marks in the store the
- * open document saves into (decision 277), so marks kept in memory alone follow it too.
+ * The page's marks store, opened once, and again after it was closed. A workspace rename or
+ * delete moves marks in the store the open document saves into (decision 277), so marks kept in
+ * memory alone follow it too.
  */
-export const pageMarksStore = (): Promise<MarksStore> => (page ??= openMarksStore());
+export const pageMarksStore = (): Promise<MarksStore> =>
+  (page ??= openMarksStore(MARKS_DB, () => {
+    page = null;
+  }));

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { createAnnotationLayer } from "./layer";
-import { openMarksStore, pageMarksStore } from "./marksStore";
+import { MARKS_DB, openMarksStore, pageMarksStore } from "./marksStore";
 import type { MarkEvent } from "./mirrorTypes";
 import { loadMarks, marksSaver, readSlides, type MarksStore, type StoredSlide } from "./savedMarks";
 import type { AnnotationLayer } from "./types";
@@ -425,5 +425,16 @@ describe("the open document's marks", () => {
     await vi.waitFor(() => expect(api!.marks?.doc).toBe(key));
     expect(api!.count).toBe(0);
     act(() => root.unmount());
+  });
+
+  // Another tab that deletes the database closes this page's connection to it.
+  test("the page opens its store again after the database was deleted under it", async () => {
+    await (await pageMarksStore()).load("none");
+    await new Promise((resolve, reject) => {
+      const gone = indexedDB.deleteDatabase(MARKS_DB);
+      gone.addEventListener("success", resolve);
+      gone.addEventListener("error", reject);
+    });
+    expect(await (await pageMarksStore()).load("none")).toEqual([]);
   });
 });
