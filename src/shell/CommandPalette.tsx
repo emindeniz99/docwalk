@@ -69,6 +69,14 @@ const TEXT_KEY = "text:";
 
 const slideLabel = (s: SlideInfo) => (s.page > 1 ? `${s.title} · ${s.page}` : s.title);
 
+/** `slideLabel` on the screen: the name in its own direction, the page after it (decision 266). */
+const shownLabel = (s: SlideInfo) => (
+  <span>
+    <bdi>{s.title}</bdi>
+    {s.page > 1 && ` · ${s.page}`}
+  </span>
+);
+
 /** Mounted with the dialog, so the query starts empty each time the palette opens. */
 function PaletteBody({
   onOpenChange,
@@ -81,6 +89,7 @@ function PaletteBody({
   const slideItems = slides.map((s) => ({
     id: `slide:${s.address}`,
     label: slideLabel(s),
+    shown: shownLabel(s),
     hint: `${s.index + 1}`,
     run: () => onGoTo(s.address),
   }));
@@ -153,7 +162,7 @@ function PaletteBody({
             <Header className="docwalk-overline">{m.palette_slides()}</Header>
             {slideItems.map((s) => (
               <MenuItem key={s.id} id={s.id} textValue={s.label} className="docwalk-palette-item">
-                <span>{s.label}</span>
+                {s.shown}
                 <span className="docwalk-palette-hint">{s.hint}</span>
               </MenuItem>
             ))}
@@ -168,10 +177,10 @@ function PaletteBody({
                   textValue={slideLabel(s)}
                   className="docwalk-palette-item docwalk-palette-text-item"
                 >
-                  <span>{slideLabel(s)}</span>
+                  {shownLabel(s)}
                   <span className="docwalk-palette-hint">{s.index + 1}</span>
                   {/* Page text goes in as text nodes only: it is never read as HTML (rule 5). */}
-                  <span className="docwalk-palette-snippet">
+                  <span className="docwalk-palette-snippet" dir="auto">
                     {snippet.before}
                     <mark>{snippet.match}</mark>
                     {snippet.after}

@@ -290,7 +290,7 @@ export function RemoteView({ creds, socketFactory, base }: RemoteViewProps) {
       <header className="docwalk-remote-header">
         <div className="docwalk-remote-heading">
           <span className="docwalk-remote-overline">{m.join_remote_title()}</span>
-          <h1 id="docwalk-remote-title" className="docwalk-remote-title">
+          <h1 id="docwalk-remote-title" className="docwalk-remote-title" dir="auto">
             {state && !away ? state.title || state.current : m.follow_waiting()}
           </h1>
         </div>

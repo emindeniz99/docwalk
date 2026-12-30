@@ -67,7 +67,9 @@ export function Outline({ slides, current, onSelect, commentCounts }: OutlinePro
       >
         {(e) => (
           <ListBoxItem id={e.id} textValue={e.title} className="docwalk-outline-item">
-            <span className="docwalk-outline-title">{e.title}</span>
+            <span className="docwalk-outline-title" dir="auto">
+              {e.title}
+            </span>
             <span className="docwalk-outline-meta">
               {e.comments > 0 && (
                 <span className="docwalk-outline-comments">

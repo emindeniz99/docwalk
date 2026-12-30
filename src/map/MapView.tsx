@@ -18,6 +18,7 @@ import {
   Tooltip,
 } from "react-aria-components";
 import { isTextEntry } from "../annotate/useAnnotationShortcuts";
+import { namingSection } from "../deck/documentText";
 import { FOCUS_ATTR } from "../deck/focusTargets";
 import { wireFocusTargets } from "../deck/focusWiring";
 import { TAP_SLOP } from "../deck/tapSlop";
@@ -754,9 +755,16 @@ function mountMap(
     const place = placeOf(order, id);
     if (!place) return;
     const title = titleOf(id);
-    status.textContent = title
-      ? m.map_status({ title, index: place.index, count: place.count })
-      : m.map_status_untitled({ index: place.index, count: place.count });
+    if (!title) {
+      status.textContent = m.map_status_untitled({ index: place.index, count: place.count });
+      return;
+    }
+    status.replaceChildren(
+      ...namingSection(
+        (name) => m.map_status({ title: name, index: place.index, count: place.count }),
+        title,
+      ),
+    );
   };
 
   /**
@@ -1389,9 +1397,15 @@ function mountMap(
       const place = placeOf(order, id);
       if (rect && place) {
         const title = titleOf(id) || m.map_status_untitled(place);
-        status.textContent = burstMoved
-          ? m.map_frame_moved({ title, x: rect.x, y: rect.y })
-          : m.map_frame_no_room({ title });
+        status.replaceChildren(
+          ...namingSection(
+            (name) =>
+              burstMoved
+                ? m.map_frame_moved({ title: name, x: rect.x, y: rect.y })
+                : m.map_frame_no_room({ title: name }),
+            title,
+          ),
+        );
       }
       burstMoved = false;
     }, SAY_MOVE_DELAY_MS);

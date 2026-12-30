@@ -899,7 +899,10 @@ section[data-docwalk-id] {
   min-width: 0;
 }
 
+/* As wide as its words, so a title that reads from the right stays where titles stand. */
 .docwalk-doc-title strong {
+  align-self: flex-start;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

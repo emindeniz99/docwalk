@@ -7,6 +7,7 @@ import { frontMatterTable } from "../render/frontMatterTable";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { paginateSlide } from "./paginate";
 import { buildSlide } from "./slides";
+import { drawn, fromRight } from "./testDrawn";
 
 /**
  * Right-to-left text beside English, numbers and code in a table (decision 266). With the
@@ -29,20 +30,6 @@ function show(markdown: string): HTMLElement {
   return slide;
 }
 
-/** Where `words`, inside one run of text under `el`, are drawn. */
-function drawn(el: Element, words: string): DOMRect {
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const at = node.textContent!.indexOf(words);
-    if (at < 0) continue;
-    const range = document.createRange();
-    range.setStart(node, at);
-    range.setEnd(node, at + words.length);
-    return range.getClientRects()[0]!;
-  }
-  throw new Error(`no ${words}`);
-}
-
 const cells = (slide: HTMLElement, selector: string) => [
   ...slide.querySelectorAll<HTMLElement>(selector),
 ];
@@ -59,9 +46,11 @@ describe("table cells", () => {
       ["th:nth-child(2)", "מחיר", "code()", "היום"],
       ["td:nth-child(2)", "מחיר", "code()", "היום"],
     ]) {
-      const el = cells(slide, cell!)[0]!;
-      expect(drawn(el, first!).left, `${cell} ${first}`).toBeGreaterThan(drawn(el, middle!).left);
-      expect(drawn(el, middle!).left, `${cell} ${middle}`).toBeGreaterThan(drawn(el, last!).left);
+      expect(fromRight(cells(slide, cell!)[0]!, [first!, middle!, last!])).toEqual([
+        first!,
+        middle!,
+        last!,
+      ]);
     }
   });
 
@@ -127,8 +116,7 @@ describe("table cells", () => {
     for (const page of pages) {
       Object.assign(page.style, { width: `${SIZE.width}px`, height: `${SIZE.height}px` });
       document.body.append(page);
-      const head = page.querySelector("th")!;
-      expect(drawn(head, "السعر").left).toBeGreaterThan(drawn(head, "اليوم").left);
+      expect(fromRight(page.querySelector("th")!, ["السعر", "اليوم"])).toEqual(["السعر", "اليوم"]);
       page.remove();
     }
   });
@@ -137,7 +125,6 @@ describe("table cells", () => {
     const table = frontMatterTable([{ key: "title", value: ARABIC }]);
     table.style.width = "600px";
     document.body.append(table);
-    const value = table.querySelector("td")!;
-    expect(drawn(value, "السعر").left).toBeGreaterThan(drawn(value, "اليوم").left);
+    expect(fromRight(table.querySelector("td")!, ["السعر", "اليوم"])).toEqual(["السعر", "اليوم"]);
   });
 });

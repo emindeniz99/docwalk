@@ -225,6 +225,7 @@ function pageFooter({ current, total }: SlidePlace, options: ExportOptions): HTM
   if (options.footer && options.title) {
     const title = inert.createElement("span");
     title.className = "docwalk-export-title";
+    title.dir = "auto";
     title.textContent = options.title;
     footer.append(title);
   }
@@ -268,6 +269,7 @@ export function buildNotes(
   block.setAttribute("aria-label", m.export_notes_label({ title: slide.title }));
   block.style.width = `${options.size.width}px`;
   const heading = inert.createElement("h2");
+  heading.dir = "auto";
   heading.textContent = slide.title;
   // The slide before it carries the section's heading; a PDF outline lists it once (decision 181).
   heading.setAttribute("role", "none");
