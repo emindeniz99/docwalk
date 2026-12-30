@@ -227,7 +227,10 @@ export interface MapViewProps {
    * app holds it, so the palette's "Reset map layout…" can open it.
    */
   resetOpen?: boolean;
-  /** The bar's "Reset layout" asks to open the dialog; its buttons ask to close it. */
+  /**
+   * The bar's "Reset layout" asks to open the dialog; its buttons ask to close it, and so does
+   * another document that arrives under it.
+   */
   onResetOpenChange?: (open: boolean) => void;
 }
 
@@ -1349,9 +1352,10 @@ function mountMap(
   const onMouseDown = (event: MouseEvent) => {
     if (laser) event.preventDefault();
   };
-  // No long-press menu and no middle click on a link while pointing.
-  const onLaserHold = (event: MouseEvent) => {
-    if (laser) event.preventDefault();
+  // No long-press menu and no middle click on a link while pointing, nor while a press
+  // on a frame picks it up (decisions 149 and 158).
+  const onHold = (event: MouseEvent) => {
+    if (laser || arranging) event.preventDefault();
   };
 
   /**
@@ -1531,8 +1535,8 @@ function mountMap(
   pane.addEventListener("pointermove", onLaserMove);
   pane.addEventListener("pointerleave", onPointerLeave);
   pane.addEventListener("mousedown", onMouseDown);
-  pane.addEventListener("contextmenu", onLaserHold);
-  pane.addEventListener("auxclick", onLaserHold, { capture: true });
+  pane.addEventListener("contextmenu", onHold);
+  pane.addEventListener("auxclick", onHold, { capture: true });
   // Back online: a diagram whose code did not load may load now (decision 148).
   const onOnline = () => {
     handle?.retryFailed();
@@ -1774,8 +1778,8 @@ function mountMap(
       pane.removeEventListener("pointermove", onLaserMove);
       pane.removeEventListener("pointerleave", onPointerLeave);
       pane.removeEventListener("mousedown", onMouseDown);
-      pane.removeEventListener("contextmenu", onLaserHold);
-      pane.removeEventListener("auxclick", onLaserHold, { capture: true });
+      pane.removeEventListener("contextmenu", onHold);
+      pane.removeEventListener("auxclick", onHold, { capture: true });
       window.removeEventListener("online", onOnline);
       laser?.dispose();
       laser = null;
@@ -1819,12 +1823,15 @@ const noLayoutKey = (drawn: string | null): LayoutAt => ({
 });
 
 /**
- * Starts `act` once the key's read has landed, in the order asked; with no key, nothing runs.
- * It does not wait for the `act` before it: IndexedDB runs them in order by itself, and a page
- * that closes right after a burst of arrow keys must have handed over every write (158).
+ * Starts `act` on `key` once the key's read has landed, in the order asked; with no key, nothing
+ * runs. It does not wait for the `act` before it: IndexedDB runs them in order by itself, and a
+ * page that closes right after a burst of arrow keys must have handed over every write (158).
  */
-function enqueueLayout(at: LayoutAt, act: (store: LayoutStore, key: string) => Promise<void>) {
-  const { key } = at;
+function enqueueLayout(
+  at: LayoutAt,
+  act: (store: LayoutStore, key: string) => Promise<void>,
+  key = at.key,
+) {
   if (key === null) return;
   at.queue = at.queue.then((store) => {
     // The store reports its own failures and never rejects; anything else is a bug, shown.
@@ -1833,12 +1840,15 @@ function enqueueLayout(at: LayoutAt, act: (store: LayoutStore, key: string) => P
   });
 }
 
-/** This page's reset: the record goes, after the read, and the read brings back none of it. */
+/**
+ * This page's reset: the record of the places drawn goes, after the read, and the read brings
+ * back none of it. While the next document's key is worked out, that is still the one before.
+ */
 function clearLayoutAt(at: LayoutAt) {
   at.moved.clear();
   at.latest = null;
   at.cleared = true;
-  enqueueLayout(at, (store, key) => store.clear(key));
+  enqueueLayout(at, (store, key) => store.clear(key), at.drawn);
 }
 
 /**
@@ -1985,7 +1995,7 @@ export default function MapView({
     },
     [],
   );
-  /** A confirmed reset, until the dialog has closed and the pane has focus. */
+  /** The reset dialog confirmed, or dropped, until it has closed and the pane has focus. */
   const focusAfterReset = useRef(false);
   /** Confirmed in the dialog: every frame back in the column, and the record deleted (decision 158). */
   const resetLayout = () => {
@@ -1993,10 +2003,20 @@ export default function MapView({
     focusAfterReset.current = true;
     clearLayoutAt((layoutAt.current ??= noLayoutKey(null)));
   };
-  // After a confirmed reset the bar's Reset that opened the dialog has gone, so the dialog cannot
-  // give focus back to it: the pane takes it, so the keys still reach the map. In a passive effect
-  // once the dialog has closed, after React Aria's modal has let go of the page's `inert` (as
-  // usePresenting). A Cancel leaves focus to the dialog, which gives it back to its button.
+  /**
+   * The open reset dialog asks about the document it was opened for, so another one closes it:
+   * a confirm would delete a record the reader was not asked about (decision 158).
+   */
+  const dropReset = useEffectEvent(() => {
+    if (!resetOpen) return;
+    focusAfterReset.current = true;
+    onResetOpenChange?.(false);
+  });
+  // After a confirmed or dropped reset the bar's Reset that opened the dialog has gone, so the
+  // dialog cannot give focus back to it: the pane takes it, so the keys still reach the map. In a
+  // passive effect once the dialog has closed, after React Aria's modal has let go of the page's
+  // `inert` (as usePresenting). A Cancel leaves focus to the dialog, which gives it back to its
+  // button.
   useEffect(() => {
     if (resetOpen || !focusAfterReset.current) return;
     focusAfterReset.current = false;
@@ -2066,6 +2086,7 @@ export default function MapView({
         layoutAt.current = { ...noLayoutKey(last.key), queue: last.queue };
       return;
     }
+    if (last !== null && last.drawn !== null && last.drawn !== layoutKey) dropReset();
     let at: LayoutAt = { ...noLayoutKey(layoutKey), key: layoutKey };
     if (last !== null && (last.key === null || last.key === layoutKey)) {
       // This page's moves and reset carry over to the key, to merge with its read.

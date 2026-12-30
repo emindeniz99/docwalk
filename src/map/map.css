@@ -67,7 +67,14 @@
 .docwalk-map-pane[data-laser],
 .docwalk-map-pane[data-laser] * {
   cursor: none;
-  /* A finger resting to point starts no long-press selection or callout. */
+}
+
+/*
+ * A finger resting to point, or to pick up a frame (decision 158), starts no
+ * long-press selection or callout.
+ */
+.docwalk-map-pane:is([data-laser], [data-arrange]),
+.docwalk-map-pane:is([data-laser], [data-arrange]) * {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
