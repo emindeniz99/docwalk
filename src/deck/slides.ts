@@ -44,9 +44,7 @@ export function buildSlide(section: Section, options: RenderContext = {}): HTMLE
   }
   const nodes = section.heading ? [section.heading, ...section.nodes] : section.nodes;
   const footnotePrefix = `${section.id}-`;
-  body.append(
-    purifyHtml(nodesToHtml(nodes, { footnotePrefix, sourceLines: true, ...options })),
-  );
+  body.append(purifyHtml(nodesToHtml(nodes, { footnotePrefix, sourceLines: true, ...options })));
   unnestSections(body);
   slide.append(body);
 

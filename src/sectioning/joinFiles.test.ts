@@ -427,14 +427,26 @@ describe("the deck's name (decision 265)", () => {
     const slides = (markdown: string) => {
       const root = parseMarkdown(markdown);
       const plan = sectionize(root, plain.levels);
-      return [plan.sections.map((s) => [s.id, s.title]), [...speakerNotes(plan)], documentHtml(root)];
+      return [
+        plan.sections.map((s) => [s.id, s.title]),
+        [...speakerNotes(plan)],
+        documentHtml(root),
+      ];
     };
     expect(slides(named.markdown)).toEqual(slides(plain.markdown));
   });
 
   test("any name arrives as it is, however long, and stays a comment", () => {
     const names = fc.string({ unit: "grapheme", minLength: 1, maxLength: 150 });
-    const hostile = ["a --> b", "x--!>y", "100% sure", "%3E", "<!-- c -->", "two\r\nlines", "Tasarım"];
+    const hostile = [
+      "a --> b",
+      "x--!>y",
+      "100% sure",
+      "%3E",
+      "<!-- c -->",
+      "two\r\nlines",
+      "Tasarım",
+    ];
     fc.assert(
       fc.property(fc.oneof(names, fc.constantFrom(...hostile)), (name) => {
         fc.pre(shown(name) !== "");
@@ -529,8 +541,7 @@ describe("addresses while the folder changes", () => {
   });
 
   test("the address of the second spelling depends on the two names alone", () => {
-    const ids = (...names: string[]) =>
-      deck(...names.map(adr)).plan.sections.map((s) => s.id);
+    const ids = (...names: string[]) => deck(...names.map(adr)).plan.sections.map((s) => s.id);
     const pair = ids(composed, decomposed);
     expect(ids(composed, decomposed, "other.md").slice(0, pair.length)).toEqual(pair);
     // Alone, either spelling has the address a link writes, as before.
@@ -579,7 +590,7 @@ describe("addresses within the 200 code points a link may carry (decision 265)",
   function carried(all: readonly string[]) {
     expect(new Set(all).size).toBe(all.length);
     for (const id of all) {
-      expect(length(id), id).toBeLessThanOrEqual(MAX_SECTION_ID);
+      expect(length(id)).toBeLessThanOrEqual(MAX_SECTION_ID);
       expect(id).toMatch(SECTION_ID);
       const url = formatViewerUrl(new URL("https://docwalk.example/"), { address: `${id}/2` });
       expect(parseViewerUrl(new URL(url.href)).address).toBe(`${id}/2`);
@@ -636,7 +647,9 @@ describe("addresses within the 200 code points a link may carry (decision 265)",
     );
     fc.assert(
       fc.property(files, (list) => {
-        carried(ids(...list.map(([n, chars]) => file(n, doc(...chars, ...chars.slice(0, 1))))));
+        const all = ids(...list.map(([n, chars]) => file(n, doc(...chars, ...chars.slice(0, 1)))));
+        expect(all.length).toBeGreaterThanOrEqual(list.length);
+        carried(all);
       }),
     );
   });

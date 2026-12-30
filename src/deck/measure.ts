@@ -97,7 +97,9 @@ function stickingOut(body: HTMLElement): Element | null {
   const reaches = (el: Element) => {
     const r = el.getBoundingClientRect();
     return (
-      r.bottom > bottom || r.right > right || r.left < left - OVERFLOW_TOLERANCE_PX ||
+      r.bottom > bottom ||
+      r.right > right ||
+      r.left < left - OVERFLOW_TOLERANCE_PX ||
       // A long word keeps the block's box and runs out of it.
       (el.scrollWidth - el.clientWidth > OVERFLOW_TOLERANCE_PX &&
         getComputedStyle(el).overflowX === "visible")

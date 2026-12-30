@@ -274,8 +274,10 @@ describe("speaker notes", () => {
     const pkg = await open(
       await exportPptx(
         deck(
-          ...withBoardPages([first, second, slide("b/1", "B"), slide("c/1", "C", ["C note"])], (id) =>
-            id === "a" ? [{ tool: "rect", color: "primary", points: [100, 100, 900, 900] }] : [],
+          ...withBoardPages(
+            [first, second, slide("b/1", "B"), slide("c/1", "C", ["C note"])],
+            (id) =>
+              id === "a" ? [{ tool: "rect", color: "primary", points: [100, 100, 900, 900] }] : [],
           ),
         ),
       ),

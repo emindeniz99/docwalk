@@ -56,7 +56,10 @@ describe("applyAccepted", () => {
   });
 
   it("matches a slide that overflows by another number of pixels, which fonts decide", () => {
-    const elsewhere = { ...tall, message: "Does not fit: 462 px too tall. Scroll inside the slide." };
+    const elsewhere = {
+      ...tall,
+      message: "Does not fit: 462 px too tall. Scroll inside the slide.",
+    };
     expect(one([elsewhere], [entry(tall)]).findings).toEqual([]);
   });
 
@@ -138,7 +141,7 @@ describe("the list file", () => {
       JSON.stringify({ version: 1, accepted: [{ ...entry(tall), kind: "typo" }] }),
       JSON.stringify({ version: 1, accepted: [{ file: "a.md" }] }),
     ]) {
-      expect(() => parseAcceptList(bad), bad).toThrow();
+      expect(() => parseAcceptList(bad)).toThrow(/^(it|entry) /);
     }
   });
 });

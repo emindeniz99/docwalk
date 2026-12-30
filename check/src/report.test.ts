@@ -166,7 +166,9 @@ describe("accepted findings (decision 262)", () => {
     ...flagged,
     findings: [flow!],
     accepted: [tall!],
-    stale: [{ file: "docs/design.md", kind: "overflow-note", address: "old/1", note: "Gone: 3 px." }],
+    stale: [
+      { file: "docs/design.md", kind: "overflow-note", address: "old/1", note: "Gone: 3 px." },
+    ],
   };
   const clear: FileResult = { ...clean, accepted: [tall!], stale: [] };
 
@@ -204,7 +206,7 @@ describe("accepted findings (decision 262)", () => {
 
   it("does not fail the run for accepted or stale entries", () => {
     expect(exitCode([clear], { strict: true })).toBe(0);
-    expect(exitCode([{ ...clear, stale: applied.stale }], { strict: true })).toBe(0);
+    expect(exitCode([{ ...applied, findings: [] }], { strict: true })).toBe(0);
   });
 });
 

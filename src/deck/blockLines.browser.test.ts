@@ -110,7 +110,9 @@ describe("a slide's blocks carry their source lines", () => {
     // The alert's own box is drawn after the sanitizers; its paragraph keeps its line, which the
     // `[!NOTE]` above the words starts.
     expect(lineAttrs(body, ".markdown-alert > p:not(.markdown-alert-title)")).toEqual([14]);
-    expect(lineAttrs(body, ":scope > div:not(.markdown-alert), :scope > div:not(.markdown-alert) > p")).toEqual([17, 18]);
+    expect(
+      lineAttrs(body, ":scope > div:not(.markdown-alert), :scope > div:not(.markdown-alert) > p"),
+    ).toEqual([17, 18]);
     expect(lineAttrs(body, "pre")).toEqual([21]);
   });
 
