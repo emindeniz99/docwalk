@@ -111,10 +111,24 @@ describe("pruneToMap", () => {
   });
 });
 
-describe("the memory store", () => {
+/** A backend whose records a test can read, apart from what the store keeps for the page. */
+function recording() {
+  const stored = new Map<string, LayoutRecord>();
+  const backend: LayoutBackend = {
+    get: async (doc) => stored.get(doc),
+    put: async (kept) => {
+      stored.set(kept.doc, structuredClone(kept));
+    },
+    delete: async (doc) => {
+      stored.delete(doc);
+    },
+  };
+  return { backend, stored };
+}
+
+describe("the store over a backend", () => {
   test("round-trips a layout and clears it, for this page only", async () => {
     const store = memoryLayoutStore(vi.fn());
-    expect(store.persistent).toBe(false);
     expect(await store.read(DOC)).toEqual(new Map());
     const places = new Map([
       ["a", { x: 1400, y: 0 }],
@@ -157,33 +171,43 @@ describe("the memory store", () => {
     expect(await store.read(DOC)).toEqual(new Map());
   });
 
-  test("past 500 frames a write keeps the stored layout and reports `full` once per document", async () => {
+  test("past 500 frames the ones moved first keep saving, the rest last for the page, and `full` is told once per document", async () => {
+    // Refusing the whole layout lost every later move of a frame that was already saved.
     const onProblem = vi.fn<(problem: LayoutProblem) => void>();
-    const store = memoryLayoutStore(onProblem);
-    await store.write(DOC, placesOf(MAX_LAYOUT_FRAMES), idsOf(MAX_LAYOUT_FRAMES + 1));
-    expect((await store.read(DOC)).size).toBe(500);
+    const { backend, stored } = recording();
+    const store = layoutStore(backend, onProblem);
+    const ids = idsOf(MAX_LAYOUT_FRAMES + 1);
+    await store.write(DOC, placesOf(MAX_LAYOUT_FRAMES), ids);
+    expect(stored.get(DOC)?.frames).toHaveLength(500);
     expect(onProblem).not.toHaveBeenCalled();
 
     const over = placesOf(MAX_LAYOUT_FRAMES + 1);
-    await store.write(DOC, over, idsOf(MAX_LAYOUT_FRAMES + 1));
-    await store.write(DOC, over, idsOf(MAX_LAYOUT_FRAMES + 1));
-    expect((await store.read(DOC)).size).toBe(500);
+    await store.write(DOC, over, ids);
+    over.set("f3", { x: 77, y: 88 });
+    await store.write(DOC, over, ids);
+    expect(stored.get(DOC)?.frames).toHaveLength(500);
+    expect(stored.get(DOC)?.frames[3]).toEqual({ id: "f3", x: 77, y: 88 });
+    expect(stored.get(DOC)?.frames.some((f) => f.id === "f500")).toBe(false);
+    expect(await store.read(DOC), "this page still has every move").toEqual(over);
     expect(onProblem.mock.calls).toEqual([["full"]]);
 
     // Pruned to the map first: 501 places of which the map has 500 fit.
     await store.write(DOC, over, idsOf(MAX_LAYOUT_FRAMES));
+    expect(await store.read(DOC)).toEqual(readLayout(DOC, stored.get(DOC)));
     expect(onProblem).toHaveBeenCalledTimes(1);
 
-    await store.write("sha256:other", over, idsOf(MAX_LAYOUT_FRAMES + 1));
+    await store.write("sha256:other", over, ids);
     expect(onProblem.mock.calls).toEqual([["full"], ["full"]]);
   });
 
   test("a key over 4096 characters writes nothing and reports `full`; the empty key writes nothing and says nothing", async () => {
     const onProblem = vi.fn<(problem: LayoutProblem) => void>();
-    const store = memoryLayoutStore(onProblem);
+    const { backend, stored } = recording();
+    const store = layoutStore(backend, onProblem);
     const key = "k".repeat(MAX_LAYOUT_KEY_CHARS + 1);
     await store.write(key, placesOf(1), idsOf(1));
-    expect(await store.read(key)).toEqual(new Map());
+    expect(stored.size).toBe(0);
+    expect(await store.read(key), "it lasts for the page").toEqual(placesOf(1));
     expect(onProblem.mock.calls).toEqual([["full"]]);
 
     await store.write("", placesOf(1), idsOf(1));
@@ -198,7 +222,8 @@ describe("the memory store", () => {
   test("a frame whose id no record can carry is skipped: the other frames are saved and `full` is told once per document", async () => {
     // One heading longer than 200 code points must not cost every other frame its place.
     const onProblem = vi.fn<(problem: LayoutProblem) => void>();
-    const store = memoryLayoutStore(onProblem);
+    const { backend, stored } = recording();
+    const store = layoutStore(backend, onProblem);
     const long = "a".repeat(201);
     const places = new Map([
       ["intro", { x: 1400, y: 0 }],
@@ -208,12 +233,11 @@ describe("the memory store", () => {
     ]);
     const mapIds = new Set(places.keys());
     await store.write(DOC, places, mapIds);
-    expect(await store.read(DOC)).toEqual(
-      new Map([
-        ["intro", { x: 1400, y: 0 }],
-        ["goals", { x: 0, y: 9000 }],
-      ]),
-    );
+    expect(stored.get(DOC)?.frames).toEqual([
+      { id: "intro", x: 1400, y: 0 },
+      { id: "goals", x: 0, y: 9000 },
+    ]);
+    expect(await store.read(DOC), "this page keeps the others too").toEqual(places);
     expect(onProblem.mock.calls).toEqual([["full"]]);
     await store.write(DOC, places, mapIds);
     expect(onProblem).toHaveBeenCalledTimes(1);
@@ -252,7 +276,6 @@ function failingOnce() {
     [DOC, { doc: DOC, frames: [{ id: "intro", x: 1400, y: 0 }] }],
   ]);
   const backend = {
-    persistent: true,
     get: vi.fn<LayoutBackend["get"]>(async (doc) => {
       if (doc === DOC && !failed) {
         failed = true;
@@ -286,8 +309,8 @@ describe("a read that fails (decision 158, as saved marks: 105)", () => {
     expect(backend.delete).not.toHaveBeenCalled();
     expect(onProblem.mock.calls).toEqual([["failed"]]);
 
-    // A later read that works does not lift it: the page went on without the record.
-    expect(await store.read(DOC)).toEqual(new Map([["intro", { x: 1400, y: 0 }]]));
+    // A later read does not lift it: the page goes on with its own places, reset above.
+    expect(await store.read(DOC)).toEqual(new Map());
     await store.write(DOC, placesOf(2), idsOf(2));
     expect(backend.put).not.toHaveBeenCalled();
     expect(stored.get(DOC)?.frames).toEqual([{ id: "intro", x: 1400, y: 0 }]);
@@ -310,7 +333,7 @@ describe("a read that fails (decision 158, as saved marks: 105)", () => {
 describe("a write or a delete the backend refuses (decision 158, as 105)", () => {
   test("reports `failed` once per document, rejects nothing, and a later write still tries", async () => {
     // A closed connection after `versionchange`, or a full disk, refuses every write; the
-    // reader hears of it once, not on every drop and every arrow pause.
+    // reader hears of it once, not on every drop and every arrow.
     const put = vi.fn<LayoutBackend["put"]>(async () => {
       throw new Error("write refused");
     });
@@ -318,7 +341,6 @@ describe("a write or a delete the backend refuses (decision 158, as 105)", () =>
       throw new Error("delete refused");
     });
     const backend = {
-      persistent: true,
       get: async () => undefined,
       put,
       delete: del,
@@ -328,7 +350,9 @@ describe("a write or a delete the backend refuses (decision 158, as 105)", () =>
     await store.read(DOC);
     await expect(store.write(DOC, placesOf(2), idsOf(2))).resolves.toBeUndefined();
     await expect(store.write(DOC, placesOf(2), idsOf(2))).resolves.toBeUndefined();
+    expect(await store.read(DOC), "the places last for the page").toEqual(placesOf(2));
     await expect(store.clear(DOC)).resolves.toBeUndefined();
+    expect(await store.read(DOC), "and so does a reset").toEqual(new Map());
     expect(put).toHaveBeenCalledTimes(2);
     expect(del).toHaveBeenCalledOnce();
     expect(onProblem.mock.calls).toEqual([["failed"]]);

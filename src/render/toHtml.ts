@@ -1,5 +1,14 @@
 import type { Element, Root as HastRoot } from "hast";
-import type { Heading, Root, RootContent } from "mdast";
+import type {
+  Definition,
+  FootnoteDefinition,
+  FootnoteReference,
+  Heading,
+  ImageReference,
+  LinkReference,
+  Root,
+  RootContent,
+} from "mdast";
 import rehypeGithubAlert from "rehype-github-alert";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
@@ -8,6 +17,8 @@ import remarkRehype, { defaultHandlers, type Options as RehypeOptions } from "re
 import { unified } from "unified";
 import { SKIP, visit } from "unist-util-visit";
 import { m } from "../paraglide/messages.js";
+import { filesOf } from "../sectioning/fileAnchors";
+import { headingIds } from "../sectioning/sectionize";
 
 /** Class on an image whose remote `src` was moved to `data-docwalk-src` until the viewer allows it. */
 export const BLOCKED_IMAGE_CLASS = "docwalk-blocked-image";
@@ -124,6 +135,44 @@ export function remoteImageUrl(src: string): string | null {
   return null;
 }
 
+const DIRECTED = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol"]);
+
+/**
+ * Each block of text takes its direction from its own first letter, as GitHub sets it (decision
+ * 234): left to right, an Arabic sentence with an English word in it showed its parts in the wrong
+ * order. A direction the author set holds for everything inside it.
+ */
+function rehypeTextDirection() {
+  return (tree: HastRoot) => {
+    visit(tree, "element", (node: Element, _index, parent) => {
+      if (node.properties["dir"]) return SKIP;
+      // A list looks past text with a `dir` of its own: with one on the paragraphs of its items it
+      // found no letter, and the bullets stood at the far side.
+      const inItem = parent?.type === "element" && parent.tagName === "li";
+      if (DIRECTED.has(node.tagName) && !(node.tagName === "p" && inItem))
+        node.properties["dir"] = "auto";
+      return undefined;
+    });
+  };
+}
+
+/**
+ * A link beside the document (`other.md`, `/docs/x.md`, an empty one) has no page here: the
+ * browser would resolve it against docwalk's own address and open docwalk again in place of
+ * the talk. It becomes its words, with the address in the tooltip (decision 232).
+ */
+function rehypeUnlinkLocal() {
+  return (tree: HastRoot) => {
+    visit(tree, "element", (node: Element) => {
+      const { href, ...rest } = node.properties;
+      if (node.tagName !== "a" || typeof href !== "string") return;
+      if (href.startsWith("#") || remoteImageUrl(href) !== null) return;
+      node.tagName = "span";
+      node.properties = href && !rest["title"] ? { ...rest, title: href } : rest;
+    });
+  };
+}
+
 /**
  * Remote images leak the viewer's IP address to the image host, and docwalk
  * has no proxy. So the sanitizer is the gate (decision 33): it moves a
@@ -160,6 +209,8 @@ function rehypeBlockRemoteImages(options: HtmlOptions = {}) {
         ? node.properties["className"]
         : [];
       node.properties["className"] = [...classes, BLOCKED_IMAGE_CLASS];
+      // The page loads images over https alone (decision 33), so a button here would do nothing.
+      if (!/^https:/i.test(remote)) return;
       const alt = typeof node.properties["alt"] === "string" ? node.properties["alt"] : "";
       const host = URL.canParse(remote) ? new URL(remote).host : m.render_another_site();
       const label = alt ? m.render_load_image_alt({ alt, host }) : m.render_load_image({ host });
@@ -258,6 +309,44 @@ export interface RenderContext extends HtmlOptions {
   footnotePrefix?: string;
 }
 
+const isDefinition = (node: RootContent): node is Definition | FootnoteDefinition =>
+  node.type === "definition" || node.type === "footnoteDefinition";
+const definitionKey = (type: string, identifier: string) =>
+  `${type.startsWith("footnote") ? "^" : ""}${identifier}`;
+const definitionMaps = new WeakMap<readonly RootContent[], Map<string, RootContent>>();
+
+/**
+ * The definitions `nodes` cite, those a cited footnote cites included. Every slide is given all of
+ * the document's: a folder deck of 200 files has thousands, and each slide would go through them.
+ */
+function citedDefinitions(
+  nodes: readonly RootContent[],
+  definitions: readonly RootContent[],
+): RootContent[] {
+  let byKey = definitionMaps.get(definitions);
+  if (!byKey) {
+    byKey = new Map();
+    for (const node of definitions) {
+      if (!isDefinition(node)) continue;
+      const key = definitionKey(node.type, node.identifier);
+      if (!byKey.has(key)) byKey.set(key, node);
+    }
+    definitionMaps.set(definitions, byKey);
+  }
+  const cited = new Set<RootContent>();
+  const queue: RootContent[] = [...nodes];
+  for (const from of queue) {
+    visit(from, ["linkReference", "imageReference", "footnoteReference"], (node) => {
+      const { type, identifier } = node as LinkReference | ImageReference | FootnoteReference;
+      const definition = byKey.get(definitionKey(type, identifier));
+      if (!definition || cited.has(definition)) return;
+      cited.add(definition);
+      queue.push(definition);
+    });
+  }
+  return [...cited];
+}
+
 /**
  * Render mdast nodes to HTML the way GitHub would:
  *
@@ -271,7 +360,8 @@ export interface RenderContext extends HtmlOptions {
  * 4. rehype-github-alert turns `> [!NOTE]` quotes into alerts. It runs after
  *    the sanitizer (decision 25), so the alert markup it adds is ours and the
  *    schema needs no class or SVG allowances that raw HTML could then forge;
- * 5. the remote image gate (decision 33);
+ * 5. the remote image gate (decision 33), links that lead nowhere (decision 232) and
+ *    the direction of the text (decision 234);
  * 6. task list marks: the checkbox remark-rehype writes is replaced before
  *    the sanitizers and drawn after them (decision 86).
  *
@@ -281,7 +371,7 @@ export function nodesToHtml(nodes: RootContent[], options: RenderContext = {}): 
   const { headingIds, definitions, footnotePrefix = "" } = options;
   let children = nodes;
   if (definitions) {
-    children = [...nodes.filter((n) => !definitions.includes(n)), ...definitions];
+    children = [...nodes.filter((n) => !isDefinition(n)), ...citedDefinitions(nodes, definitions)];
   }
   const root: Root = { type: "root", children };
   let hasRawHtml = false;
@@ -315,6 +405,8 @@ export function nodesToHtml(nodes: RootContent[], options: RenderContext = {}): 
       .use(rehypeDrawTasks(nonce))
       .use(rehypeGithubAlert)
       .use(rehypeLocalizeAlertTitles)
+      .use(rehypeTextDirection)
+      .use(rehypeUnlinkLocal)
       .use(rehypeBlockRemoteImages, options)
       .use(rehypeStringify);
     // remark-rehype builds a new tree, so a failed run leaves `root` intact for the retry.
@@ -328,6 +420,21 @@ export function nodesToHtml(nodes: RootContent[], options: RenderContext = {}): 
     // render keeps the Markdown and drops the raw HTML.
     return render(rehypeDropRaw);
   }
+}
+
+/**
+ * The whole document for the document view. A folder deck's files are
+ * rendered one by one: an HTML tag one of them leaves open (`<template>`,
+ * `<select>`, `<plaintext>`) would otherwise take in every file after it.
+ */
+export function documentHtml(root: Root, options: HtmlOptions = {}): string {
+  const ids = headingIds(root);
+  return filesOf(root)
+    .filter(({ nodes }) => nodes.length > 0)
+    .map(({ before, nodes }) =>
+      nodesToHtml(nodes, { ...options, headingIds: ids, footnotePrefix: before }),
+    )
+    .join("");
 }
 
 /** The alert titles rehype-github-alert writes in English, in the UI language. */

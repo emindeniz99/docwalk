@@ -14,6 +14,7 @@ import { releaseDraft, useDraftAutosave } from "../share/draft";
 import { DRAFT_STORAGE_KEY } from "../share/types";
 import { useDocument } from "../shell/useDocument";
 import { workspaceCommands } from "./commands";
+import { DraftsPanel } from "./DraftsPanel";
 import { FilesPanel } from "./FilesPanel";
 import { kindAt, writeText } from "./fs";
 import { folderId, opfsRoot, rememberedFile, rememberFile, saveFolderHandle } from "./store";
@@ -35,7 +36,13 @@ function Harness({ report }: { report: (wired: Wired) => void }) {
   useDraftAutosave(inputs.doc?.markdown ?? "", inputs.doc?.source ?? { kind: "sample" });
   const workspace = useWorkspace({ inputs, enabled: true });
   report({ inputs, workspace });
-  return h(Fragment, null, h(FilesPanel, { workspace }), h(WorkspaceDialogs, { workspace }));
+  return h(
+    Fragment,
+    null,
+    h(DraftsPanel, { workspace }),
+    h(FilesPanel, { workspace }),
+    h(WorkspaceDialogs, { workspace }),
+  );
 }
 
 let root: Root | null = null;
@@ -284,14 +291,14 @@ describe("comments and sketches follow the file (review finding 13)", () => {
 });
 
 describe("the draft stays reachable (review finding 15)", () => {
-  test("with a workspace file open, Files and the palette offer the draft, and it opens", async () => {
+  test("with a workspace file open, the sidebar and the palette offer the draft, and it opens", async () => {
     // A plain visit reopens the workspace file ahead of the draft (decision
     // 66), so without this entry the draft could not be reached at all.
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(PASTED));
     await writeText(await opfsRoot(), `${dir}/other.md`, "# Other\n");
     const wired = await mount();
     expect(wired.current!.inputs.doc).toEqual(PASTED);
-    expect(document.querySelector(".docwalk-files-draft")).toBeNull();
+    expect(document.querySelector(".docwalk-drafts")).toBeNull();
 
     act(() =>
       wired.current!.inputs.openDocument({
@@ -299,18 +306,16 @@ describe("the draft stays reachable (review finding 15)", () => {
         source: { kind: "workspace", root: "opfs", path: `${dir}/other.md` },
       }),
     );
-    expect(workspaceCommands(wired.current!.workspace).map((c) => c.id)).toContain("open-draft");
-    const entry = await vi.waitFor(() => {
-      const button = document.querySelector<HTMLElement>(".docwalk-files-draft");
-      expect(button?.textContent).toBe("Open draft");
-      return button!;
-    });
-    await userEvent.click(entry);
+    const offered = () =>
+      workspaceCommands(wired.current!.workspace)
+        .map((c) => c.label)
+        .filter((label) => label.startsWith("Open draft"));
+    expect(offered()).toEqual(["Open draft: My own draft"]);
+    await userEvent.click(document.querySelector(".docwalk-drafts .docwalk-files-trigger")!);
+    await userEvent.click(document.querySelector(".docwalk-drafts-open")!);
     await vi.waitFor(() => expect(wired.current!.inputs.doc).toEqual(PASTED));
-    expect(document.querySelector(".docwalk-files-draft")).toBeNull();
-    expect(workspaceCommands(wired.current!.workspace).map((c) => c.id)).not.toContain(
-      "open-draft",
-    );
+    expect(document.querySelector(".docwalk-drafts")).toBeNull();
+    expect(offered()).toEqual([]);
   });
 });
 
@@ -542,6 +547,78 @@ describe("the last keystrokes of a browser-workspace file (review pass 2, findin
     expect(await (await (await file.getFileHandle("plan.md")).getFile()).text()).toBe(
       "# Plan, last words\n",
     );
+  });
+
+  test("stay with the next page when closing breaks off the write under way (decision 229)", async () => {
+    // The dying page still saw its write fail, and cleared the copy it had just handed on.
+    await writeText(await opfsRoot(), `${dir}/plan.md`, "# Plan\n");
+    const wired = await mount();
+    act(() => wired.current!.workspace.openFile(`${dir}/plan.md`));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    const { promise: closing, reject: breakOff } = Promise.withResolvers<never>();
+    const write = vi
+      .spyOn(FileSystemFileHandle.prototype, "createWritable")
+      .mockReturnValue(closing);
+    act(() => wired.current!.inputs.edit("# Plan, last words\n"));
+    await vi.waitFor(() => expect(write).toHaveBeenCalled());
+    act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+    await act(async () => {
+      breakOff(new DOMException("The page is closing", "AbortError"));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    const kept = Object.keys(localStorage).find((k) => k.includes("last-edits"));
+    expect(kept && localStorage.getItem(kept)).toContain("last words");
+
+    // The page came back after all, and its next write lands: nothing is owed.
+    write.mockRestore();
+    act(() => wired.current!.inputs.edit("# Plan, more words\n"));
+    await vi.waitFor(async () => expect(await opfsText(`${dir}/plan.md`)).toContain("more words"));
+    await vi.waitFor(() =>
+      expect(Object.keys(localStorage).some((k) => k.includes("last-edits"))).toBe(false),
+    );
+  });
+
+  test("stay with the next page when the closing one is told the file is gone (decision 229)", async () => {
+    // Firefox answers a dying page's look at the file with "not found". docwalk took that for a
+    // question on screen and cleared the copy: 6 of 40 closed tabs lost their last edit.
+    await writeText(await opfsRoot(), `${dir}/plan.md`, "# Plan\n");
+    const wired = await mount();
+    act(() => wired.current!.workspace.openFile(`${dir}/plan.md`));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    const look = vi
+      .spyOn(FileSystemFileHandle.prototype, "getFile")
+      .mockRejectedValue(new DOMException("Gone", "NotFoundError"));
+    act(() => wired.current!.inputs.edit("# Plan, last words\n"));
+    act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("missing"));
+    look.mockRestore();
+    const kept = Object.keys(localStorage).find((k) => k.includes("last-edits"));
+    expect(kept && localStorage.getItem(kept)).toContain("last words");
+
+    // The page came back after all: the text is on screen, and Save writes it.
+    act(() => void globalThis.dispatchEvent(new Event("pageshow")));
+    expect(Object.keys(localStorage).some((k) => k.includes("last-edits"))).toBe(false);
+    await act(async () => void (await wired.current!.workspace.save()));
+    expect(await opfsText(`${dir}/plan.md`)).toBe("# Plan, last words\n");
+  });
+
+  test("stay with the next page when their write failed before the page heard that it closes (decision 229)", async () => {
+    // The autosave timer can fire while Firefox takes the page's files away, before `pagehide`:
+    // the write is then over, and nothing was owed any more. 1 of 120 closed tabs.
+    await writeText(await opfsRoot(), `${dir}/plan.md`, "# Plan\n");
+    const wired = await mount();
+    act(() => wired.current!.workspace.openFile(`${dir}/plan.md`));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    const write = vi
+      .spyOn(FileSystemFileHandle.prototype, "createWritable")
+      .mockRejectedValue(new DOMException("The page is closing", "AbortError"));
+    act(() => wired.current!.inputs.edit("# Plan, last words\n"));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("error"));
+    act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+    const kept = Object.keys(localStorage).find((k) => k.includes("last-edits"));
+    expect(kept && localStorage.getItem(kept)).toContain("last words");
+    write.mockRestore();
+    act(() => void globalThis.dispatchEvent(new Event("pageshow")));
   });
 });
 
@@ -890,6 +967,168 @@ describe("a local folder's tree without FileSystemObserver (decision 91)", () =>
   });
 });
 
+describe("a deck of a local folder's files (decision 215)", () => {
+  async function deckOfA() {
+    await writeText(await disk("fa"), "a.md", "# A\n\nfirst\n");
+    await writeText(await disk("fa"), "b.md", "# B\n");
+    const wired = await mount();
+    await openInFolder(wired, "fa", "a.md");
+    act(() => wired.current!.workspace.openDeck(""));
+    await vi.waitFor(() =>
+      expect(wired.current!.inputs.doc?.source).toMatchObject({ kind: "folder-deck", name: "fa" }),
+    );
+    return wired;
+  }
+
+  test("follows a save made in another program, with and without FileSystemObserver", async () => {
+    pickNext("fa");
+    const edited = (wired: { current: Wired | null }, text: string, timeout: number) =>
+      vi.waitFor(() => expect(wired.current!.inputs.doc?.markdown).toContain(text), { timeout });
+    await withoutObserver(async () => {
+      const wired = await deckOfA();
+      await writeText(await disk("fa"), "a.md", "# A\n\npolled\n");
+      await edited(wired, "polled", 9000);
+      act(() => root!.unmount());
+    });
+    const observer = fakeObserver();
+    try {
+      const wired = await deckOfA();
+      await writeText(await disk("fa"), "a.md", "# A\n\nobserved\n");
+      await observer.notify();
+      await edited(wired, "observed", 2000);
+    } finally {
+      observer.restore();
+    }
+  });
+
+  test("asks about unsaved edits before it opens, since a deck shows the files on disk", async () => {
+    pickNext("fa");
+    await writeText(await disk("fa"), "a.md", "# A\n");
+    await writeText(await disk("fa"), "b.md", "# B\n");
+    const wired = await mount();
+    await openInFolder(wired, "fa", "a.md");
+    act(() => wired.current!.inputs.edit("# A\n\nunsaved\n"));
+    act(() => wired.current!.workspace.openDeck(""));
+    expect(wired.current!.workspace.dialog?.kind).toBe("discard");
+    act(() => alertButton("Save").click());
+    await vi.waitFor(() => expect(wired.current!.inputs.doc?.source.kind).toBe("folder-deck"));
+    expect(wired.current!.inputs.doc?.markdown).toContain("unsaved");
+    expect(await readDisk("fa", "a.md")).toContain("unsaved");
+  });
+
+  test("asks about what is typed while the deck is still read, and once is enough", async () => {
+    pickNext("fa");
+    await writeText(await disk("fa"), "a.md", "# A\n");
+    await writeText(await disk("fa"), "b.md", "# B\n");
+    const wired = await mount();
+    await openInFolder(wired, "fa", "a.md");
+    const getFile = FileSystemFileHandle.prototype.getFile;
+    let release = () => {};
+    let held = Promise.resolve();
+    vi.spyOn(FileSystemFileHandle.prototype, "getFile").mockImplementation(async function (
+      this: FileSystemFileHandle,
+    ) {
+      if (this.name === "b.md") await held;
+      return getFile.call(this);
+    });
+    const openSlowly = async (type: string | null) => {
+      held = new Promise<void>((resolve) => (release = resolve));
+      act(() => wired.current!.workspace.openDeck(""));
+      if (type === null) return;
+      await new Promise((r) => setTimeout(r, 100));
+      act(() => wired.current!.inputs.edit(type));
+      release();
+      await vi.waitFor(() => expect(wired.current!.workspace.dialog?.kind).toBe("discard"));
+      expect(wired.current!.inputs.doc?.markdown).toBe(type);
+    };
+    await openSlowly("# A\n\ntyped\n");
+    act(() => alertButton("Cancel").click());
+    expect(wired.current!.inputs.doc?.source.kind).toBe("workspace");
+
+    // Asked before it is read, and nothing typed since: the answer stands.
+    await openSlowly(null);
+    act(() => alertButton("Discard changes").click());
+    release();
+    await vi.waitFor(() => expect(wired.current!.inputs.doc?.source.kind).toBe("folder-deck"));
+    expect(wired.current!.workspace.dialog).toBeNull();
+
+    act(() => void wired.current!.workspace.openDeckFile("a.md"));
+    await vi.waitFor(() => expect(wired.current!.inputs.doc?.markdown).toBe("# A\n"));
+    await openSlowly("# A\n\nkept\n");
+    act(() => alertButton("Save").click());
+    await vi.waitFor(() => expect(wired.current!.inputs.doc?.source.kind).toBe("folder-deck"));
+    await vi.waitFor(() => expect(wired.current!.inputs.doc?.markdown).toContain("kept"));
+  });
+
+  test("follows its folder and opens its files while the panel shows the browser workspace", async () => {
+    pickNext("fa");
+    const observer = fakeObserver();
+    try {
+      const wired = await deckOfA();
+      act(() => wired.current!.workspace.useBrowserWorkspace());
+      await vi.waitFor(() => expect(wired.current!.workspace.root).toBe("opfs"));
+      // The listing that comes with it checks the deck once; from then on only the watch does.
+      await vi.waitFor(() => expect(wired.current!.workspace.listing).not.toBeNull());
+      await new Promise((r) => setTimeout(r, 300));
+      await writeText(await disk("fa"), "a.md", "# A\n\nchanged on disk\n");
+      await observer.notify();
+      await vi.waitFor(() =>
+        expect(wired.current!.inputs.doc?.markdown).toContain("changed on disk"),
+      );
+      act(() => void wired.current!.workspace.openDeckFile("a.md"));
+      await vi.waitFor(() =>
+        expect(wired.current!.inputs.doc?.source).toMatchObject({ root: "folder", path: "a.md" }),
+      );
+    } finally {
+      observer.restore();
+    }
+  });
+
+  test("closes when another folder opens: that folder never shows under the old deck", async () => {
+    pickNext("fa");
+    const wired = await deckOfA();
+    await writeText(await disk("fb"), "x.md", "# X\n");
+    pickNext("fb");
+    await act(() => wired.current!.workspace.openFolder());
+    await vi.waitFor(() => expect(wired.current!.workspace.folderName).toBe("fb"));
+    expect(wired.current!.inputs.doc?.source.kind).toBe("sample");
+  });
+
+  test("closes with its folder", async () => {
+    pickNext("fa");
+    const wired = await deckOfA();
+    act(() => wired.current!.workspace.closeFolder());
+    expect(wired.current!.inputs.doc?.source.kind).toBe("sample");
+  });
+
+  test("comes back after Reconnect, when the browser asks for the folder again", async () => {
+    pickNext("fa");
+    await writeText(await disk("fa"), "a.md", "# A\n");
+    await writeText(await disk("fa"), "b.md", "# B\n");
+    await saveFolderHandle(await disk("fa"));
+    rememberFile({ root: "folder", path: "", deck: true });
+    const proto = FileSystemHandle.prototype as unknown as Record<string, unknown>;
+    const query = Object.getOwnPropertyDescriptor(proto, "queryPermission");
+    Object.defineProperty(proto, "queryPermission", {
+      configurable: true,
+      value: async () => "prompt",
+    });
+    proto["requestPermission"] = async () => "granted";
+    try {
+      const wired = await mount();
+      await vi.waitFor(() => expect(wired.current!.workspace.folderPermission).toBe("prompt"));
+      await act(() => wired.current!.workspace.reconnect());
+      await vi.waitFor(() =>
+        expect(wired.current!.inputs.doc?.source).toMatchObject({ kind: "folder-deck", path: "" }),
+      );
+    } finally {
+      delete proto["requestPermission"];
+      if (query) Object.defineProperty(proto, "queryPermission", query);
+      else delete proto["queryPermission"];
+    }
+  });
+});
+
 describe("keeping the browser workspace (decision 91)", () => {
   test("is asked for after the first save, not at start-up, and a refusal shows as a note", async () => {
     const persist = vi.spyOn(navigator.storage, "persist").mockResolvedValue(false);
@@ -943,6 +1182,61 @@ describe("keeping the browser workspace (decision 91)", () => {
     act(() => wired.current!.inputs.edit("# Plan, too big\n"));
     await vi.waitFor(() =>
       expect(wired.current!.inputs.notice?.message).toContain("50 MB of 60 MB"),
+    );
+  });
+});
+
+describe("a file written on Windows (decision 228)", () => {
+  const WINDOWS = "\uFEFF# Plan\r\n\r\n## Goals\r\n\r\nShip it.\r\n";
+  const bytesOf = async (name: string, path: string) =>
+    new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+      await (await (await (await disk(name)).getFileHandle(path)).getFile()).arrayBuffer(),
+    );
+  const asTyped = (text: string) => text.replace("\uFEFF", "").replaceAll("\r\n", "\n");
+
+  test("keeps its line endings and byte order mark, so a save changes the edited line only", async () => {
+    // Both editors report `\n`: one typed letter used to rewrite every line of the file.
+    await writeText(await disk("win"), "plan.md", WINDOWS);
+    const wired = await mount();
+    await openInFolder(wired, "win", "plan.md");
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    const open = wired.current!.inputs.doc!.markdown;
+    act(() => wired.current!.inputs.edit(asTyped(WINDOWS).replace("Ship it.", "Ship it!")));
+    expect(wired.current!.workspace.saveState).toBe("unsaved");
+    await act(async () => void (await wired.current!.workspace.save()));
+    expect(await bytesOf("win", "plan.md")).toBe(WINDOWS.replace("Ship it.", "Ship it!"));
+
+    // Taking the edit back is no change to save: line endings alone used to count as one.
+    await act(async () => void (await wired.current!.workspace.save()));
+    act(() => wired.current!.inputs.edit("x"));
+    act(() => wired.current!.inputs.edit(asTyped(WINDOWS).replace("Ship it.", "Ship it!")));
+    expect(wired.current!.workspace.saveState).toBe("saved");
+    expect(open).toBe(asTyped(WINDOWS));
+  });
+
+  test("an agent's write, in either line ending, goes into the file's own form", async () => {
+    await writeText(await disk("win"), "plan.md", WINDOWS);
+    const wired = await mount();
+    await openInFolder(wired, "win", "plan.md");
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    for (const end of ["\n", "\r\n"]) {
+      act(() => wired.current!.inputs.edit(`# Plan${end}${end}By an agent, ${end.length}.${end}`));
+      await act(async () => void (await wired.current!.workspace.save()));
+      expect(await bytesOf("win", "plan.md")).toBe(
+        `\uFEFF# Plan\r\n\r\nBy an agent, ${end.length}.\r\n`,
+      );
+      expect(wired.current!.workspace.saveState).toBe("saved");
+    }
+  });
+
+  test("autosave in the browser workspace keeps them too", async () => {
+    await writeText(await opfsRoot(), `${dir}/plan.md`, WINDOWS);
+    const wired = await mount();
+    act(() => wired.current!.workspace.openFile(`${dir}/plan.md`));
+    await vi.waitFor(() => expect(wired.current!.workspace.saveState).toBe("saved"));
+    act(() => wired.current!.inputs.edit("# Plan\n\nShort.\n"));
+    await vi.waitFor(async () =>
+      expect(await opfsText(`${dir}/plan.md`)).toBe("# Plan\r\n\r\nShort.\r\n"),
     );
   });
 });

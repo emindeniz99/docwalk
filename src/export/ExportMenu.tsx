@@ -1,14 +1,15 @@
 import {
-  Check,
   Download,
   FileCode,
   Images,
   NotebookText,
   PanelBottom,
   PenOff,
+  Presentation,
   Printer,
+  X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import {
   Button,
   Menu,
@@ -22,7 +23,7 @@ import {
 import { m } from "../paraglide/messages.js";
 import { downloadBlob } from "./download";
 import "./export.css";
-import { htmlFileName } from "./filename";
+import { htmlFileName, pptxFileName } from "./filename";
 import type { ExportOptions } from "./types";
 
 export interface ExportMenuProps {
@@ -35,9 +36,16 @@ export interface ExportMenuProps {
   getOptions: (withMarks: boolean, withNotes: boolean) => ExportOptions | null;
   /** The document has saved marks (decision 105): the menu offers to leave them out. */
   hasMarks?: boolean;
-  /** The document has speaker notes (decision 79): the menu offers a print that carries them. */
+  /** The document has speaker notes (decision 79): the menu offers the two jobs that carry them. */
   hasNotes?: boolean;
   isDisabled?: boolean;
+  /** Starts a job from outside the menu, for the command palette. */
+  ref?: Ref<ExportHandle>;
+}
+
+export interface ExportHandle {
+  /** Runs the menu's item, with the menu's settings; does nothing while another export runs. */
+  run: (job: Job) => void;
 }
 
 const INCLUDE_MARKS = "include-marks";
@@ -70,8 +78,13 @@ const ITEMS = [
   { id: "pdf", label: m.export_pdf, Icon: Printer },
   { id: "pdf-notes", label: m.export_pdf_notes, Icon: NotebookText },
   { id: "html", label: m.export_html, Icon: FileCode },
+  { id: "pptx", label: m.export_pptx, Icon: Presentation },
+  { id: "pptx-notes", label: m.export_pptx_notes, Icon: NotebookText },
   { id: "png", label: m.export_png, Icon: Images },
 ] as const;
+
+/** Notes are a job, not a setting (decisions 114, 207): only these two ask for them. */
+const WITH_NOTES: ReadonlySet<Job> = new Set(["pdf-notes", "pptx-notes"]);
 
 type Job = (typeof ITEMS)[number]["id"];
 const isJob = (key: Key): key is Job => ITEMS.some((item) => item.id === key);
@@ -89,8 +102,13 @@ export function ExportMenu({
   hasMarks = false,
   hasNotes = false,
   isDisabled = false,
+  ref,
 }: ExportMenuProps) {
   const [busy, setBusy] = useState(false);
+  // The running export when it can be stopped (decision 207): one file, saved only at the end.
+  const [stoppable, setStoppable] = useState<AbortController | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   // Saved marks go into exports unless the viewer leaves them out (decision 105); a reload asks again.
   const [withMarks, setWithMarks] = useState(true);
   // The document title in the printed footer is the viewer's choice, off until asked for
@@ -111,44 +129,74 @@ export function ExportMenu({
   // modern-screenshot stay out of the first load (decision 43).
   const run = async (job: Job) => {
     setBusy(true);
+    let missing = false;
+    // What was left out stays on the screen, as a failure does (decision 221).
+    const sayDone = (text: string) =>
+      missing ? say(`${text} ${m.export_missing()}`.trim()) : say(text, true);
+    const stop = new AbortController();
     try {
       // Inside the try: collecting the slides can throw too, and the viewer must hear about it.
-      // Notes are a job, not a setting (decision 114): only their own item asks for them.
-      const collected = getOptions(hasMarks && withMarks, job === "pdf-notes");
-      const options = collected && { ...collected, footer: withFooter };
+      const collected = getOptions(hasMarks && withMarks, WITH_NOTES.has(job));
+      const options = collected && {
+        ...collected,
+        footer: withFooter,
+        onMissing: () => (missing = true),
+      };
       if (!options || options.slides.length === 0) {
         say(m.export_empty(), true);
       } else if (job === "pdf" || job === "pdf-notes") {
         say(m.export_preparing_print());
         const { printDeck } = await import("./print");
         await printDeck(options);
-        say("");
+        sayDone("");
       } else if (job === "html") {
         say(m.export_building_html());
         const { exportHtml } = await import("./html");
         const name = htmlFileName(options.title);
         downloadBlob(await exportHtml(options), name);
-        say(m.export_downloaded({ name }), true);
+        sayDone(m.export_downloaded({ name }));
+      } else if (job === "pptx" || job === "pptx-notes") {
+        say(m.export_preparing_images());
+        setStoppable(stop);
+        const { exportPptx } = await import("./pptx");
+        const name = pptxFileName(options.title);
+        const file = await exportPptx(options, {
+          onSlide: (current, total) => say(m.export_rendering_slide({ current, total })),
+          signal: stop.signal,
+        });
+        downloadBlob(file, name);
+        sayDone(m.export_downloaded({ name }));
       } else {
         say(m.export_preparing_images());
         const { exportPng } = await import("./png");
         const files = await exportPng(options, {
           onSlide: (current, total) => say(m.export_rendering_slide({ current, total })),
         });
-        say(m.export_downloaded_png({ count: files.length }), true);
+        sayDone(m.export_downloaded_png({ count: files.length }));
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      say(m.export_failed({ reason: message }));
+      if (stop.signal.aborted) say(m.export_cancelled(), true);
+      else say(m.export_failed({ reason: message }));
     } finally {
+      // Cancel goes away with the job; focus on it would fall to the page.
+      if (cancelRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
+      setStoppable(null);
       setBusy(false);
     }
   };
+
+  useImperativeHandle(ref, () => ({
+    run: (job) => {
+      if (!busy) void run(job);
+    },
+  }));
 
   return (
     <div className="docwalk-export-menu-root">
       <MenuTrigger>
         <Button
+          ref={triggerRef}
           className="docwalk-button docwalk-export-trigger"
           isDisabled={isDisabled}
           isPending={busy}
@@ -165,7 +213,7 @@ export function ExportMenu({
             }}
           >
             <MenuSection>
-              {ITEMS.filter(({ id }) => hasNotes || id !== "pdf-notes").map(
+              {ITEMS.filter(({ id }) => hasNotes || !WITH_NOTES.has(id)).map(
                 ({ id, label, Icon }) => (
                   <MenuItem key={id} id={id} textValue={label()} className="docwalk-menu-item">
                     <Icon size={16} aria-hidden="true" />
@@ -195,16 +243,8 @@ export function ExportMenu({
                   textValue={m.export_include_marks()}
                   className="docwalk-menu-item"
                 >
-                  {({ isSelected }) => (
-                    <>
-                      {isSelected ? (
-                        <Check size={16} aria-hidden="true" />
-                      ) : (
-                        <PenOff size={16} aria-hidden="true" />
-                      )}
-                      {m.export_include_marks()}
-                    </>
-                  )}
+                  <PenOff size={16} aria-hidden="true" />
+                  {m.export_include_marks()}
                 </MenuItem>
               )}
               <MenuItem
@@ -212,23 +252,27 @@ export function ExportMenu({
                 textValue={m.export_title_footer()}
                 className="docwalk-menu-item"
               >
-                {({ isSelected }) => (
-                  <>
-                    {isSelected ? (
-                      <Check size={16} aria-hidden="true" />
-                    ) : (
-                      <PanelBottom size={16} aria-hidden="true" />
-                    )}
-                    {m.export_title_footer()}
-                  </>
-                )}
+                <PanelBottom size={16} aria-hidden="true" />
+                {m.export_title_footer()}
               </MenuItem>
             </MenuSection>
           </Menu>
         </Popover>
       </MenuTrigger>
-      <span role="status" className="docwalk-export-status">
-        {status.text}
+      <span className="docwalk-export-progress">
+        <span role="status" className="docwalk-export-status">
+          {status.text}
+        </span>
+        {stoppable && (
+          <Button
+            ref={cancelRef}
+            className="docwalk-button docwalk-export-cancel"
+            onPress={() => stoppable.abort()}
+          >
+            <X size={16} aria-hidden="true" />
+            {m.export_cancel()}
+          </Button>
+        )}
       </span>
     </div>
   );

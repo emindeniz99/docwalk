@@ -20,6 +20,7 @@ import { MathTooLarge } from "./mathCost";
 import { fromTree } from "./mathRebuild";
 import { createMathRenderer, MATH_DEADLINE_MS } from "./mathRender";
 import { MAX_TEX_CHARS, MAX_TEX_NESTING, nestingOf, texToTree, type MathTree } from "./mathTree";
+import { endlessThenReal } from "./testMathWorker";
 import { nodesToHtml } from "./toHtml";
 
 /**
@@ -429,16 +430,17 @@ describe("one formula cannot hold the page (rule 5)", () => {
   });
 
   test("a formula after one that overran still draws", async () => {
-    const renderer = createMathRenderer({ deadlineMs: 50 });
+    // Both formulas get the app's deadline, so a busy machine does not starve the second.
+    const workers = endlessThenReal();
+    const renderer = createMathRenderer({ createWorker: workers.make });
     renderers.push(renderer);
     const box = document.createElement("div");
-    box.append(
-      purifyHtml(nodesToHtml(parseMarkdown(`$${bomb(100, 200, 99)}$ and $x+y$`).children)),
-    );
+    box.append(purifyHtml(nodesToHtml(parseMarkdown("$\\text{endless}$ and $x+y$").children)));
     document.body.append(box);
     await renderMath(box, { load: () => renderer.ready() });
     expect(failed(box)).toHaveLength(1);
     expect(box.querySelectorAll("p > math")).toHaveLength(1);
+    expect(workers.count()).toBe(2);
   });
 
   test("nesting just inside the limit draws through the worker", async () => {

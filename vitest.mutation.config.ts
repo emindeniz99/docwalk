@@ -23,5 +23,11 @@ const instrumentedTestTimeout = 30_000;
 
 export default defineConfig({
   plugins: base.plugins ?? [],
-  test: { ...unit.test, name: "mutation", testTimeout: instrumentedTestTimeout },
+  test: {
+    ...unit.test,
+    name: "mutation",
+    testTimeout: instrumentedTestTimeout,
+    // For a test that holds a time budget: the same counting makes that about 500 times slower.
+    env: { INSTRUMENTED: "true" },
+  },
 });

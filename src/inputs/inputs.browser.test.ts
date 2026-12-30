@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
+import type { DraftSaveState } from "../share/draft";
 import { SourceBanner } from "./SourceBanner";
 import { TokenDialog } from "./TokenDialog";
 import { readToken, REFRESH_STORAGE_KEY } from "./token";
@@ -44,8 +45,11 @@ const open = (onTokenChange = vi.fn<(t: string | null) => void>()) => {
 };
 
 /** The banner's text for one source, unmounted again so the next call starts clean. */
-const bannerText = (source: Parameters<typeof SourceBanner>[0]["source"]) => {
-  const el = render(h(SourceBanner, { source }));
+const bannerText = (
+  source: Parameters<typeof SourceBanner>[0]["source"],
+  draftSave: DraftSaveState | null = null,
+) => {
+  const el = render(h(SourceBanner, { source, draftSave }));
   const value = el.textContent;
   act(() => root?.unmount());
   root = null;
@@ -160,10 +164,21 @@ describe("SourceBanner", () => {
     expect(bannerText({ kind: "repo", repo: "acme/docs", path: "docs/a.md", ref: "main" })).toBe(
       "From GitHub acme/docs · docs/a.md @ main",
     );
-    expect(bannerText({ kind: "paste" })).toBe("Pasted · saved in this browser");
+    expect(bannerText({ kind: "paste" }, "saved")).toBe("Pasted · saved in this browser");
     expect(bannerText({ kind: "file", name: "notes.md" })).toBe("Opened from file notes.md");
     expect(bannerText({ kind: "fragment" })).toBe("Opened from a shared link");
     expect(bannerText({ kind: "sample" })).toBe("");
+  });
+
+  test("it says saved only of a text the browser holds (decision 237)", () => {
+    expect(bannerText({ kind: "paste" }, "saving")).toBe("Pasted · saving…");
+    expect(bannerText({ kind: "paste" }, "unsaved")).toBe("Pasted · not saved in this browser");
+    expect(bannerText({ kind: "paste" })).toBe("Pasted · not saved in this browser");
+    const file = { kind: "file", name: "notes.md", edited: true } as const;
+    expect(bannerText(file, "saved")).toBe("Opened from file notes.md");
+    expect(bannerText(file, "unsaved")).toBe(
+      "Opened from file notes.md · edits not saved in this browser",
+    );
   });
 
   test("an untrusted origin asks before loading, and Load / Cancel report the choice", async () => {

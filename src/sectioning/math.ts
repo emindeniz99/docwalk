@@ -20,6 +20,8 @@ import { markdownReader } from "./syntax";
  */
 const plain = markdownReader(false);
 
+type Position = NonNullable<Parent["position"]>;
+
 export function settleInlineMath(tree: Root, source: string): void {
   visit(tree, "inlineMath", (node, index, parent) => {
     const start = node.position?.start.offset;
@@ -41,7 +43,7 @@ export function settleInlineMath(tree: Root, source: string): void {
     }
     const closedByDigit = /\d/.test(source[end] ?? "");
     if (!/^\s|\s$/.test(inner) && !closedByDigit && inner.length > 0) return;
-    const replacement = reread(raw);
+    const replacement = reread(raw, node.position!);
     (parent as Parent).children.splice(index, 1, ...replacement);
     return index + replacement.length;
   });
@@ -60,13 +62,23 @@ const MARKDOWN_SYNTAX = /[\\*_`[\]<>&!~@:\r\n]|www\./i;
  * A span with none of the syntax above is its own text and skips the parse: a full unified parse
  * for each of 100,000 rejected spans made 500 KB of `$ a$ ` take 14.3 s.
  */
-function reread(raw: string): PhrasingContent[] {
-  if (!MARKDOWN_SYNTAX.test(raw)) return [{ type: "text", value: raw }];
+function reread(raw: string, position: Position): PhrasingContent[] {
+  const text: PhrasingContent[] = [{ type: "text", value: raw, position }];
+  if (!MARKDOWN_SYNTAX.test(raw)) return text;
   const [paragraph, ...rest] = plain.parse(raw).children;
-  if (paragraph?.type !== "paragraph" || rest.length > 0) return [{ type: "text", value: raw }];
-  // Positions are relative to the span, which would mislead anything that reads them.
+  if (paragraph?.type !== "paragraph" || rest.length > 0) return text;
+  // The new nodes' places are in the span: moved to where it stands, so a link there can be
+  // edited in the source (joinFiles.ts).
+  const at = position.start;
+  const move = (point: Position["start"]) => {
+    if (point.line === 1) point.column += at.column - 1;
+    point.line += at.line - 1;
+    point.offset = point.offset! + at.offset!;
+  };
   visit(paragraph, (child) => {
-    delete child.position;
+    if (!child.position) return;
+    move(child.position.start);
+    move(child.position.end);
   });
   return paragraph.children;
 }

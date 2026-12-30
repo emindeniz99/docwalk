@@ -11,28 +11,33 @@ import {
 import { readRefresh, readToken } from "../inputs/token";
 import type { LoadedDocument, LoadResult } from "../inputs/types";
 import {
-  draftHeld,
-  draftWouldBeReplaced,
-  flushDraft,
-  holdDraft,
-  loadDraft,
+  deleteDraft,
+  draftOfTab,
+  draftSaveState,
+  heldDraft,
+  isOnlyCopy,
+  listDrafts,
+  onDraftFailure,
+  openDraft,
+  readDraft,
   releaseDraft,
   saveDraft,
+  useDraftState,
 } from "../share/draft";
 import { isDocHash, readFragment } from "../share/fragment";
 import { m } from "../paraglide/messages.js";
 import { withoutDocumentLink } from "../url/state";
+import { toLineFeeds } from "../workspace/lineEndings";
 import { rememberedFile } from "../workspace/store";
+import { draftTitle } from "./draftTitle";
 
 const SAMPLE: LoadedDocument = { markdown: sample, source: { kind: "sample" } };
 
 /** Message functions, read when a notice is raised, so they follow the UI language. */
 const DAMAGED_LINK = m.doc_damaged_link;
 
-export const DRAFT_KEPT = m.doc_draft_kept;
-
-/** An opened file did not replace the pasted draft, which exists nowhere else. */
-export const FILE_DRAFT_KEPT = m.doc_file_draft_kept;
+/** The browser has no room for the user's text, or no storage (decision 238). */
+const DRAFT_UNSAVED = m.doc_draft_unsaved;
 
 export interface Notice {
   message: string;
@@ -60,7 +65,8 @@ function initialDocument(follow: boolean): LoadedDocument | null {
   if (url.searchParams.get("oauth") === "callback") return null;
   if (parseInputUrl(url) !== null || isDocHash(url.hash)) return null;
   // Only a browser that has opened a workspace file waits here; everyone else starts as before.
-  if (rememberedFile() !== null) return null;
+  // Another tab may have opened that file, so a reload of a tab with a draft does not wait.
+  if (draftOfTab() === null && rememberedFile() !== null) return null;
   return openDraft() ?? SAMPLE;
 }
 
@@ -74,22 +80,24 @@ function leaveLink(): void {
   if (next.href !== location.href) history.replaceState(history.state, "", next);
 }
 
-/** Whether `next` is the open workspace file read again (a disk reload), not another document. */
+/** Whether `next` is the open workspace file or folder deck read again (a reload), not another document. */
 function sameWorkspaceFile(
   open: LoadedDocument["source"] | undefined,
   next: LoadedDocument["source"],
 ): boolean {
+  if (open?.kind === "folder-deck" && next.kind === "folder-deck") {
+    return open.root === next.root && open.folder === next.folder && open.path === next.path;
+  }
   if (open?.kind !== "workspace" || next.kind !== "workspace") return false;
   if (open.path !== next.path) return false;
   if (open.root === "opfs") return next.root === "opfs";
   return next.root === "folder" && next.folder === open.folder;
 }
 
-/** The saved draft, which this page then holds (src/share/draft.ts). */
-function openDraft(): LoadedDocument | null {
-  const draft = loadDraft();
-  if (draft) holdDraft();
-  return draft;
+/** Where an edited document's text is now; the same object on every edit after the first. */
+function editedSource(source: LoadedDocument["source"]): LoadedDocument["source"] {
+  if (source.kind === "file") return source.edited ? source : { ...source, edited: true };
+  return source.kind === "paste" ? source : { kind: "paste" };
 }
 
 /**
@@ -117,13 +125,14 @@ export function useDocument({ follow }: { follow: boolean }) {
    * (src/url/useUrlSync.ts).
    */
   const [openedId, setOpenedId] = useState(0);
-  /** Counts "Replace my draft" choices: each makes the open document the draft. */
-  const [draftChoices, setDraftChoices] = useState(0);
   const docRef = useRef(doc);
   useLayoutEffect(() => {
     docRef.current = doc;
   });
+  /** The open text was edited from a link's document, and the address still names that link. */
+  const linkEdited = useRef(false);
   const show = useCallback((next: LoadedDocument) => {
+    linkEdited.current = false;
     setDocId((n) => n + 1);
     if (!sameWorkspaceFile(docRef.current?.source, next.source)) setOpenedId((n) => n + 1);
     setDoc(next);
@@ -141,39 +150,14 @@ export function useDocument({ follow }: { follow: boolean }) {
   /** Bumped by every load; a load whose number is no longer current has been overtaken. */
   const generation = useRef(0);
 
-  /** "Replace my draft": the user chose to make this document the saved draft. */
-  const replaceDraft = useCallback(() => {
-    const current = docRef.current;
-    holdDraft();
-    if (current && (current.source.kind === "paste" || current.source.kind === "file")) {
-      saveDraft(current.markdown, current.source);
-    }
-    setDraftChoices((n) => n + 1);
-    setNotice(null);
-  }, []);
-
   const applyResult = useCallback(
     (result: LoadResult, repo: RepoRequest | null = null) => {
       if (result.ok) {
         retryRepo.current = null;
         setConfirm(null);
         setNotice(null);
-        if (result.doc.source.kind === "file") {
-          // An opened file has a copy on disk and becomes the draft, unless
-          // the draft is a paste: that exists nowhere else, so it stays, and
-          // replacing it is the user's choice.
-          flushDraft();
-          const saved = loadDraft();
-          if (saved?.source.kind === "paste" && saved.markdown !== result.doc.markdown) {
-            releaseDraft();
-            setNotice({
-              message: FILE_DRAFT_KEPT(),
-              tone: "info",
-              action: { label: m.doc_replace_draft(), run: replaceDraft },
-            });
-          } else holdDraft();
-          leaveLink();
-        } else releaseDraft();
+        releaseDraft();
+        if (result.doc.source.kind === "file") leaveLink();
         show(result.doc);
         return;
       }
@@ -194,7 +178,7 @@ export function useDocument({ follow }: { follow: boolean }) {
           : {}),
       });
     },
-    [replaceDraft, show],
+    [show],
   );
 
   /** Applies a result the user already has (the Open file button), overtaking any load still running. */
@@ -274,7 +258,7 @@ export function useDocument({ follow }: { follow: boolean }) {
       } else {
         // A workspace file shown on the last visit comes back (decision 57); a
         // link always wins over it, and it wins over the draft.
-        const remembered = docRef.current ? null : rememberedFile();
+        const remembered = docRef.current || draftOfTab() !== null ? null : rememberedFile();
         if (remembered) {
           const { restoreFile } = await import("../workspace/restore");
           const restored = await restoreFile(remembered);
@@ -364,36 +348,32 @@ export function useDocument({ follow }: { follow: boolean }) {
   );
 
   /**
-   * An edit makes the document the user's own text: it is autosaved and
-   * shares as a fragment. Editing a share-link, URL, repo or sample document
-   * never replaces a saved draft on its own: the user is asked first.
+   * An edit makes the document the user's own text: it is autosaved as a
+   * draft of its own and shares as a fragment.
    */
-  const edit = useCallback(
-    (markdown: string) => {
-      const before = docRef.current?.source.kind;
-      // A workspace file is saved by the workspace (src/workspace), never into the draft slot.
-      if (before === "workspace") {
-        setDoc((prev) => ({ markdown, source: prev?.source ?? { kind: "paste" } }));
-        return;
-      }
-      const own = before === "paste" || before === "file";
-      if (!own && draftWouldBeReplaced()) {
-        setNotice({
-          message: DRAFT_KEPT(),
-          tone: "info",
-          action: { label: m.doc_replace_draft(), run: replaceDraft },
-        });
-      }
-      setDoc((prev) => ({
-        markdown,
-        source:
-          prev && (prev.source.kind === "paste" || prev.source.kind === "file")
-            ? prev.source
-            : { kind: "paste" },
-      }));
-    },
-    [replaceDraft],
-  );
+  const edit = useCallback((markdown: string) => {
+    const before = docRef.current?.source.kind;
+    // A folder deck is read-only (decision 215): its text is in no file.
+    if (before === "folder-deck") return;
+    // A workspace file is saved by the workspace (src/workspace), never as a draft.
+    if (before === "workspace") {
+      // An agent's write may carry `\r\n`; the file's own line endings come back on the save (228).
+      const text = toLineFeeds(markdown);
+      setDoc((prev) => ({ markdown: text, source: prev?.source ?? { kind: "paste" } }));
+      return;
+    }
+    const own = before === "paste" || before === "file";
+    if (!own) {
+      // The sample also stands in for a link that waits for an answer or did not load.
+      linkEdited.current = before !== "sample";
+      // At once, so a reload within the autosave's pause has the edit and not the link.
+      if (linkEdited.current) saveDraft(markdown, { kind: "paste" });
+    }
+    setDoc((prev) => ({
+      markdown,
+      source: prev ? editedSource(prev.source) : { kind: "paste" },
+    }));
+  }, []);
 
   /** After "Save token" in the dialog: retry the repository load that was refused. */
   const tokenChanged = useCallback(
@@ -408,10 +388,14 @@ export function useDocument({ follow }: { follow: boolean }) {
     [applyResult],
   );
 
-  /** Shows a document the workspace read (decision 57), overtaking any load still running. */
+  /**
+   * Shows a document the workspace read (decision 57), overtaking any load still running. The
+   * open file or deck read again after a change on the disk overtakes none: the reader chose
+   * whatever is loading.
+   */
   const openDocument = useCallback(
     (next: LoadedDocument) => {
-      generation.current++;
+      if (!sameWorkspaceFile(docRef.current?.source, next.source)) generation.current++;
       setConfirm(null);
       setNotice(null);
       releaseDraft();
@@ -421,7 +405,16 @@ export function useDocument({ follow }: { follow: boolean }) {
     [show],
   );
 
-  /** The open workspace file was deleted: show the draft or the sample, as a plain visit would. */
+  /**
+   * For a reader's choice that takes time to read: whether it is still the newest one when the
+   * read ends. A later load, file or draft overtakes it, as `loadRequest` is overtaken.
+   */
+  const startOpening = useCallback(() => {
+    const gen = ++generation.current;
+    return () => gen === generation.current;
+  }, []);
+
+  /** The open workspace file was deleted: show the last draft or the sample, as a plain visit would. */
   const closeDocument = useCallback(() => {
     generation.current++;
     releaseDraft();
@@ -429,33 +422,64 @@ export function useDocument({ follow }: { follow: boolean }) {
     show(openDraft() ?? SAMPLE);
   }, [show]);
 
-  /** "Open draft": the saved draft again, after a workspace file or another document replaced it. */
-  const reopenDraft = useCallback(() => {
-    releaseDraft();
-    const draft = openDraft();
-    if (!draft) return;
-    generation.current++;
-    setConfirm(null);
-    setNotice(null);
-    leaveLink();
-    show(draft);
-  }, [show]);
+  /** A draft from the list (decision 237), after whatever is open now. */
+  const reopenDraft = useCallback(
+    (id: string) => {
+      // Another tab may have deleted it since the list was drawn.
+      if (!readDraft(id)) return;
+      releaseDraft();
+      const draft = openDraft(id);
+      if (!draft) return;
+      generation.current++;
+      setConfirm(null);
+      setNotice(null);
+      leaveLink();
+      show(draft);
+    },
+    [show],
+  );
 
   /**
-   * Whether a saved draft exists that is not the open document, so the UI
-   * offers to reopen it. Read when another document is shown or the user
-   * makes this one the draft, not on every keystroke: the draft can be large,
-   * and an edit keeps the source object.
+   * The drafts other than the open one. Read again when the list changes, not
+   * on every keystroke: together they can hold millions of characters.
    */
-  const docSource = doc?.source;
-  const draftAvailable = useMemo(
+  const draftState = useDraftState();
+  const draftList = draftState.version;
+  const drafts = useMemo(
     () =>
-      docSource !== undefined &&
-      draftChoices >= 0 &&
-      !((docSource.kind === "paste" || docSource.kind === "file") && draftHeld()) &&
-      loadDraft() !== null,
-    [docSource, draftChoices],
+      draftList < 0 || follow
+        ? []
+        : listDrafts()
+            .filter((draft) => draft.id !== heldDraft())
+            .map((draft) => ({
+              id: draft.id,
+              title: draftTitle(draft),
+              edited: draft.edited ?? null,
+            })),
+    [draftList, follow],
   );
+
+  const draftSave =
+    doc !== null && isOnlyCopy(doc.source) ? draftSaveState(draftState, doc.markdown) : null;
+  // Once an edited linked document is saved, and only then, the link leaves the address: a reload
+  // loads a link before the draft, so it would show the text without the edits, and with neither
+  // it would show nothing of the document at all.
+  useEffect(() => {
+    if (draftSave !== "saved" || !linkEdited.current) return;
+    linkEdited.current = false;
+    leaveLink();
+  }, [draftSave]);
+
+  // Said once, when the browser takes no more; the header goes on saying it (decision 238).
+  useEffect(() => {
+    let said: Notice | null = null;
+    return onDraftFailure((failed) => {
+      if (failed) {
+        said = { message: DRAFT_UNSAVED(), tone: "error" };
+        setNotice(said);
+      } else setNotice((now) => (now === said ? null : now));
+    });
+  }, []);
 
   /** The open workspace file was renamed or moved: same text, new address. */
   const retarget = useCallback((source: LoadedDocument["source"]) => {
@@ -466,10 +490,13 @@ export function useDocument({ follow }: { follow: boolean }) {
     doc,
     docId,
     openedId,
-    draftAvailable,
+    drafts,
+    draftSave,
     reopenDraft,
+    deleteDraft,
     setReplaceGuard,
     openDocument,
+    startOpening,
     closeDocument,
     retarget,
     confirm,

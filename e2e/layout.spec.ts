@@ -1,11 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
-import { docLink, ready } from "./helpers";
+import { docLink, ready, SHORT_DOC } from "./helpers";
 
 /**
  * The header and the stage at the two widths the app is designed for
  * (DESIGN.md, Layout): a laptop and a phone. Overflowing headers and
  * unscaled decks look fine in every unit test and only show in a real page.
  */
+
+const VIEWS = ["edit", "document", "map"] as const;
 
 async function headerFits(page: Page) {
   const header = page.locator(".docwalk-toolbar");
@@ -39,6 +41,74 @@ test("at 1280 px the header holds Edit, Document and Map without widening the pa
   expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
 });
 
+// Between a phone and a laptop the actions did not fit their row: "Map" ("Harita") was cut off, and
+// under 720 px, and at 320 px, the last buttons stood past the edge of the window.
+test("on a narrow window every header action is whole, in both languages", async ({ page }) => {
+  await ready(page, docLink(SHORT_DOC));
+  for (const locale of ["en", "tr"]) {
+    await page.evaluate((l) => localStorage.setItem("docwalk.locale", l), locale);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await expect(page.locator(".docwalk-export-trigger")).toBeEnabled();
+    for (const width of [320, 641, 720, 768]) {
+      await page.setViewportSize({ width, height: 800 });
+      // Read in one go, and again until it holds: the search button leaves as the header narrows.
+      const cutOff = () =>
+        page.locator(".docwalk-toolbar").evaluate((bar) => {
+          const group = bar.querySelector(".docwalk-segmented")!;
+          const names = group.scrollWidth > group.clientWidth ? ["the views"] : [];
+          for (const button of bar.querySelectorAll("button")) {
+            const { left, right, width } = button.getBoundingClientRect();
+            if (width > 0 && (left < 0 || right > innerWidth))
+              names.push(button.getAttribute("aria-label") ?? button.innerText);
+          }
+          return names;
+        });
+      await expect.poll(cutOff, { message: `${locale} ${width}` }).toEqual([]);
+    }
+  }
+});
+
+// Between about 1290 and 1470 px Present stood alone on a second row.
+test("Present shares its row with the other buttons, in both languages", async ({ page }) => {
+  await ready(page, docLink(SHORT_DOC));
+  for (const locale of ["en", "tr"]) {
+    await page.evaluate((l) => localStorage.setItem("docwalk.locale", l), locale);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    for (const width of [1280, 1366, 1440, 1536]) {
+      await page.setViewportSize({ width, height: 800 });
+      const tops = () =>
+        page
+          .locator(".docwalk-toolbar :is(.docwalk-export-trigger, .docwalk-present)")
+          .evaluateAll((all) => new Set(all.map((b) => b.getBoundingClientRect().top)).size);
+      await expect.poll(tops, { message: `${locale} ${width}` }).toBe(1);
+    }
+    // A common laptop has room for one row.
+    await page.setViewportSize({ width: 1440, height: 800 });
+    const height = () => page.locator(".docwalk-toolbar").evaluate((bar) => bar.clientHeight);
+    await expect.poll(height).toBeLessThan(80);
+  }
+});
+
+// At 1440 px the label did not give way, and "Ctrl K" stood on the button's border and past it.
+test("the search button keeps its key hint inside, in both languages", async ({ page }) => {
+  await ready(page);
+  for (const locale of ["en", "tr"]) {
+    await page.evaluate((l) => localStorage.setItem("docwalk.locale", l), locale);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    for (const width of [1100, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 800 });
+      const gap = await page.locator(".docwalk-palette-trigger").evaluate((button) => {
+        const hint = button.querySelector("kbd")!.getBoundingClientRect();
+        return button.getBoundingClientRect().right - hint.right;
+      });
+      expect(gap, `${locale} at ${width} px`).toBeGreaterThanOrEqual(8);
+    }
+  }
+});
+
 test("on a 390 px phone the header fits, actions keep their names, and targets are 44 px", async ({
   page,
 }) => {
@@ -60,6 +130,49 @@ test("on a 390 px phone the header fits, actions keep their names, and targets a
   await expect(page.getByRole("menuitem", { name: "Jump to slide or command" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /^Theme/ })).toBeVisible();
 });
+
+// The header keeps its title on one line and cuts it with an ellipsis, but the app's own column
+// grew to the whole title, 770 px on a phone, and clipped Share, Export and Present away.
+for (const [locale, title, present] of [
+  ["en", "A long title: payment platform redesign and the move to the new data centre", "Present"],
+  [
+    "tr",
+    "Uzun bir başlık: Ödeme altyapısının yeniden tasarımı ve veri merkezine taşınması",
+    "Sunum yap",
+  ],
+] as const) {
+  for (const width of [390, 360]) {
+    test(`a long title leaves the header within a ${width} px phone, in ${locale}`, async ({
+      page,
+    }) => {
+      await page.addInitScript((l) => localStorage.setItem("docwalk.locale", l), locale);
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(docLink(`# ${title}\n\nIntro.\n\n## One\n\nText.\n`));
+      await expect(page.locator(".docwalk-statusbar")).toContainText(/2 (slides|slayt)/);
+      await expect(page.locator("html")).toHaveAttribute("lang", locale);
+      for (const [i, view] of VIEWS.entries()) {
+        // The three views, by order: their names are translated.
+        await page.locator(".docwalk-toolbar-actions [role=radio]").nth(i).click();
+        await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", view);
+        await headerFits(page);
+        for (const control of await page
+          .locator(".docwalk-toolbar :is(button, [role=radio])")
+          .all())
+          await expect(control).toBeInViewport({ ratio: 1 });
+        const right = await page
+          .locator(":is(.docwalk-toolbar, .docwalk-main, .docwalk-statusbar)")
+          .evaluateAll((parts) => Math.max(...parts.map((el) => el.getBoundingClientRect().right)));
+        expect(right, view).toBeLessThanOrEqual(width);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      }
+      await expect(page.getByRole("button", { name: present, exact: true })).toBeInViewport({
+        ratio: 1,
+      });
+      // The whole title is still there to be read, cut by the eye only.
+      await expect(page.locator(".docwalk-doc-title > strong")).toHaveText(title);
+    });
+  }
+}
 
 test("presenting on a phone scales the slide to the screen instead of reveal's scroll view", async ({
   page,
@@ -155,9 +268,10 @@ for (const [width, height, size] of [
           }),
       );
     const tops = controls.filter((c) => c.tool).map((c) => c.top);
-    // Twelve controls need 452 px even at 32 px, so at these widths Rectangle,
-    // Ellipse, Whiteboard and Clear marks wait in the More tools menu: four
-    // tools, three colours, undo and that menu (decision 110).
+    // Fourteen controls need 524 px even at 32 px, so at these widths
+    // Highlighter, Line, Rectangle, Ellipse, Whiteboard and Clear marks wait in
+    // the More tools menu: four tools, three colours, undo and that menu
+    // (decisions 110 and 205).
     expect(tops).toHaveLength(9);
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2);
     for (const c of controls) {
@@ -173,6 +287,8 @@ for (const [width, height, size] of [
     // The controls that left the strip stay one click away, none hidden.
     await page.getByRole("button", { name: "More tools" }).click();
     const menu = page.getByRole("menu", { name: "More tools" });
+    await expect(menu.getByRole("menuitemradio", { name: /^Highlighter/ })).toBeVisible();
+    await expect(menu.getByRole("menuitemradio", { name: /^Line/ })).toBeVisible();
     await expect(menu.getByRole("menuitemradio", { name: /^Rectangle/ })).toBeVisible();
     await expect(menu.getByRole("menuitemradio", { name: /^Ellipse/ })).toBeVisible();
     await expect(menu.getByRole("menuitemcheckbox", { name: /^Whiteboard/ })).toBeVisible();

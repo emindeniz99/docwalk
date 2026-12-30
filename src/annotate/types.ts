@@ -5,10 +5,10 @@
  * what it reports, and saved marks come back through its options (105).
  */
 
-import type { MarkColor, MarkEvent } from "./mirrorTypes";
+import type { MarkColor, MarkEvent, MarkTool } from "./mirrorTypes";
 import type { SavedStroke } from "./savedMarks";
 
-export type AnnotationMode = "off" | "pen" | "laser" | "arrow" | "rect" | "ellipse" | "eraser";
+export type AnnotationMode = "off" | MarkTool | "laser" | "eraser";
 
 export interface AnnotationLayer {
   setMode(mode: AnnotationMode): void;

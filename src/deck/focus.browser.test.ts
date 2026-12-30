@@ -604,14 +604,16 @@ describe("a stage that throws as the view opens (decisions 87 and 129)", () => {
   // mountView makes the page inert and mounts the overlay before the stage is built. When the
   // stage threw, nothing undid either: the page stayed inert under an empty overlay with no
   // toolbar and no key handler, so no click, key or Escape reached anything until a reload.
-  // The throw here is real: the code stage passes every line to `replaceChildren` as one
-  // argument each, and 300,000 lines are past what V8 takes (about 120,000 open, 150,000
-  // throw RangeError in this Chromium).
-  test("a 300,000-line listing that cannot open leaves the page as it was and the error reaches the caller", () => {
+  // The first thing a stage does is copy its block, so a copy that throws is a stage that throws.
+  // A 300,000-line listing did it for real until decision 204 made such listings open.
+  test("a block that cannot be copied leaves the page as it was and the error reaches the caller", () => {
     const app = document.createElement("div");
     const pre = document.createElement("pre");
     const code = document.createElement("code");
-    code.textContent = "x\n".repeat(300_000);
+    code.textContent = "x\n";
+    pre.cloneNode = () => {
+      throw new RangeError("no copy");
+    };
     pre.append(code);
     app.append(pre);
     document.body.append(app);
@@ -621,8 +623,7 @@ describe("a stage that throws as the view opens (decisions 87 and 129)", () => {
     expect(() => openBlockFocus(pre), "the stage throws and the caller sees it").toThrow(
       RangeError,
     );
-    // A count, not the element: a failure would print the whole 300,000-line copy.
-    expect(document.querySelectorAll(".docwalk-focus").length, "no overlay is left").toBe(0);
+    expect(document.querySelector(".docwalk-focus"), "no overlay is left").toBeNull();
     expect(app.inert, "the page behind is not inert").toBe(false);
     expect(document.activeElement, "focus stays on the block").toBe(pre);
   });

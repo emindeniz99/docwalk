@@ -34,6 +34,8 @@ Thumbs.db
 
 # Paraglide output (pnpm i18n, or the Vite plugin), compiled from messages/
 src/paraglide/
+# Its compile cache for the Vite plugin, which holds this machine's paths
+project.inlang/cache/
 
 # editors
 .vscode/

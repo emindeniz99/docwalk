@@ -158,6 +158,8 @@ export async function startChecker(options: {
             imagesNotLoaded: images.filter(
               (el) =>
                 el.hasAttribute("data-docwalk-src") ||
+                // Still loading when the deck stopped waiting (decision 223).
+                el.closest(".docwalk-loading-frame") !== null ||
                 (el instanceof HTMLImageElement && el.complete && el.naturalWidth === 0),
             ).length,
             loadFailed: pages.some((slide) => slide.querySelector("[data-load-failed]") !== null),

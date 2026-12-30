@@ -12,11 +12,14 @@ import type { SectionPlan } from "../sectioning/sectionize";
 import { createDeckController, type DeckController } from "./controller";
 import { markFocusTargets } from "./focusTargets";
 import { wireFocusTargets } from "./focusWiring";
+import { lateBuild } from "./lateBuild";
 import {
   fitDiagrams,
+  imagesInTime,
   releaseImageSizes,
   settled,
   slideBodySize,
+  slideFonts,
   type SlideMeasurement,
 } from "./measure";
 import { renderDiagrams } from "./mermaid";
@@ -57,6 +60,10 @@ interface DeckProps {
   fill?: boolean;
   /** Add the agenda slide (decision 183); a switch rebuilds the deck. */
   agenda?: boolean;
+  /** Forward from the last slide shows the first (decision 241); a switch rebuilds nothing. */
+  loop?: boolean;
+  /** A follow screen: the presenter alone turns the slides (decisions 113 and 233). */
+  follow?: boolean;
 }
 
 /** reveal.js margin, as a fraction of the stage: the card frame leaves a visible stage around the slide (DESIGN.md, Colors). */
@@ -81,6 +88,10 @@ function frameOptions(revealEl: HTMLElement, fill: boolean): { margin: number; m
   return { margin: 0, maxScale: Math.floor(fit * 100) / 100 };
 }
 
+/** reveal's own `isLastSlide` looks for a next sibling, and the annotation layer is one. */
+const onLastSlide = (deck: InstanceType<typeof Reveal>) =>
+  deck.getIndices().h === deck.getTotalSlides() - 1;
+
 /**
  * reveal.js writes its arrow buttons' names and the pause overlay's button in
  * English. The deck rebuilds on a locale switch, so naming them once after
@@ -102,17 +113,32 @@ function localizeRevealChrome(revealEl: HTMLElement): void {
  * with DOM APIs and handed to reveal.js, which mutates it freely; React
  * reconciling that subtree would fight reveal (decision 27).
  */
-export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = false }: DeckProps) {
+export function Deck({
+  plan,
+  locale,
+  onReport,
+  onReady,
+  fill = false,
+  agenda = false,
+  loop = false,
+  follow = false,
+}: DeckProps) {
   const host = useRef<HTMLDivElement>(null);
   const reveal = useRef<{ deck: InstanceType<typeof Reveal>; el: HTMLElement } | null>(null);
   // Read when a deck initializes, so a rebuild while presenting keeps the frame.
   const fillRef = useRef(fill);
+  const loopRef = useRef(loop);
   const loadRemoteImages = useLoadRemoteImages();
   // The first plan builds at once; later plans (keystrokes) wait for a pause,
   // and the last finished deck stays up meanwhile.
   const [built, setBuilt] = useState(plan);
+  // Counts the builds for fonts and images that came after the deck had stopped waiting: its
+  // pages were cut without them, so it builds again (decisions 211 and 223).
+  const [lateFonts, setLateFonts] = useState(0);
   // Set when a rebuild tears down a deck that had keyboard focus, so the new one takes it.
   const hadFocus = useRef(false);
+  // Set when a rebuild tears down a deck whose screen was black (B or .), so the new one's is too.
+  const wasBlack = useRef(false);
   useEffect(() => {
     if (plan === built) return;
     const timer = setTimeout(() => setBuilt(plan), REBUILD_DELAY_MS);
@@ -144,6 +170,13 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
     // the focused element and left focus on <body>: the clicker went dead.
     if (hadFocus.current) revealEl.focus({ preventScroll: true });
     hadFocus.current = false;
+    // reveal.js reads this class as "paused" and makes the cover itself once it starts.
+    const cover = document.createElement("div");
+    if (wasBlack.current) {
+      revealEl.classList.add("paused");
+      cover.className = "pause-overlay";
+      revealEl.append(cover);
+    }
 
     let controller: DeckController | null = null;
     const onClick = (event: Event) => {
@@ -158,7 +191,7 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         const target = page ? fragmentTarget(page, href) : null;
         const address = fragmentAddress(href);
         if (target) focusTarget(target);
-        else if (address) controller?.goTo(address);
+        else if (address && !follow) controller?.goTo(address);
       }
     };
     // Diagrams, code blocks, tables and loaded images open the focus view (decision 87).
@@ -168,8 +201,37 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
     };
     revealEl.addEventListener("click", onClick);
     const stopClickToLoad = enableClickToLoad(revealEl);
+    // An image that the reader loads is taller than its placeholder, which the page was cut for:
+    // what it pushes off the slide gets the note (rule 3).
+    const onLoad = (event: Event) => {
+      if (!controller || !(event.target instanceof HTMLImageElement)) return;
+      const page = event.target.closest<HTMLElement>("section[data-docwalk-id]");
+      if (!page) return;
+      void settled(page).then(() => {
+        if (cancelled) return;
+        flagPages([page], SLIDE_SIZE);
+        releaseImageSizes([page]);
+      });
+    };
+    revealEl.addEventListener("load", onLoad, true);
+
+    // A new build closes a code, table or image view and ends a stroke, so it waits for both.
+    let pressed = false;
+    const onPointer = (event: PointerEvent) => {
+      pressed = event.type === "pointerdown";
+    };
+    const pointerEvents = ["pointerdown", "pointerup", "pointercancel"] as const;
+    for (const type of pointerEvents) window.addEventListener(type, onPointer, true);
+    const { late, stop: stopLate } = lateBuild(
+      lateFonts,
+      () => setLateFonts((n) => n + 1),
+      () => pressed || document.querySelector(".docwalk-focus") !== null,
+    );
 
     void (async () => {
+      // Asked for now, so the files arrive while the rest renders; `settled` waits for them.
+      void slideFonts(slidesEl);
+      void imagesInTime(slidesEl);
       // Code colours, formulas and emoji load beside the diagrams (they touch
       // other nodes) and all finish before anything is measured (rule 4).
       // Colours change no line break; a grammar that fails to load leaves its
@@ -183,7 +245,7 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
       ]);
       if (cancelled) return;
       fitDiagrams(slidesEl, slideBodySize(SLIDE_SIZE));
-      await settled(slidesEl);
+      await settled(slidesEl, late);
       if (cancelled) return;
 
       // Paginate before reveal.js sees the slides, so its slide count,
@@ -193,6 +255,7 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
       // Marks go on the finished pages, so the pagination probes never carry them.
       markFocusTargets(slidesEl);
 
+      cover.remove();
       deck = new Reveal(revealEl, {
         embedded: true,
         hash: false,
@@ -200,21 +263,43 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
         respondToHashChanges: false,
         // reveal's "focused" mode only counts pointer presses, so Tab and the
         // Present button would leave the deck deaf to keys. Use real DOM focus.
-        keyboardCondition: () => revealEl.contains(document.activeElement),
+        // On a follow screen F alone is left (decision 225).
+        keyboardCondition: (event: KeyboardEvent) =>
+          revealEl.contains(document.activeElement) && (!follow || event.keyCode === 70),
         // Escape belongs to the app (pen off, then leave present mode). O
         // opens the app's own slide overview (keyboard navigable, named)
-        // instead of reveal's.
-        keyboard: { 27: () => undefined, 79: () => undefined },
+        // instead of reveal's. F puts the page in full screen, as Present does: reveal's F
+        // takes the deck alone, which hides Exit, the tools, the palette and every dialog, and
+        // the next rebuild, which removes that deck, ended the talk.
+        keyboard: {
+          27: () => undefined,
+          79: () => undefined,
+          70: () => void document.documentElement.requestFullscreen?.().catch(() => undefined),
+        },
+        // Its help (? and F1) is in English, lists keys docwalk changed, and only a mouse closes
+        // it; its jump box (G) has no style here, so it takes the keys unseen.
+        help: false,
+        jumpToSlide: false,
         width: SLIDE_SIZE.width,
         height: SLIDE_SIZE.height,
         ...frameOptions(revealEl, fillRef.current),
         center: false,
-        controls: true,
+        controls: !follow,
+        touch: !follow,
         progress: true,
         // The header already shows "n / total" and the slide address; reveal's
         // corner chip repeated it on top of the next arrow and the slide's corner.
         slideNumber: false,
         transition: "none",
+        // The app hides the idle cursor (decision 210): only while presenting, and over
+        // links and diagrams too, which reveal's own version leaves out.
+        hideInactiveCursor: false,
+        // On by default: reveal takes focus to <body> each time the reader comes back to the tab.
+        // The editor lost its caret there, so what was typed next was lost, and the clicker went dead.
+        focusBodyOnPageVisibilityChange: false,
+        // On by default: reveal runs a message from any window as a call of its API and checks no
+        // origin, so a page that opened docwalk could turn the slides or load a remote image.
+        postMessage: false,
         // reveal switches to its scroll view when the deck is 435px wide or
         // less (a phone, a narrow preview pane): every slide stacked at full
         // size. Pages are measured for the 1280x720 stage, so keep scaling it.
@@ -228,7 +313,14 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
       reveal.current = { deck, el: revealEl };
       // The copy in a code, table or image view belongs to one slide.
       deck.on("slidechanged", focusWiring.closeContent);
+      // reveal's `loop` also goes from the first slide back to the last, so it is on only while
+      // the last slide shows (decision 241). reveal updates its arrows after this event.
+      deck.on("slidechanged", () => {
+        if (deck) deck.getConfig().loop = loopRef.current && onLastSlide(deck);
+      });
       localizeRevealChrome(revealEl);
+      // An arrow acts on the touch itself, so a swipe that starts on one turned two slides.
+      revealEl.querySelector(".controls")?.setAttribute("data-prevent-swipe", "");
 
       const overflowing: DeckReport["overflowing"] = [];
       flagPages(pages, SLIDE_SIZE).forEach((measured, i) => {
@@ -250,23 +342,27 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
 
     return () => {
       cancelled = true;
+      stopLate();
+      for (const type of pointerEvents) window.removeEventListener(type, onPointer, true);
       // Before the deck goes: the view's copy is of a slide that is about to be replaced.
       // Only this deck's: a view opened from the document view is not (decision 129).
       focusWiring.closeContent();
       revealEl.removeEventListener("click", onClick);
+      revealEl.removeEventListener("load", onLoad, true);
       // A diagram view stays open over a rebuild (decision 87), so only the listeners go.
       focusWiring.stop();
       stopClickToLoad();
       onReady?.(null);
       hadFocus.current = revealEl.contains(document.activeElement);
+      wasBlack.current = revealEl.classList.contains("paused");
       window.removeEventListener("resize", onResize);
       if (reveal.current?.deck === deck) reveal.current = null;
       deck?.destroy();
       root.replaceChildren();
     };
-    // `locale` is read through Paraglide while building; it is here to rebuild on a switch.
+    // `locale` is read through Paraglide while building; it and `lateFonts` are here to rebuild.
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
-  }, [built, locale, onReport, onReady, loadRemoteImages, agenda]);
+  }, [built, locale, onReport, onReady, loadRemoteImages, agenda, follow, lateFonts]);
 
   // Switching frames re-scales the slide in place; nothing is re-measured.
   useEffect(() => {
@@ -276,6 +372,12 @@ export function Deck({ plan, locale, onReport, onReady, fill = false, agenda = f
     deck.configure(frameOptions(el, fill));
     deck.layout();
   }, [fill]);
+
+  useEffect(() => {
+    loopRef.current = loop;
+    const deck = reveal.current?.deck;
+    deck?.configure({ loop: loop && onLastSlide(deck) });
+  }, [loop]);
 
   return (
     <div className="docwalk-deck">

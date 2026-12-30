@@ -55,3 +55,24 @@ Before taking Playwright 1.65 or later, run `e2e/a11y.spec.ts` on its Firefox
 build, or run the script above. If it still crashes, narrow the page down to a
 small reproduction and report it to Playwright, since the crash happens inside
 their Firefox build.
+
+## Resolved with Playwright 1.66.0 (2026-12-23)
+
+Playwright 1.66.0 (2026-12-10) drives Firefox 162 (revision 1586). The script
+ran against one production build of `deps/2026-12-23` on three Firefox builds,
+each from a Playwright install of its own:
+
+| Probe                               | 157 (1.64.1) | 159 (1.65.1) | 162 (1.66.0)    |
+| ----------------------------------- | ------------ | ------------ | --------------- |
+| link field `ariaLabelledByElements` | one id       | page crashed | one id          |
+| dialog `ariaLabelledByElements`     | one id       | one id       | one id          |
+| fresh `<span>` and `<input>` pair   | one id       | one id       | one id          |
+| runs                                | 1            | 2, both same | 3, all the same |
+
+The fix is in the browser: 159 still crashes on the same docwalk build. `e2e/a11y.spec.ts` passes on Chromium 160, Firefox 162 and
+WebKit 27.2 (33 tests). Branch `deps/playwright-1.66` takes 1.66.0 and deletes
+the two Dependabot rules.
+
+Still unknown: which Firefox change fixed it, and whether stock Firefox 159
+crashed the same way. 1.66.1 (2026-12-17) ships Firefox revision 1589, which
+was not run.

@@ -291,11 +291,13 @@ async function openCode(doc = CODE) {
   return deck;
 }
 
-const bar = (line: HTMLElement) => getComputedStyle(line).borderInlineStartColor;
+/** The gutter of a line: its number and, on a marked line, the bar (decision 204). */
+const gutter = (line: HTMLElement) => getComputedStyle(line, "::before");
+const bar = (line: HTMLElement) => gutter(line).borderInlineStartColor;
 
 describe("line marks in code", () => {
   test("each line is its own toggle with a name, and the text is unchanged", async () => {
-    // Marking by line needs no line numbers; copying the view must give the original text back.
+    // Copying the view must give the original text back.
     const deck = mountDeck(CODE);
     await deck.ready();
     const original = present(deck).querySelector("pre")!.textContent;
@@ -424,6 +426,118 @@ describe("line marks in code", () => {
     expect(stage.textContent).toContain("<script>globalThis.pwned = 2</script>");
     await new Promise((r) => setTimeout(r, 50));
     expect((globalThis as { pwned?: number }).pwned).toBeUndefined();
+  });
+});
+
+describe("long listings (decision 204)", () => {
+  test("a listing of 150,000 lines opens instead of leaving the page inert under an empty dialog", () => {
+    // One call took a line per argument, and Chromium's stack ends near 125,000 of them.
+    // The view is not laid out here, because only the building of the lines is in question.
+    const style = document.createElement("style");
+    style.textContent = ".docwalk-focus { display: none; }";
+    const pre = document.createElement("pre");
+    pre.dataset["docwalkFocus"] = "code";
+    pre.textContent = "x\n".repeat(150_000);
+    document.body.append(style, pre);
+    const opened = openMirroredFocus(pre, "code", () => undefined)!;
+    expect(lines().length).toBe(150_000);
+    expect(lines().at(-1)!.getAttribute("aria-label")).toBe("Line 150000: x");
+    opened.close();
+    expect(pre.inert).toBe(false);
+  });
+
+  test("a listing taller than the screen opens at the slide's type size, a short one larger", async () => {
+    // Fit skips the sizes a long listing cannot take; it must still land where it did.
+    const deck = mountDeck(`## Long\n\n\`\`\`\n${"x = 1\n".repeat(80)}\`\`\`\n`);
+    await deck.ready();
+    const scale = async () => {
+      await userEvent.click(present(deck).querySelector<HTMLElement>("pre")!);
+      const sheet = overlay()!.querySelector<HTMLElement>(".docwalk-focus-sheet")!;
+      return sheet.style.getPropertyValue("--focus-scale");
+    };
+    expect(await scale()).toBe("1");
+    await userEvent.keyboard("{Escape}");
+    deck.show("## Short\n\n```\nx = 1\n```\n");
+    await deck.ready(2);
+    expect(await scale()).toBe("3");
+  });
+});
+
+describe("line numbers in code (decision 204)", () => {
+  // The number as drawn, without the quotes of the computed value.
+  const numbers = () => lines().map((line) => gutter(line).content.replaceAll('"', ""));
+
+  test("each line shows the number its name says, blank lines and a blank last line included", async () => {
+    // "Line 4" must be one line for the presenter's eye, a screen reader and the mirror.
+    await openCode("## C\n\n```\none\n\nthree\n\n```\n");
+    expect(joined()).toBe("one\n\nthree\n\n");
+    expect(numbers()).toEqual(["1", "2", "3", "4"]);
+    expect(lines().map((line) => line.getAttribute("aria-label"))).toEqual([
+      "Line 1: one",
+      "Line 2, empty",
+      "Line 3: three",
+      "Line 4, empty",
+    ]);
+  });
+
+  test("only the code focus view has numbers: the slide and a table view have none", async () => {
+    const deck = await openCode();
+    expect(numbers()).toEqual(["1", "2", "3", "4", "5"]);
+    const drawn = (root: Element) =>
+      [...root.querySelectorAll("*")].map((el) => getComputedStyle(el, "::before").content);
+    const plain = (contents: string[]) => contents.every((c) => c === "none" || c === "normal");
+    expect(plain(drawn(present(deck).querySelector("pre")!))).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    deck.show(TABLE);
+    await deck.ready(2);
+    await userEvent.click(present(deck).querySelector<HTMLElement>("table")!);
+    expect(plain(drawn(overlay()!.querySelector("table")!))).toBe(true);
+  });
+
+  test("code starts in one column whatever the number's length, at every type size", async () => {
+    // A gutter that grew at line 10 would shift the code and break its indentation.
+    await openCode(`## C\n\n\`\`\`\n${"let x;\n".repeat(12)}\`\`\`\n`);
+    const starts = () =>
+      lines().map((line) => {
+        const range = document.createRange();
+        range.selectNodeContents(line);
+        return Math.round(range.getBoundingClientRect().left * 10) / 10;
+      });
+    const digits = () => {
+      const { width, fontSize } = gutter(lines()[0]!);
+      return parseFloat(width) / parseFloat(fontSize);
+    };
+    expect(new Set(starts()).size).toBe(1);
+    expect(gutter(lines()[0]!).textAlign).toBe("end");
+    // Two digits of the type, and still two after the type has grown.
+    const before = digits();
+    expect(before).toBeGreaterThan(1);
+    expect(before).toBeLessThan(1.4);
+    await userEvent.click(overlay()!.querySelector<HTMLElement>('[aria-label="Zoom out"]')!);
+    expect(new Set(starts()).size).toBe(1);
+    expect(digits()).toBeCloseTo(before, 1);
+  });
+
+  test("the focused line keeps its ring over the gutter that covers its start", async () => {
+    // The gutter paints over the line's own outline: the ring was open around the number,
+    // and scrolled sideways only two lines of it were left (WCAG 2.4.7).
+    await openCode();
+    lines()[1]!.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(lines()[2]);
+    const ring = (line: HTMLElement) => gutter(line).outlineStyle;
+    expect([ring(lines()[1]!), ring(lines()[2]!)]).toEqual(["none", "solid"]);
+  });
+
+  test("a follower's view numbers the lines the presenter marked", async () => {
+    // The mirror sends line numbers (decision 106); the room must see the same ones.
+    const deck = mountDeck(CODE);
+    await deck.ready();
+    const pre = present(deck).querySelector<HTMLElement>("pre")!;
+    const opened = openMirroredFocus(pre, "code", () => undefined)!;
+    opened.setLines([3]);
+    expect(marked().map((line) => gutter(line).content)).toEqual(['"3"']);
+    opened.close();
   });
 });
 

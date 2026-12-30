@@ -26,21 +26,28 @@ export function loadBlockedImage(img: HTMLImageElement): boolean {
   return true;
 }
 
-/** Loads the blocked image an event landed on, if any. */
-function loadFromEvent(event: Event): void {
+/** Loads the blocked image an event landed on, if any, and returns it. */
+function loadFromEvent(event: Event): HTMLImageElement | null {
   const img =
     event.target instanceof Element
       ? event.target.closest<HTMLImageElement>(`img.${BLOCKED_IMAGE_CLASS}`)
       : null;
-  if (!img || !loadBlockedImage(img)) return;
+  if (!img || !loadBlockedImage(img)) return null;
   // The first activation only loads: it must not follow a surrounding link
   // or reach reveal.js, which reads Space as "next slide".
   event.preventDefault();
   event.stopPropagation();
+  return img;
 }
 
 function loadFromKey(event: KeyboardEvent): void {
-  if (event.key === "Enter" || event.key === " ") loadFromEvent(event);
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const img = loadFromEvent(event);
+  // No button any more, and still the keyboard's place, or it fell back to the page. Once the
+  // image is here it is a tab stop again (`markFocusTarget`).
+  if (!img) return;
+  img.tabIndex = -1;
+  img.focus({ preventScroll: true });
 }
 
 /** Click, Enter or Space on a blocked image under `root` loads it. Returns the cleanup. */

@@ -15,6 +15,7 @@ import {
   Pencil,
   Trash,
   Upload,
+  Layers,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -37,7 +38,7 @@ import { useLocale } from "../i18n/locale";
 import { rich } from "../i18n/rich";
 import { m } from "../paraglide/messages.js";
 import { IconButton } from "../shell/IconButton";
-import type { WorkspaceNode } from "./types";
+import { offersDeck, type WorkspaceNode } from "./types";
 import type { Workspace } from "./useWorkspace";
 import "./workspace.css";
 
@@ -143,7 +144,13 @@ export function FilesPanel({ workspace: w }: { workspace: Workspace }) {
   }, [focusTarget, settled, focusDone]);
 
   const hasFolder = w.folderName !== null;
+  /** A folder's files as one deck (decision 215): in its row's menu, and in the panel's for the top. */
+  const deckAction = (path: string): Action[] =>
+    offersDeck(listing, path)
+      ? [{ id: "deck", label: m.ws_deck_open(), Icon: Layers, run: () => w.openDeck(path) }]
+      : [];
   const menu: Action[] = [
+    ...deckAction(""),
     {
       id: "project",
       label: m.ws_cmd_new_project(),
@@ -211,6 +218,7 @@ export function FilesPanel({ workspace: w }: { workspace: Workspace }) {
   const rowActions = (node: WorkspaceNode): Action[] => [
     ...(node.kind === "directory"
       ? [
+          ...deckAction(node.path),
           {
             id: "new-file",
             label: m.ws_new_file_here(),
@@ -355,14 +363,6 @@ export function FilesPanel({ workspace: w }: { workspace: Workspace }) {
         />
       </div>
       <DisclosurePanel className="docwalk-files-panel">
-        {/* The draft lives outside the workspace; once a file stands in front of it, this brings it back. */}
-        {w.draftAvailable && (
-          <Button className="docwalk-files-draft" onPress={w.openDraft}>
-            <span className="docwalk-files-chevron" aria-hidden="true" />
-            <FileText size={15} aria-hidden="true" className="docwalk-files-icon" />
-            <span className="docwalk-files-name">{m.ws_open_draft()}</span>
-          </Button>
-        )}
         {needsPermission ? (
           <div className="docwalk-files-note">
             <p>{rich(m.ws_reconnect_note, { name: <strong>{w.folderName}</strong> })}</p>

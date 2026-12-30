@@ -10,6 +10,7 @@ export const FRAGMENT_WARN_CHARS = 8_000;
 /** Above this, refuse to build a fragment link and suggest exporting or hosting the file. */
 export const FRAGMENT_MAX_CHARS = 60_000;
 
+/** Each draft's key starts with it (decision 237); alone, it is the one draft of older versions and of `docwalk-check`. */
 export const DRAFT_STORAGE_KEY = "docwalk.draft";
 
 export interface ShareLink {

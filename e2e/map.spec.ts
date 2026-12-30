@@ -1810,4 +1810,61 @@ test.describe("arranging frames by hand (decision 158)", () => {
       expect(box.y).toBeGreaterThan(top.y + top.height);
     }
   });
+
+  test("arrow keys right before a reload are kept: the page has no time to write after them (decision 158)", async ({
+    page,
+  }) => {
+    // The first text of the row waited 500 ms after the last arrow. The write on `pagehide`
+    // that covered the wait was lost on every engine, so an arrow writes as it is pressed.
+    test.setTimeout(90_000);
+    await ready(page, `/?view=map${docLink(SHORT_DOC).slice(1)}`);
+    const first = frames(page).first();
+    const left = () => first.evaluate((el) => (el as HTMLElement).style.left);
+    for (let round = 1; round <= 5; round++) {
+      await expect(first).toBeVisible({ timeout: 30_000 });
+      await page.getByRole("button", { name: "Arrange frames" }).click();
+      await expect(mapRegion(page)).toHaveAttribute("data-arrange");
+      for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowRight");
+      await page.reload();
+      await expect.poll(left, `after reload ${round}`).toBe(`${round * 3 * 64}px`);
+    }
+  });
+
+  for (const [why, refuse] of [
+    [
+      "IndexedDB is refused",
+      () => {
+        const open = IDBFactory.prototype.open;
+        IDBFactory.prototype.open = function (name: string, version?: number) {
+          if (name === "docwalk-map") throw new DOMException("refused", "SecurityError");
+          return open.call(this, name, version);
+        };
+      },
+    ],
+    [
+      "the document has no identity",
+      () => {
+        SubtleCrypto.prototype.digest = () => Promise.reject(new Error("no digest"));
+      },
+    ],
+  ] as const) {
+    test(`when ${why}, a moved frame lasts for the page: Document and back to the map keeps it (decision 158)`, async ({
+      page,
+    }) => {
+      await page.addInitScript(refuse);
+      await ready(page, `/?view=map${docLink(SHORT_DOC).slice(1)}`);
+      const first = frames(page).first();
+      const left = () => first.evaluate((el) => (el as HTMLElement).style.left);
+      await expect(first).toBeVisible({ timeout: 30_000 });
+      await page.getByRole("button", { name: "Arrange frames" }).click();
+      await expect(mapRegion(page)).toHaveAttribute("data-arrange");
+      await page.keyboard.press("ArrowRight");
+      expect(await left()).toBe("64px");
+      await page.getByRole("radio", { name: "Document" }).click();
+      await expect(mapRegion(page)).toHaveCount(0);
+      await page.getByRole("radio", { name: "Map" }).click();
+      await expect(first).toBeVisible({ timeout: 30_000 });
+      await expect.poll(left).toBe("64px");
+    });
+  }
 });

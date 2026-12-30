@@ -94,6 +94,27 @@ describe("share round trip", () => {
     });
   });
 
+  test("a link carries the words a comment is about, for about a hundred characters each (decision 208)", async () => {
+    const words = (i: number): DocComment => ({
+      ...comments[0]!,
+      id: `on-words-${i}`,
+      anchor: {
+        kind: "heading",
+        slug: "goals",
+        quote: {
+          text: `sentence number ${i} of the section that a reviewer found wrong`,
+          before: `end of sentence ${i}. `,
+          after: `. Start of sentence ${i}`,
+        },
+      },
+    });
+    const many = Array.from({ length: 50 }, (_, i) => words(i));
+    const value = await encodeComments(many);
+    expect(await decodeComments(value)).toEqual({ ok: true, comments: many, deleted: [] });
+    // The whole link holds 60,000 characters; past it the comments are left out.
+    expect(value.length).toBeLessThan(50 * 150);
+  });
+
   test("a link carries the deletions too, so an old link cannot bring a deleted comment back", async () => {
     const deleted = [{ id: "c9", deleted: 99 }];
     const hash = `#c=${await encodeComments(comments, deleted)}`;

@@ -12,11 +12,14 @@ import { Button } from "react-aria-components";
 import { rich } from "../i18n/rich";
 import { m } from "../paraglide/messages.js";
 import "./inputs.css";
+import type { DraftSaveState } from "../share/draft";
 import type { DocumentSource } from "./types";
 
 interface SourceBannerProps {
   /** Where the current document came from; the sample shows no banner. */
   source: DocumentSource | null;
+  /** Whether the browser holds this text (decision 237); `null` for a document that is no draft. */
+  draftSave?: DraftSaveState | null;
   /**
    * An untrusted `?src=` address waiting for consent (a `needs-confirmation`
    * load error). While set, the prompt replaces the banner and nothing is fetched.
@@ -35,16 +38,29 @@ function hostOf(url: string): string {
   }
 }
 
-function describe(source: DocumentSource): { Icon: LucideIcon; label: ReactNode } | null {
+const PASTE_LABEL: Record<DraftSaveState, () => string> = {
+  saved: m.source_paste,
+  saving: m.source_paste_saving,
+  unsaved: m.source_paste_unsaved,
+};
+
+function describe(
+  source: DocumentSource,
+  draftSave: DraftSaveState | null,
+): { Icon: LucideIcon; label: ReactNode } | null {
   switch (source.kind) {
+    // App shows a folder deck with src/workspace/DeckBanner (decision 215).
+    case "folder-deck":
     case "sample":
       return null;
     case "paste":
-      return { Icon: ClipboardPaste, label: m.source_paste() };
+      return { Icon: ClipboardPaste, label: PASTE_LABEL[draftSave ?? "unsaved"]() };
     case "file":
       return {
         Icon: FileText,
-        label: rich(m.source_file, { name: <strong>{source.name}</strong> }),
+        label: rich(draftSave === "unsaved" ? m.source_file_unsaved : m.source_file, {
+          name: <strong>{source.name}</strong>,
+        }),
       };
     case "url":
       return {
@@ -77,7 +93,13 @@ function describe(source: DocumentSource): { Icon: LucideIcon; label: ReactNode 
  * from any host other than raw GitHub content. All text goes in as React
  * text nodes; nothing from the address is parsed as HTML.
  */
-export function SourceBanner({ source, confirm, onLoad, onCancel }: SourceBannerProps) {
+export function SourceBanner({
+  source,
+  draftSave = null,
+  confirm,
+  onLoad,
+  onCancel,
+}: SourceBannerProps) {
   const titleId = useId();
   if (confirm) {
     const host = hostOf(confirm.url);
@@ -108,7 +130,7 @@ export function SourceBanner({ source, confirm, onLoad, onCancel }: SourceBanner
       </section>
     );
   }
-  const description = source ? describe(source) : null;
+  const description = source ? describe(source, draftSave) : null;
   if (!description) return null;
   const { Icon, label } = description;
   return (

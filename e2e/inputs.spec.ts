@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CORS, docTitle, outline, ready, REMOTE_DOC } from "./helpers";
+import { CORS, docLink, docTitle, outline, ready, REMOTE_DOC } from "./helpers";
 
 /**
  * Loading documents from links (decisions 5, 6 and 35) in the assembled app:
@@ -97,4 +97,34 @@ test("a private ?repo= offers the token dialog, retries with the token, and keep
   }));
   expect(stored.session).toBe(token);
   expect(stored.local.some((value) => value.includes(token))).toBe(false);
+});
+
+/** A title, an intro and `count` sections named after `part`. */
+const sections = (title: string, part: string, count: number) =>
+  `# ${title}\n\nIntro.\n\n${Array.from({ length: count }, (_, i) => `## ${part} ${i + 1}\n\nText.\n`).join("\n")}`;
+
+test("a file opens on its first slide, wherever the cursor was in the document before it", async ({
+  page,
+}) => {
+  // The preview follows the cursor, and it went on following the last document's line: a file
+  // opened after an edit further down started in the middle, and so did a talk given from it.
+  await ready(page, docLink(sections("Before", "Part", 6)));
+  const counter = page.locator(".docwalk-preview-count strong");
+  await page.locator(".cm-line", { hasText: "## Part 5" }).click();
+  await expect(counter).toHaveText("6 / 7");
+
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Open file" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "next.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from(sections("Next", "Step", 9)),
+  });
+  await expect(docTitle(page)).toHaveText("Next");
+  await expect(counter).toHaveText("1 / 10");
+  // The preview follows the cursor in the new document as before.
+  await page.locator(".cm-line", { hasText: "## Step 3" }).click();
+  await expect(counter).toHaveText("4 / 10");
 });

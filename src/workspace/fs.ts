@@ -9,7 +9,8 @@
 import { describeLoadError, loadFromFile } from "../inputs/load";
 import { m } from "../paraglide/messages.js";
 import { WorkspaceError } from "./errors";
-import { isDocumentName, joinPath, validateName } from "./names";
+import { inFormOf, toLineFeeds } from "./lineEndings";
+import { isDocumentName, isMarkdownName, joinPath, validateName } from "./names";
 import { MAX_LISTED_ENTRIES, type WorkspaceListing, type WorkspaceNode } from "./types";
 
 export { WorkspaceError };
@@ -93,6 +94,9 @@ function skipped(name: string): boolean {
   return name.startsWith(".") || name === "node_modules";
 }
 
+/** The order of names in a listing: `2.md` before `10.md`, whatever the case. */
+const nameOrder = () => new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 /**
  * The tree of folders and document files (`.md`, `.markdown`, `.txt`),
  * sorted folders first then by name. Other files are left out: docwalk
@@ -101,7 +105,7 @@ function skipped(name: string): boolean {
 export async function listTree(root: FileSystemDirectoryHandle): Promise<WorkspaceListing> {
   let seen = 0;
   let truncated = false;
-  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const collator = nameOrder();
   const walk = async (dir: FileSystemDirectoryHandle, base: string): Promise<WorkspaceNode[]> => {
     const nodes: WorkspaceNode[] = [];
     for await (const [name, handle] of dir.entries()) {
@@ -154,6 +158,27 @@ export async function documentPathsUnder(
   return out;
 }
 
+const readme = (name: string) => (/^readme\./i.test(name) ? 0 : 1);
+
+/**
+ * The paths of the Markdown files in the folder at `path`, without its
+ * subfolders: the files of a folder deck (decision 215). In the listing's
+ * order, with a README first, since it introduces the folder.
+ */
+export async function markdownPathsIn(
+  root: FileSystemDirectoryHandle,
+  path: string,
+): Promise<string[]> {
+  const names: string[] = [];
+  for await (const [name, handle] of (await directoryAt(root, path)).entries()) {
+    if (handle.kind === "file" && isMarkdownName(name)) names.push(name);
+  }
+  const collator = nameOrder();
+  return names
+    .toSorted((a, b) => readme(a) - readme(b) || collator.compare(a, b))
+    .map((name) => joinPath(path, name));
+}
+
 /** Whether two listings show the same tree, so a poll that finds nothing new changes nothing on screen. */
 export function sameListing(a: WorkspaceListing, b: WorkspaceListing): boolean {
   const same = (x: WorkspaceNode[], y: WorkspaceNode[]): boolean =>
@@ -166,6 +191,7 @@ export function sameListing(a: WorkspaceListing, b: WorkspaceListing): boolean {
 }
 
 export interface FileText {
+  /** With `\n` line breaks and no byte order mark, as the editors report it; `saveText` puts both back. */
   text: string;
   lastModified: number;
 }
@@ -174,13 +200,15 @@ export async function readText(root: FileSystemDirectoryHandle, path: string): P
   let file: File;
   try {
     file = await (await fileAt(root, path)).getFile();
-  } catch {
+  } catch (error) {
+    // A name docwalk refuses says so itself.
+    if (error instanceof WorkspaceError) throw error;
     throw new WorkspaceError(m.ws_err_unreadable({ path }));
   }
   const result = await loadFromFile(file);
   if (!result.ok)
     throw new WorkspaceError(m.ws_err_load({ path, reason: describeLoadError(result.error) }));
-  return { text: result.doc.markdown, lastModified: file.lastModified };
+  return { text: toLineFeeds(result.doc.markdown), lastModified: file.lastModified };
 }
 
 /** The file's modification time, or `null` when it no longer exists. */
@@ -212,6 +240,26 @@ export async function writeText(
     throw error;
   }
   return (await handle.getFile()).lastModified;
+}
+
+/**
+ * Saves the open document into its file, in the form the file has: its line
+ * endings and its byte order mark (decision 228). A file that is gone is
+ * written as the editors have it.
+ */
+export async function saveText(
+  root: FileSystemDirectoryHandle,
+  path: string,
+  text: string,
+): Promise<number> {
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await (await (await fileAt(root, path)).getFile()).arrayBuffer();
+  } catch {
+    return writeText(root, path, text);
+  }
+  const before = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+  return writeText(root, path, inFormOf(before, text));
 }
 
 /** Creates a file that must not exist yet. */

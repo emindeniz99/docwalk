@@ -44,6 +44,7 @@ const CORPUS: Record<string, string> = {
   "video source onerror": `<video><source onerror="${RUN}"></video>`,
   "iframe srcdoc": `<iframe srcdoc="<script>parent.${RUN}</script>"></iframe>`,
   "iframe javascript src": `<iframe src="javascript:parent.${RUN}"></iframe>`,
+  frameset: `<frameset onload="${RUN}"><frame src="javascript:parent.${RUN}"></frameset>`,
   "object data": `<object data="javascript:${RUN}"></object>`,
   "embed src": `<embed src="javascript:${RUN}">`,
   "base href": `<base href="javascript:${RUN}//">`,

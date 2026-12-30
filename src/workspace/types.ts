@@ -8,6 +8,7 @@
  */
 
 import type { DocumentSource } from "../inputs/types";
+import { isMarkdownName, isWithin } from "./names";
 
 /** Where workspace files live: the browser's private file system, or a folder on disk. */
 export type WorkspaceRoot = "opfs" | "folder";
@@ -21,6 +22,20 @@ export interface WorkspaceNode {
   name: string;
   kind: "file" | "directory";
   children?: WorkspaceNode[];
+}
+
+/** The entries of the folder at `path` (`""` is the top); none when the listing lacks it. */
+function entriesIn(nodes: readonly WorkspaceNode[], path: string): readonly WorkspaceNode[] {
+  if (path === "") return nodes;
+  const holder = nodes.find((n) => isWithin(path, n.path));
+  if (!holder?.children) return [];
+  return holder.path === path ? holder.children : entriesIn(holder.children, path);
+}
+
+/** Whether the folder at `path` holds Markdown files enough for one deck (decision 215). */
+export function offersDeck(listing: WorkspaceListing | null, path: string): boolean {
+  const files = entriesIn(listing?.nodes ?? [], path).filter((n) => n.kind === "file");
+  return files.filter((n) => isMarkdownName(n.name)).length > 1;
 }
 
 /** A listing, and whether it stopped early because the folder is very large. */

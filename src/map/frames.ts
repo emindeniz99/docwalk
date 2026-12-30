@@ -6,6 +6,7 @@ import { renderEmoji } from "../render/emoji";
 import { anchorTarget, focusTarget, fragmentTarget } from "../render/fragments";
 import { highlightCode } from "../render/highlight";
 import { renderMath } from "../render/math";
+import { frontMatterTable } from "../render/frontMatterTable";
 import { enableClickToLoad } from "../render/remoteImages";
 import { nodesToHtml } from "../render/toHtml";
 import type { Section, SectionPlan } from "../sectioning/sectionize";
@@ -139,18 +140,23 @@ export function renderFrames(
   for (const section of plan.sections) {
     frames.set(section.id, buildFrame(section, plan, loadRemoteImages));
   }
+  // Above the document's first text, as on GitHub (decision 217).
+  const [first] = frames.values();
+  if (plan.frontMatter.length > 0)
+    first?.querySelector(".docwalk-slide-body")?.prepend(frontMatterTable(plan.frontMatter));
   host.replaceChildren(...frames.values());
   let live = true;
   const stop = () => !live;
 
   const stopClickToLoad = enableClickToLoad(host);
   // As in the document view: content ids carry GitHub's `user-content-`
-  // prefix and links do not. A link with no target here keeps its default.
+  // prefix and links do not, and a link with no target here does nothing.
   const onClick = (event: MouseEvent) => {
     const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
-    const target = link && fragmentTarget(host, link.getAttribute("href") ?? "");
-    if (!target) return;
+    if (!link) return;
     event.preventDefault();
+    const target = fragmentTarget(host, link.getAttribute("href") ?? "");
+    if (!target) return;
     focusTarget(target);
     const frameId = target.closest<HTMLElement>("[data-map-frame]")?.dataset["mapFrame"];
     if (frameId !== undefined) onNavigate?.(frameId, target);

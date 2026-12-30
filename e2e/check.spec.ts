@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { docLink } from "./helpers";
 
 /**
@@ -94,10 +94,13 @@ interface Run {
 }
 
 /** Runs the bin with `args` from `cwd` and waits for it to exit. */
-function check(args: string[], cwd: string): Promise<Run> {
+function check(args: string[], cwd: string, env: NodeJS.ProcessEnv = {}): Promise<Run> {
   expect(existsSync(BIN), "build docwalk-check first (pnpm build)").toBe(true);
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [fileURLToPath(BIN), ...args], { cwd });
+    const child = spawn(process.execPath, [fileURLToPath(BIN), ...args], {
+      cwd,
+      env: { ...process.env, ...env },
+    });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
@@ -325,6 +328,28 @@ test("a document that names another host makes no request to it", async () => {
 /** An SVG image of `width` by `height` px: it has a natural size, like a PNG, and is one line of text. */
 const picture = (width: number, height: number) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#888"/></svg>`;
+
+test("an image whose file does not answer is reported as not measured", async () => {
+  // Why: the deck opens without it after 5 s (decision 223), and a check that then said
+  // nothing would pass a slide it never measured. A folder on a network drive can hang so.
+  const dir = fixture("stuck.md", "## Chart\n\n![Queue length](stuck.svg)\n");
+  writeFileSync(`${dir}/stuck.svg`, picture(400, 1600));
+  writeFileSync(
+    `${dir}/hang.mjs`,
+    `import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    import { PassThrough } from "node:stream";
+    const read = fs.createReadStream;
+    fs.createReadStream = (file, ...rest) =>
+      String(file).endsWith("stuck.svg") ? new PassThrough() : read(file, ...rest);
+    syncBuiltinESMExports();`,
+  );
+  const run = await check(["--format", "json", "stuck.md"], dir, {
+    NODE_OPTIONS: `--import ${pathToFileURL(`${dir}/hang.mjs`).href}`,
+  });
+  const report = JSON.parse(run.stdout) as { files: { imagesNotLoaded: number }[] };
+  expect(report.files[0]?.imagesNotLoaded).toBe(1);
+});
 
 test("an image next to the document loads, so a slide it makes too tall is reported", async () => {
   // Why: a design doc keeps its screenshots and charts beside it, and an

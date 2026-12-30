@@ -1,10 +1,11 @@
 import { domToBlob } from "modern-screenshot";
+import { slideFonts } from "../deck/measure";
 import { inlineFonts, sameOriginRules } from "./css";
 import { downloadBlob } from "./download";
 import "./export.css";
 import { slideFileName } from "./filename";
-import { buildPage, sameOrigin, settled, slidePlaces } from "./pages";
-import type { ExportOptions } from "./types";
+import { buildPage, imagesReady, sameOrigin, slidePlaces } from "./pages";
+import type { ExportOptions, ExportSlide } from "./types";
 
 /** A 1x1 transparent GIF: what a refused image renders as. */
 const REFUSED_IMAGE =
@@ -45,17 +46,34 @@ function keepNode(node: Node): boolean {
 }
 
 /**
- * One PNG per slide at 2x (decision 9), downloaded one after another as
- * `<index>-<address-slug>.png`. Each slide is mounted off-screen at deck
- * size, so it renders exactly as on the stage, then drawn with
- * modern-screenshot. Fonts are passed in as `data:` URLs from the app's own
- * origin, so the library never reads stylesheets or fetches on its own.
+ * An image that is not shown (blocked, broken, too late) gives way to its alt text in the same
+ * dashed box. The browser draws that text itself, and the capture has no way to copy it.
  */
-export async function exportPng(options: ExportOptions, hooks: PngHooks = {}): Promise<PngFile[]> {
+function spellOutMissing(page: HTMLElement): void {
+  for (const img of page.querySelectorAll("img")) {
+    if (img.hasAttribute("src") && img.naturalWidth > 0) continue;
+    const words = document.createElement("span");
+    words.className = "docwalk-blocked-image";
+    words.textContent = img.alt;
+    img.replaceWith(words);
+  }
+}
+
+/**
+ * Each slide as a PNG at 2x (decision 9), drawn when the caller asks for the
+ * next one. Each slide is mounted off-screen at deck size, so it renders
+ * exactly as on the stage, then drawn with modern-screenshot. Fonts are
+ * passed in as `data:` URLs from the app's own origin, so the library never
+ * reads stylesheets or fetches on its own.
+ */
+export async function* slidePictures(
+  options: ExportOptions,
+  onSlide?: PngHooks["onSlide"],
+): AsyncGenerator<{ slide: ExportSlide; blob: Blob }> {
   const total = options.slides.length;
   const text = options.slides.map((s) => s.element.textContent ?? "").join("\n");
   const fonts = await inlineFonts(sameOriginRules(document), text, Number.POSITIVE_INFINITY);
-  const save = hooks.save ?? ((file: PngFile) => downloadSequentially(file));
+  if (fonts.missing) options.onMissing?.();
 
   const host = document.createElement("div");
   host.className = "docwalk-export-capture";
@@ -63,15 +81,16 @@ export async function exportPng(options: ExportOptions, hooks: PngHooks = {}): P
   // Links in the slide stay focusable under aria-hidden; inert keeps Tab out of the hidden copy.
   host.inert = true;
   document.body.append(host);
-  const files: PngFile[] = [];
   // No footer: an image goes into other decks, and its file name keeps its place (decision 181).
   const places = slidePlaces(options.slides);
   try {
     for (const [i, slide] of options.slides.entries()) {
-      hooks.onSlide?.(i + 1, total);
+      onSlide?.(i + 1, total);
       const page = buildPage(document, slide, places[i] ?? null, options, sameOrigin);
       host.replaceChildren(page);
-      await settled(page);
+      await slideFonts(page);
+      if (!(await imagesReady(page))) options.onMissing?.();
+      spellOutMissing(page);
       const blob = await domToBlob(page, {
         type: "image/png",
         scale: 2,
@@ -83,12 +102,22 @@ export async function exportPng(options: ExportOptions, hooks: PngHooks = {}): P
         filter: keepNode,
         timeout: 10_000,
       });
-      const file = { name: slideFileName(i + 1, total, slide.address), blob };
-      files.push(file);
-      await save(file);
+      yield { slide, blob };
     }
   } finally {
     host.remove();
+  }
+}
+
+/** One PNG per slide, downloaded one after another as `<index>-<address-slug>.png`. */
+export async function exportPng(options: ExportOptions, hooks: PngHooks = {}): Promise<PngFile[]> {
+  const total = options.slides.length;
+  const save = hooks.save ?? ((file: PngFile) => downloadSequentially(file));
+  const files: PngFile[] = [];
+  for await (const { slide, blob } of slidePictures(options, hooks.onSlide)) {
+    const file = { name: slideFileName(files.length + 1, total, slide.address), blob };
+    files.push(file);
+    await save(file);
   }
   return files;
 }

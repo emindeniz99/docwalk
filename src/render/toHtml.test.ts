@@ -2,8 +2,9 @@ import { describe, expect, test } from "vitest";
 import { headingIds, parseMarkdown } from "../sectioning/sectionize";
 import { BLOCKED_IMAGE_CLASS, nodesToHtml } from "./toHtml";
 
+/** The HTML without the `dir="auto"` of each block, which has tests of its own ("text direction"). */
 const render = (markdown: string, options = {}) =>
-  nodesToHtml(parseMarkdown(markdown).children, options);
+  nodesToHtml(parseMarkdown(markdown).children, options).replaceAll(' dir="auto"', "");
 
 /** The `src` the browser would fetch, or null when the image waits for the viewer. */
 function liveSrc(html: string): string | null {
@@ -231,6 +232,58 @@ describe("footnotes", () => {
   });
 });
 
+describe("text direction (decision 234)", () => {
+  const directed = (markdown: string) => nodesToHtml(parseMarkdown(markdown).children);
+
+  test("paragraphs, headings and lists take it from their own text, as on GitHub", () => {
+    const html = directed("## س\n\nس\n\n- س\n\n1. س\n\n> س\n\n| س |\n| - |\n| س |\n");
+    const auto = [...html.matchAll(/<(\w+)[^>]* dir="auto"/g)].map(([, name]) => name);
+    expect(auto).toEqual(["h2", "p", "ul", "ol", "p"]);
+  });
+
+  test("a list whose items hold paragraphs finds its direction in them", () => {
+    expect(directed("- س\n\n- س\n").replaceAll("\n", "")).toBe(
+      '<ul dir="auto"><li><p>س</p></li><li><p>س</p></li></ul>',
+    );
+  });
+
+  test("a direction the author set holds for all it contains", () => {
+    const html = directed('<div dir="rtl">\n\nEnglish, ثم.\n\n</div>\n\nAfter.\n');
+    expect(html).toContain('<div dir="rtl">');
+    expect(html).toContain("<p>English");
+    expect(html).toContain('<p dir="auto">After.');
+  });
+});
+
+describe("links with no site in their address (decision 232)", () => {
+  // The browser resolves these against docwalk's own page: a click opened docwalk again, with the
+  // sample or the draft on it, in place of the talk.
+  for (const href of ["other.md", "../up.md#part", "/docs/x.md", "?view=map", "./a b.md"]) {
+    test(`${href} shows its words and its address, and is no link`, () => {
+      const html = render(`See [the **spec**](<${href}>).`);
+      expect(html).not.toContain("href=");
+      expect(html).toBe(
+        `<p>See <span title="${encodeURI(href)}">the <strong>spec</strong></span>.</p>`,
+      );
+    });
+  }
+
+  test("an empty address, which would load the page again, is no link either", () => {
+    expect(render("[nothing]()")).toBe("<p><span>nothing</span></p>");
+  });
+
+  test("raw HTML gets the same rule, and keeps the title its author wrote", () => {
+    expect(render('<a href="other.md" title="The spec">x</a>')).toBe(
+      '<p><span title="The spec">x</span></p>',
+    );
+  });
+
+  test("links to a section, another site and a mail address stay links", () => {
+    for (const href of ["#two", "https://example.com/", "//example.com/x", "mailto:a@example.com"])
+      expect(render(`[x](${href})`)).toBe(`<p><a href="${href}">x</a></p>`);
+  });
+});
+
 describe("heading ids", () => {
   test("headings get GitHub's user-content- anchor ids, so fragment links can find them", () => {
     const root = parseMarkdown("## Plan\n\n#### Retry budget\n");
@@ -240,8 +293,8 @@ describe("heading ids", () => {
       ),
     );
     const html = nodesToHtml(root.children, { headingIds: ids });
-    expect(html).toContain('<h2 id="user-content-plan">Plan</h2>');
-    expect(html).toContain('<h4 id="user-content-retry-budget">Retry budget</h4>');
+    expect(html).toContain('<h2 id="user-content-plan" dir="auto">Plan</h2>');
+    expect(html).toContain('<h4 id="user-content-retry-budget" dir="auto">Retry budget</h4>');
     // The parsed tree is shared with the sectioner and the editor; rendering never changes it.
     expect(root.children[0]?.data).toBeUndefined();
   });
@@ -249,7 +302,47 @@ describe("heading ids", () => {
   test("a heading inside a quote or a list item gets its anchor id too (decision 107)", () => {
     const root = parseMarkdown("> ### Quoted part\n\n- #### In a list\n");
     const html = nodesToHtml(root.children, { headingIds: headingIds(root) });
-    expect(html).toContain('<h3 id="user-content-quoted-part">Quoted part</h3>');
-    expect(html).toContain('<h4 id="user-content-in-a-list">In a list</h4>');
+    expect(html).toContain('<h3 id="user-content-quoted-part" dir="auto">Quoted part</h3>');
+    expect(html).toContain('<h4 id="user-content-in-a-list" dir="auto">In a list</h4>');
+  });
+});
+
+describe("the document's definitions on one slide", () => {
+  test("a slide gets the ones it cites, those a cited footnote cites included", () => {
+    const root = parseMarkdown(
+      "See [the plan][p] and this.[^a]\n\n[p]: https://p.example/\n[q]: https://q.example/\n[^a]: Also [q].\n[^b]: Not cited.\n",
+    );
+    const html = nodesToHtml(root.children.slice(0, 1), { definitions: root.children.slice(1) });
+    expect(html).toContain('href="https://p.example/"');
+    expect(html).toContain('href="https://q.example/"');
+    expect(html).not.toContain("Not cited.");
+  });
+
+  test("the first of two with one label counts, and a footnote may share a link's label", () => {
+    const root = parseMarkdown(
+      "[a] and[^a]\n\n[a]: https://first.example/\n[a]: https://second.example/\n[^a]: The note.\n",
+    );
+    const html = nodesToHtml(root.children.slice(0, 1), { definitions: root.children.slice(1) });
+    expect(html).toContain('href="https://first.example/"');
+    expect(html).not.toContain("second.example");
+    expect(html).toContain("The note.");
+  });
+
+  test("a slide that cites none does not go through them all", () => {
+    // Every slide of a folder deck is given the definitions of all its files: 600 slides with
+    // 8,000 definitions took 13.6 s to render while each slide read each one.
+    let reads = 0;
+    const definitions = parseMarkdown(
+      Array.from({ length: 50 }, (_, i) => `[r${i}]: https://r.example/${i}\n`).join(""),
+    ).children;
+    for (const node of definitions) {
+      const { type } = node;
+      Object.defineProperty(node, "type", { enumerable: true, get: () => (reads++, type) });
+    }
+    const slide = parseMarkdown("Plain text.").children;
+    nodesToHtml(slide, { definitions });
+    const first = reads;
+    for (let i = 0; i < 20; i++) nodesToHtml(slide, { definitions });
+    expect(reads).toBe(first);
   });
 });

@@ -128,6 +128,18 @@ describe("audience bridge", () => {
     ]);
   });
 
+  test("says whether the deck loops, and a state from a build without the field still passes (decision 241)", () => {
+    const hub = createHub();
+    const state = { value: { ...STATE, loop: true } as PresenterState };
+    audience(hub, state);
+    const onState = vi.fn<(s: PresenterState) => void>();
+    connectPresenter(onState, { channel: hub.factory });
+    expect(onState.mock.lastCall?.[0].loop).toBe(true);
+    state.value = STATE;
+    vi.advanceTimersByTime(HEARTBEAT_MS);
+    expect(onState.mock.lastCall?.[0].loop).toBeUndefined();
+  });
+
   test("answers hello with the state, so a presenter opened later does not wait for the next slide change", () => {
     const hub = createHub();
     audience(hub, { value: STATE });

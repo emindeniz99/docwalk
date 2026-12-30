@@ -566,6 +566,15 @@ const key = (type: "keydown" | "keyup", init: KeyboardEventInit) =>
 /** The grid number of a pixel along the 400 by 300 slide stand-in. */
 const gx = (px: number) => quantize(px / 400);
 const gy = (px: number) => quantize(px / 300);
+/** A colour token as `getComputedStyle` writes it. */
+function rgbOf(host: HTMLElement, token: string): string {
+  const probe = document.createElement("span");
+  probe.style.color = `var(${token})`;
+  host.append(probe);
+  const { color } = getComputedStyle(probe);
+  probe.remove();
+  return color;
+}
 const near = (actual: readonly number[], expected: readonly number[]) => {
   expect(actual).toHaveLength(expected.length);
   actual.forEach((n, i) => expect(Math.abs(n - expected[i]!)).toBeLessThanOrEqual(2));
@@ -598,7 +607,7 @@ describe("rectangles and ellipses (decision 110)", () => {
     expect(Number(ellipse.getAttribute("ry"))).toBeCloseTo(120, 0);
   });
 
-  test.each(["rect", "ellipse"] as const)(
+  test.each(["rect", "ellipse", "line", "highlighter"] as const)(
     "the %s tool covers the slide to take the drag, and mode off gives it back",
     (tool) => {
       // Without the CSS rule the drag would reach the slide's own elements.
@@ -709,6 +718,169 @@ describe("rectangles and ellipses (decision 110)", () => {
     stroke(host, [200, 20], [200, 110]);
     expect(host.querySelectorAll(`${DRAW} rect`)).toHaveLength(0);
     expect(lastShapeMarks(events)?.strokes).toHaveLength(0);
+  });
+});
+
+describe("the highlighter (decision 205)", () => {
+  test("draws one wide see-through path that fills no shape, so text under it stays readable", () => {
+    const { host, events } = observeShapes();
+    layer!.setMode("highlighter");
+    stroke(host, [40, 100], [360, 110]);
+    const path = host.querySelector(`${DRAW} path`)!;
+    expect(getComputedStyle(path)).toMatchObject({
+      stroke: rgbOf(host, "--dw-color-primary"),
+      strokeWidth: "28px",
+      strokeLinejoin: "round",
+      opacity: "0.2",
+    });
+    expect(getComputedStyle(path).fill).toMatch(/none|rgba\(0, 0, 0, 0\)/);
+    const [done] = shapeEnds(events);
+    expect(done).toMatchObject({ tool: "highlighter", color: "primary", end: true });
+    // Freehand: every step of the drag counts, as for the pen, not only its two ends.
+    expect(done!.points.length).toBeGreaterThan(4);
+    near(done!.points.slice(0, 2), [gx(40), gy(100)]);
+    near(done!.points.slice(-2), [gx(360), gy(110)]);
+  });
+
+  test("is see-through from the first point, before the stroke ends", () => {
+    // A stroke that is opaque until release would hide the line being read out.
+    const { host, events } = observeShapes();
+    layer!.setMode("highlighter");
+    const svg = host.querySelector(DRAW) as SVGSVGElement;
+    pointer("pointerdown", svg, 40, 100);
+    expect(getComputedStyle(host.querySelector(`${DRAW} path`)!).opacity).toBe("0.2");
+    pointer("pointermove", svg, 100, 100);
+    pointer("pointermove", svg, 200, 100);
+    expect(getComputedStyle(host.querySelector(`${DRAW} path`)!).opacity).toBe("0.2");
+    // And followers hear it grow.
+    expect(events.some((e) => e.kind === "stroke" && !e.end && e.tool === "highlighter")).toBe(
+      true,
+    );
+    pointer("pointerup", svg, 200, 100);
+  });
+
+  test("undo, redo and the eraser treat it like any other mark", () => {
+    const { host, events } = observeShapes();
+    layer!.setMode("highlighter");
+    stroke(host, [40, 100], [360, 100]);
+    const before = lastShapeMarks(events)!.strokes[0]!;
+    layer!.undo();
+    expect(marks(host)).toBe(0);
+    layer!.redo();
+    expect(lastShapeMarks(events)?.strokes[0]).toEqual(before);
+    expect(getComputedStyle(host.querySelector(`${DRAW} path`)!).opacity).toBe("0.2");
+    layer!.setMode("eraser");
+    stroke(host, [200, 60], [205, 140]);
+    expect(marks(host)).toBe(0);
+    expect(lastShapeMarks(events)?.strokes).toHaveLength(0);
+  });
+
+  test("a saved stroke comes back where and how it was drawn, within the eraser's reach", () => {
+    const { host, events } = observeShapes();
+    layer!.setMode("highlighter");
+    // Around a corner: drauu's own smoothing bulged past it, off the line of text, on the
+    // presenter's screen only.
+    const svg = host.querySelector(DRAW) as SVGSVGElement;
+    pointer("pointerdown", svg, 40, 60);
+    for (let i = 1; i <= 16; i++) pointer("pointermove", svg, 40 + 20 * i, 60);
+    for (let i = 1; i <= 16; i++) pointer("pointermove", svg, 360, 60 + 10 * i);
+    pointer("pointerup", svg, 360, 220);
+    const drawn = host.querySelector<SVGPathElement>(`${DRAW} path`)!;
+    const box = drawn.getBBox();
+    const { tool, color, points } = shapeEnds(events)[0]!;
+    layer!.destroy();
+    host.remove();
+
+    const again = observeShapes({ saved: () => [{ tool, color, points }] });
+    const back = again.host.querySelector<SVGPathElement>(`${DRAW} path`)!;
+    expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([40, 60, 320, 160]);
+    const { x, y, width, height } = back.getBBox();
+    const moved = [x - box.x, y - box.y, width - box.width, height - box.height];
+    expect(Math.max(...moved.map(Math.abs))).toBeLessThanOrEqual(1);
+    expect(getComputedStyle(back)).toMatchObject({
+      fill: "none",
+      stroke: rgbOf(again.host, "--dw-color-primary"),
+      strokeWidth: "28px",
+      opacity: "0.2",
+    });
+    layer!.setMode("eraser");
+    stroke(again.host, [200, 30], [205, 90]);
+    expect(marks(again.host)).toBe(0);
+  });
+});
+
+describe("the straight line (decision 205)", () => {
+  test("is a line without a head from the first point to the last, sent once on release", () => {
+    const { host, events } = observeShapes();
+    layer!.setMode("line");
+    stroke(host, [360, 200], [40, 60]);
+    const line = host.querySelector(`${DRAW} > line`)!;
+    expect(line).not.toBeNull();
+    expect(line.getAttribute("marker-end")).toBeNull();
+    const strokes = events.flatMap((e) => (e.kind === "stroke" ? [e] : []));
+    expect(strokes).toHaveLength(1);
+    expect(strokes[0]).toMatchObject({ tool: "line", color: "primary", end: true });
+    near(strokes[0]!.points, [gx(360), gy(200), gx(40), gy(60)]);
+  });
+
+  test("the arrow after it has its head, and a line after the arrow has none", () => {
+    const { host } = observeShapes();
+    layer!.setMode("line");
+    stroke(host, [40, 40], [360, 40]);
+    layer!.setMode("arrow");
+    stroke(host, [40, 80], [360, 80]);
+    layer!.setMode("line");
+    stroke(host, [40, 120], [360, 120]);
+    expect(
+      [...host.querySelectorAll(`${DRAW} line`)].map((l) => l.hasAttribute("marker-end")),
+    ).toEqual([false, true, false]);
+  });
+
+  test.each([
+    ["level", [360, 60], [360, 50]],
+    ["upright", [70, 250], [40, 250]],
+    ["at 45 degrees", [230, 250], [240, 250]],
+  ] as const)("Shift holds a line that is nearly %s to it", (_, to, end) => {
+    const { host, events } = observeShapes();
+    key("keydown", { key: "Shift", shiftKey: true });
+    layer!.setMode("line");
+    stroke(host, [40, 50], [...to]);
+    key("keyup", { key: "Shift", shiftKey: false });
+    const [done] = shapeEnds(events);
+    expect(done).toMatchObject({ tool: "line" });
+    near(done!.points, [gx(40), gy(50), gx(end[0]), gy(end[1])]);
+  });
+
+  test("undo, the eraser and a saved line work as for the other shapes", () => {
+    const saved = [{ tool: "line", color: "ink", points: [1024, 1024, 3072, 1024] }] as const;
+    const { host, events } = observeShapes({ saved: () => saved });
+    const line = host.querySelector(`${DRAW} > line`)!;
+    expect(["x1", "y1", "x2", "y2"].map((a) => Number(line.getAttribute(a)))).toEqual([
+      100, 75, 300, 75,
+    ]);
+    expect(getComputedStyle(line)).toMatchObject({
+      stroke: rgbOf(host, "--dw-color-ink"),
+      strokeWidth: "4px",
+    });
+    layer!.setMode("line");
+    stroke(host, [40, 200], [360, 220]);
+    expect(marks(host)).toBe(2);
+    layer!.undo();
+    expect(marks(host)).toBe(1);
+    layer!.setMode("eraser");
+    stroke(host, [200, 40], [205, 120]);
+    expect(marks(host)).toBe(0);
+    expect(lastShapeMarks(events)?.strokes).toHaveLength(0);
+  });
+
+  test("a click without movement leaves no line", () => {
+    const { host, events } = observeShapes();
+    layer!.setMode("line");
+    const svg = host.querySelector(DRAW) as SVGSVGElement;
+    pointer("pointerdown", svg, 100, 100);
+    pointer("pointerup", svg, 100, 100);
+    expect(marks(host)).toBe(0);
+    expect(shapeEnds(events)).toEqual([]);
   });
 });
 
@@ -1086,6 +1258,26 @@ describe("stylus input (decision 110)", () => {
     const done = strokes(events);
     expect(done.map((s) => s.tool)).toEqual(["arrow"]);
     expect(marks(host)).toBe(1);
+  });
+
+  test("the pen after the highlighter is thin and opaque again, chosen or by a stylus drag (decision 205)", () => {
+    const { host } = mountStylus();
+    const surface = () => host.querySelector(DRAW)!;
+    layer!.setMode("highlighter");
+    drag(surface(), "pen", [40, 100], [360, 100]);
+    layer!.setMode("pen");
+    drag(surface(), "pen", [40, 150], [360, 150]);
+    layer!.setMode("highlighter");
+    layer!.setMode("off");
+    drag(host, "pen", [40, 200], [360, 200]);
+    const [highlight, ...pens] = host.querySelectorAll<SVGPathElement>(`${DRAW} > path`);
+    expect(getComputedStyle(highlight!)).toMatchObject({ opacity: "0.2", strokeWidth: "28px" });
+    expect(pens).toHaveLength(2);
+    for (const pen of pens) {
+      // The pen is an outline as thick as its 4 px nib, with no stroke of its own.
+      expect(getComputedStyle(pen)).toMatchObject({ opacity: "1", stroke: "none" });
+      expect(pen.getBBox().height).toBeLessThanOrEqual(5);
+    }
   });
 
   test("once a pen is in use a finger draws nothing with the pen tool, and its touch reaches the page for reveal.js to swipe", () => {

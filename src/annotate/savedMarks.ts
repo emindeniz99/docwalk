@@ -7,13 +7,14 @@ import {
   MAX_SLIDE_POINTS,
   MAX_SLIDE_STROKES,
   MAX_STROKE_POINTS,
+  isFreehand,
   type MarkColor,
   type MarkEvent,
   type MarkTool,
 } from "./mirrorTypes";
 
 /**
- * Saved marks (decision 105): the pen and arrow marks of each slide, kept in
+ * Saved marks (decision 105): the marks drawn on each slide, kept in
  * this browser per document identity (the comments' key, decision 65) and
  * slide address, with the fingerprint of the text they were drawn on. The
  * IndexedDB side is in marksStore.ts; this file holds what does not need the
@@ -79,8 +80,8 @@ const StrokeSchema = v.pipe(
   }),
   v.check(({ tool, points }) => {
     if (points.length % 2 !== 0) return false;
-    // Every tool but the pen is two corners (decision 110); a pen stroke has at least one point.
-    return tool === "pen" ? points.length >= 2 : points.length === 4;
+    // A freehand stroke has at least one point; every other tool is two corners (decision 110).
+    return isFreehand(tool) ? points.length >= 2 : points.length === 4;
   }, "malformed stroke"),
 );
 

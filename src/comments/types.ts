@@ -11,7 +11,9 @@
 
 /**
  * What a comment is about.
- * - `heading`: the heading whose GitHub anchor is `slug`.
+ * - `heading`: the heading whose GitHub anchor is `slug`. With `quote`
+ *   (decision 208) the comment is about those words in the text under it; a
+ *   build without that field reads a comment on the heading.
  * - `node`: node `node` (the id written in the Mermaid source, such as
  *   `api_gw` in `api_gw[API gateway]`) of the `diagram`-th Mermaid block
  *   (0-based) under the heading `heading`; `heading` is `""` for diagrams
@@ -20,8 +22,27 @@
  *   follow the diagram when it moves.
  */
 export type Anchor =
-  | { kind: "heading"; slug: string }
+  | { kind: "heading"; slug: string; quote?: Quote | undefined }
   | { kind: "node"; heading: string; diagram: number; node: string; sig?: string | undefined };
+
+/**
+ * Words selected in the rendered text under a heading (decision 208): the words
+ * with whitespace collapsed, and the text right before and after them. A side
+ * under `MIN_CONTEXT_CHARS` long reached the edge of that text.
+ */
+export interface Quote {
+  text: string;
+  before: string;
+  after: string;
+  /**
+   * Set when the words stood at several places in that text: which side named this one without
+   * the other. The rest names a copy as well, so it is no reason to find the words there.
+   */
+  repeated?: Repeated | undefined;
+}
+
+export const REPEATED = ["before", "after", "either", "neither"] as const;
+export type Repeated = (typeof REPEATED)[number];
 
 export interface DocComment {
   id: string;
@@ -69,6 +90,11 @@ export interface CommentSet {
 
 /** Longest comment, in UTF-16 code units: a long review note, not a document. */
 export const MAX_COMMENT_CHARS = 4000;
+/** Longest quote, in UTF-16 code units: a sentence or two (decision 208). A longer selection is cut. */
+export const MAX_QUOTE_CHARS = 300;
+/** How much text a quote keeps on each side: from this much, until that side alone names the place. */
+export const MIN_CONTEXT_CHARS = 16;
+export const MAX_CONTEXT_CHARS = 64;
 /** Longest display name (decision 97). */
 export const MAX_AUTHOR_CHARS = 40;
 /** Most comments one document keeps; a hostile sidecar cannot fill the disk. */

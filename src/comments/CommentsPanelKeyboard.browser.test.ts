@@ -88,6 +88,9 @@ function Harness({ sheet, notice }: { sheet: boolean; notice?: CommentNotice }) 
     nodes: new Map(),
     defaultAnchor: { kind: "heading", slug: "goals" },
     focusAnchor: null,
+    focusComment: null,
+    onShowWords: () => {},
+    onWordsDone: () => {},
     onGoTo: () => {},
     sidecarName: "doc.comments.json",
   });

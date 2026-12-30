@@ -131,16 +131,15 @@ const ROOT_KEY = "docwalk.workspace.root";
 const RootSchema = v.picklist(["opfs", "folder"]);
 const OpenSchema = v.object({
   root: RootSchema,
-  path: v.pipe(
-    v.string(),
-    v.maxLength(4096),
-    v.check((p) => safeArchivePath(p) === p),
-  ),
+  path: v.pipe(v.string(), v.maxLength(4096)),
+  deck: v.optional(v.literal(true)),
 });
 
 export interface OpenFile {
   root: WorkspaceRoot;
   path: string;
+  /** Set when `path` is a folder shown as one deck (decision 215); `""` is then the top. */
+  deck?: true | undefined;
 }
 
 function storage(): Storage | null {
@@ -181,14 +180,16 @@ export function rememberPersistRefused(at: number | null): void {
   write(PERSIST_KEY, at);
 }
 
-/** The workspace file this browser showed last, which a plain visit reopens. */
+/** The workspace file or folder deck this browser showed last, which a plain visit reopens. */
 export function rememberedFile(): OpenFile | null {
   const parsed = v.safeParse(OpenSchema, read(OPEN_KEY));
-  return parsed.success ? parsed.output : null;
+  if (!parsed.success) return null;
+  const { path, deck } = parsed.output;
+  return safeArchivePath(path) === path || (deck && path === "") ? parsed.output : null;
 }
 
 export function rememberFile(file: OpenFile | null): void {
-  write(OPEN_KEY, file === null ? null : { root: file.root, path: file.path });
+  write(OPEN_KEY, file && { root: file.root, path: file.path, deck: file.deck });
 }
 
 export function rememberedRoot(): WorkspaceRoot {

@@ -1,5 +1,6 @@
 import { m } from "../paraglide/messages.js";
 import { diagramGraph, type DiagramGraph } from "./diagramGraph";
+import { slideFonts } from "./measure";
 import type { DiagramEdge } from "./mermaid";
 import {
   normalizeTour,
@@ -69,7 +70,7 @@ export function createDiagramTour(
   const whenMeasurable = (): Promise<void> => {
     waiting ??= (async () => {
       await options.fitted;
-      await document.fonts.ready;
+      await slideFonts(svg);
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       measurable = true;
     })();
