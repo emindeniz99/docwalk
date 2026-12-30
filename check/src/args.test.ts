@@ -28,6 +28,21 @@ describe("parseArgs", () => {
     expect(parseArgs(["--strict=no", "a.md"])).toMatchObject({ kind: "error" });
   });
 
+  it("takes a list of accepted findings to read, to write or both (decision 262)", () => {
+    expect(parseArgs(["--accept", "ok.json", "a.md"])).toMatchObject({
+      options: { accept: "ok.json", files: ["a.md"] },
+    });
+    expect(parseArgs(["--write-accept=ok.json", "a.md"])).toMatchObject({
+      options: { writeAccept: "ok.json" },
+    });
+    expect(parseArgs(["--accept", "a.json", "--write-accept", "b.json", "a.md"])).toMatchObject({
+      options: { accept: "a.json", writeAccept: "b.json" },
+    });
+    // Without its file name the run would check the list as a document.
+    expect(parseArgs(["a.md", "--accept"])).toMatchObject({ kind: "error" });
+    expect(parseArgs(["a.md", "--write-accept"])).toMatchObject({ kind: "error" });
+  });
+
   it("takes the format, the slide level and the timeout", () => {
     expect(parseArgs(["--format", "github", "--level", "1,3", "--timeout", "120", "a.md"])).toEqual(
       {

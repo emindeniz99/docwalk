@@ -160,6 +160,54 @@ describe("formatJson", () => {
   });
 });
 
+describe("accepted findings (decision 262)", () => {
+  const [tall, flow] = flagged.findings;
+  const applied: FileResult = {
+    ...flagged,
+    findings: [flow!],
+    accepted: [tall!],
+    stale: [{ file: "docs/design.md", kind: "overflow-note", address: "old/1", note: "Gone: 3 px." }],
+  };
+  const clear: FileResult = { ...clean, accepted: [tall!], stale: [] };
+
+  it("counts them in the summary, prints none as an error, and names the stale ones", () => {
+    expect(formatText([applied, clear])).toBe(
+      [
+        "docs/design.md:40  error  diagram error  flow/1  This diagram could not be rendered: Parse error on line 2: A --> -------^",
+        "docs/design.md: 1 error, 1 accepted in 12 slides",
+        "docs/design.md: accepted finding no longer occurs: overflow note  old/1  Gone: 3 px.",
+        "docs/design.md: 2 images were not loaded, so their height was not measured",
+        "docs/clean.md: 1 accepted in 3 slides",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("annotates a stale entry as a notice, and no accepted finding", () => {
+    expect(formatGithub([applied, clear]).split("\n")).toEqual([
+      expect.stringMatching(/^::error /),
+      "::notice file=docs/design.md,title=docwalk-check::Accepted finding no longer occurs: overflow note at old/1: Gone: 3 px.",
+      expect.stringMatching(/^::notice .*images were not loaded/),
+      "",
+    ]);
+  });
+
+  it("carries the totals in the JSON form", () => {
+    expect(JSON.parse(formatJson([applied, clear]))).toMatchObject({
+      findings: 1,
+      errors: 1,
+      warnings: 0,
+      accepted: 2,
+      stale: 1,
+    });
+  });
+
+  it("does not fail the run for accepted or stale entries", () => {
+    expect(exitCode([clear], { strict: true })).toBe(0);
+    expect(exitCode([{ ...clear, stale: applied.stale }], { strict: true })).toBe(0);
+  });
+});
+
 describe("exitCode", () => {
   it("is 1 when any file has an error, and 0 when there are only warnings", () => {
     expect(exitCode([clean], { strict: false })).toBe(0);

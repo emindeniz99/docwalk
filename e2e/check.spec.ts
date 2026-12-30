@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { docLink } from "./helpers";
@@ -455,6 +455,56 @@ test("a document too long for a share link is still checked", async () => {
   const slides = Number(/^long\.md: no findings in (\d+) slides\n$/.exec(run.stdout)?.[1]);
   expect(slides).toBeGreaterThan(120);
   expect(run.code).toBe(0);
+});
+
+test("a list of accepted findings lets a known finding pass and nothing else", async () => {
+  // Why: a team adopts the check on a document it cannot fix today (decision 262): the run
+  // goes green, stays green through edits elsewhere, and still fails on a new finding.
+  const dir = fixture("design.md", FINDINGS_DOC);
+  const written = await check(["--write-accept", "ok.json", "design.md"], dir);
+  expect(written.stderr).toBe("");
+  expect(written.stdout).toBe("design.md: 4 accepted in 8 slides\n");
+  expect(written.code).toBe(0);
+  const list = readFileSync(`${dir}/ok.json`, "utf8");
+
+  // Lines above and between move every finding; the list holds no line number.
+  writeFileSync(
+    `${dir}/design.md`,
+    FINDINGS_DOC.replace("Fits on one slide.", "Fits on one slide.\n\nAnd so does this."),
+  );
+  const moved = await check(["--accept", "ok.json", "--strict", "design.md"], dir);
+  expect(moved.stdout).toBe("design.md: 4 accepted in 8 slides\n");
+  expect(moved.code).toBe(0);
+  // Reading a list does not change it.
+  expect(readFileSync(`${dir}/ok.json`, "utf8")).toBe(list);
+
+  // A fixed block is named stale, and a new finding fails the run.
+  const mended = FINDINGS_DOC.replace("  A -->\n", "  A --> B\n").replace(
+    "## Wide diagram",
+    "## New\n\n```mermaid\nflowchart LR\n  C -->\n```\n\n## Wide diagram",
+  );
+  writeFileSync(`${dir}/design.md`, mended);
+  const changed = await check(["--accept", "ok.json", "design.md"], dir);
+  const lines = changed.stdout.trimEnd().split("\n");
+  expect(lines[0]).toMatch(/^design\.md:\d+  error  diagram error  new\/1  /);
+  expect(lines[1]).toBe("design.md: 1 error, 3 accepted in 9 slides");
+  expect(lines[2]).toMatch(
+    /^design\.md: accepted finding no longer occurs: diagram error  broken-diagram\/1  /,
+  );
+  expect(lines).toHaveLength(3);
+  expect(changed.code).toBe(1);
+});
+
+test("a list that is missing or malformed is a broken run, not an empty list", async () => {
+  // Why: read as empty, a typo would fail every accepted finding, or pass none in silence.
+  const dir = fixture("clean.md", CLEAN_DOC);
+  writeFileSync(`${dir}/bad.json`, "{ not json");
+  for (const name of ["absent.json", "bad.json"]) {
+    const run = await check(["--accept", name, "clean.md"], dir);
+    expect(run.stdout).toBe("");
+    expect(run.stderr).toContain(name);
+    expect(run.code).toBe(2);
+  }
 });
 
 test("a path that cannot be read is a usage error, not a finding", async () => {
