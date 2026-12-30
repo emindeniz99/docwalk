@@ -62,6 +62,7 @@ import { useDocument } from "./shell/useDocument";
 import { useExitEscape } from "./shell/useExitEscape";
 import { useLazyDialog } from "./shell/useLazyDialog";
 import { useMediaQuery } from "./shell/useMediaQuery";
+import { usePaneFocus } from "./shell/usePaneFocus";
 import { usePhonePane } from "./shell/usePhonePane";
 import { useAgendaSlide, useSectionProgress, useSlideToneOn } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
@@ -660,6 +661,16 @@ export function App() {
       .catch(() => setNotice({ message: m.app_sign_in_storage(), tone: "error" }));
   }, [oauthClientId, setNotice]);
 
+  // A view chosen in the palette takes the keys; the view tabs keep them.
+  const focusPane = usePaneFocus(view);
+  const showFromPalette = useCallback(
+    (next: View) => {
+      show(next);
+      focusPane(next);
+    },
+    [show, focusPane],
+  );
+
   const commands = appCommands({
     present,
     presentMap,
@@ -677,7 +688,7 @@ export function App() {
     switchMapArrange,
     mapMoved,
     resetMapLayout: () => setMapResetOpen(true),
-    show,
+    show: showFromPalette,
     coarse,
     storedEditor,
     share,
@@ -1010,7 +1021,12 @@ export function App() {
           </section>
         )}
         {view === "document" && !follow && (
-          <section className="docwalk-document-pane" aria-label={m.app_document()}>
+          <section
+            // Takes focus when the palette opens this view, so the arrow keys scroll it.
+            tabIndex={-1}
+            className="docwalk-document-pane"
+            aria-label={m.app_document()}
+          >
             <DocumentView
               root={root}
               onRendered={comments.onDocumentRendered}
