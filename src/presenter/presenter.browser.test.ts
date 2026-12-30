@@ -292,8 +292,9 @@ describe("presenter view", () => {
     expect(caption(el, "docwalk-presenter-current")).toBe("Alpha (3)");
     expect(caption(el, "docwalk-presenter-next")).toBe("Alpha (4)");
     expect(none("docwalk-presenter-current")).toBe("");
-    const names = [...el.querySelectorAll('[role="option"] bdi')].map((o) => o.textContent);
-    expect(names).toEqual(["Notes", "Alpha", "Alpha", "Alpha", "Alpha", "Beta"]);
+    const names = () => [...el.querySelectorAll('[role="option"] bdi')].map((o) => o.textContent);
+    // The list has its last names once the whole document is built.
+    await expect.poll(names).toEqual(["Notes", "Alpha", "Alpha", "Alpha", "Alpha", "Beta"]);
 
     // A page it has is that page, not a later or an earlier one.
     await channel.deliver(state(`${alpha}/1`, addresses));
