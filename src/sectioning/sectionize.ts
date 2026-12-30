@@ -107,6 +107,9 @@ function findTitleHeading(root: Root): Heading | null {
   return headings.filter((h) => h.depth === 1).length === 1 ? first : null;
 }
 
+const isContent = (node?: RootContent) =>
+  node !== undefined && node.type !== "heading" && node.type !== "thematicBreak";
+
 /**
  * Pandoc's rule: the slide level is the highest heading level that is
  * followed immediately by content rather than by another heading
@@ -122,8 +125,6 @@ export function autoSlideLevel(
   let shown: HeadingDepth | null = null;
   let noted: HeadingDepth | null = null;
   const children = root.children;
-  const isContent = (node?: RootContent) =>
-    node !== undefined && node.type !== "heading" && node.type !== "thematicBreak";
   for (let i = 0; i < children.length; i++) {
     const node = children[i];
     if (node?.type !== "heading" || node === titleHeading) continue;
