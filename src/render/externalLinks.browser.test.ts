@@ -77,7 +77,7 @@ describe("a link to another site", () => {
     const links = [...host.querySelectorAll("a[href]")];
     expect(links.length).toBeGreaterThan(4);
     for (const link of links) {
-      expect(link.getAttribute("target"), link.getAttribute("href")!).toBeNull();
+      expect(link.getAttribute("target")).toBeNull();
       expect(described(link)).not.toContain("new tab");
     }
   });
