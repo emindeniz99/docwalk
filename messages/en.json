@@ -274,6 +274,7 @@
   "export_print_blocked": "This browser does not allow printing from here.",
   "export_print_view": "Print view",
   "export_rendering_slide": "Rendering slide {current} of {total}…",
+  "export_saving_images": "Saving the images…",
   "export_pdf_notes": "Print with speaker notes",
   "export_missing": "Some fonts or images did not arrive and were left out. Export again to retry.",
   "export_notes_label": "Speaker notes: {title}",

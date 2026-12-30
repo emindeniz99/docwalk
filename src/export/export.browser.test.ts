@@ -392,6 +392,56 @@ describe("exportPng", () => {
     expect(focusedHiddenLink).toBe(false);
   });
 
+  /** Counts the downloads the exporter starts, without starting any. */
+  const downloads = () => {
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    return names;
+  };
+
+  test("a cancel stops after the slide being drawn and saves none of the images", async () => {
+    // A half set of images is no export, so none is saved until the last one is drawn.
+    const saved = downloads();
+    const stop = new AbortController();
+    const drawn: number[] = [];
+    await expect(
+      exportPng(
+        { title: "T", slides: [slide("a", "A"), slide("b", "B"), slide("c", "C")], size: SIZE },
+        {
+          onSlide: (current) => {
+            drawn.push(current);
+            if (current === 2) stop.abort();
+          },
+          signal: stop.signal,
+          onSaving: () => expect.unreachable("nothing is left to save"),
+        },
+      ),
+    ).rejects.toThrow(/abort/i);
+    vi.restoreAllMocks();
+    expect(drawn).toEqual([1, 2]);
+    expect(saved).toEqual([]);
+    expect(document.querySelector(".docwalk-export-capture")).toBeNull();
+  });
+
+  test("the images are downloaded once all are drawn, and the caller hears when that starts", async () => {
+    const saved = downloads();
+    const events: string[] = [];
+    await exportPng(
+      { title: "T", slides: [slide("a", "A"), slide("b", "B")], size: SIZE },
+      {
+        onSlide: (current) => events.push(`slide ${current}, ${saved.length} saved`),
+        onSaving: () => events.push(`saving, ${saved.length} saved`),
+      },
+    );
+    vi.restoreAllMocks();
+    expect(events).toEqual(["slide 1, 0 saved", "slide 2, 0 saved", "saving, 0 saved"]);
+    expect(saved).toEqual(["1-a-1.png", "2-b-1.png"]);
+  });
+
   test("the capture's fetch filter refuses foreign and empty image URLs, the second line behind the slide prep", async () => {
     // Empty matters: a blocked image has no src, and "" resolves to the page itself.
     for (const url of ["https://images.example/a.png", "//images.example/a.png", "", "  "]) {

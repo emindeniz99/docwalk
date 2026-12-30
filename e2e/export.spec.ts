@@ -94,6 +94,30 @@ test("PNG images carry the slide number only once the reader asks for it (decisi
   expect(await inkAtTheEnd(page, await png())).toBeGreaterThan(20);
 });
 
+test("Cancel stops the PNG export after the slide being drawn and saves no image", async ({
+  page,
+}) => {
+  // The first slide waits for its picture, which holds the export still while Cancel is pressed.
+  await page.route("**/chart.png", async (route) => {
+    if (route.request().resourceType() !== "image") return new Promise<void>(() => undefined);
+    await route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"></svg>',
+    });
+  });
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await ready(page, docLink("## One\n\n![Chart](/chart.png)\n\n## Two\n\nB.\n"));
+  await exportAs(page, "Download PNG images");
+  const status = page.locator(".docwalk-export-status");
+  await expect(status).toHaveText("Rendering slide 1 of 2…");
+  await page.getByRole("button", { name: "Cancel export" }).click();
+  await expect(status).toHaveText("Export cancelled.", { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Cancel export" })).toHaveCount(0);
+  expect(downloads).toBe(0);
+});
+
 test("print fills a hidden print frame with every slide and opens the print dialog once", async ({
   page,
 }) => {

@@ -141,7 +141,7 @@ export function ExportMenu({
   ref,
 }: ExportMenuProps) {
   const [busy, setBusy] = useState(false);
-  // The running export when it can be stopped (decision 207): one file, saved only at the end.
+  // The running export while it can be stopped (decision 207): nothing is saved before the end.
   const [stoppable, setStoppable] = useState<AbortController | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -162,6 +162,12 @@ export function ExportMenu({
     const timer = window.setTimeout(() => setStatus({ text: "", fades: false }), STATUS_FADE_MS);
     return () => window.clearTimeout(timer);
   }, [status]);
+
+  // Cancel goes away, with the job or when saving starts; focus on it would fall to the page.
+  const endStoppable = () => {
+    if (cancelRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
+    setStoppable(null);
+  };
 
   // Each exporter loads when its item is picked, so the page builder and
   // modern-screenshot stay out of the first load (decision 43).
@@ -216,9 +222,15 @@ export function ExportMenu({
         sayDone(m.export_downloaded({ name }));
       } else {
         say(m.export_preparing_images());
+        setStoppable(stop);
         const { exportPng } = await loadCode(() => import("./png"));
         const files = await exportPng(options, {
           onSlide: (current, total) => say(m.export_rendering_slide({ current, total })),
+          signal: stop.signal,
+          onSaving: () => {
+            endStoppable();
+            say(m.export_saving_images());
+          },
         });
         sayDone(m.export_downloaded_png({ count: files.length }));
       }
@@ -230,9 +242,7 @@ export function ExportMenu({
         say(tellPartFailed(m.part_load_failed()) ? "" : m.part_load_failed());
       } else say(m.export_failed({ reason: message }));
     } finally {
-      // Cancel goes away with the job; focus on it would fall to the page.
-      if (cancelRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
-      setStoppable(null);
+      endStoppable();
       setBusy(false);
     }
   };

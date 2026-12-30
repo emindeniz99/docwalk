@@ -7,6 +7,7 @@ import "../styles.css";
 import { ExportMenu, STATUS_FADE_MS, type ExportMenuProps } from "./ExportMenu";
 import { downloadBlob } from "./download";
 import { exportHtml as buildHtml } from "./html";
+import { exportPng } from "./png";
 import { exportPptx } from "./pptx";
 import type { ExportOptions } from "./types";
 
@@ -16,6 +17,7 @@ vi.mock("./html", () => ({
   exportHtml: vi.fn<() => Promise<Blob>>(async () => new Blob(["<!doctype html>"])),
 }));
 vi.mock("./pptx", () => ({ exportPptx: vi.fn<typeof exportPptx>() }));
+vi.mock("./png", () => ({ exportPng: vi.fn<typeof exportPng>() }));
 vi.mock("./download", () => ({ downloadBlob: vi.fn<() => void>() }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -375,5 +377,59 @@ describe("Download PowerPoint (decision 207)", () => {
     await expect.poll(() => said(el)).toBe("Export failed: out of memory");
     expect(downloadBlob).not.toHaveBeenCalled();
     await expect.element(cancel()).not.toBeInTheDocument();
+  });
+});
+
+const downloadPng = async (el: HTMLElement) => {
+  await userEvent.click(trigger(el));
+  await userEvent.click(page.getByRole("menuitem", { name: "Download PNG images" }));
+};
+
+/** Cancel, reached from the keyboard: one stop after the Export button the menu gave focus back to. */
+async function focusCancel(el: HTMLElement) {
+  await expect.element(cancel()).toBeInTheDocument();
+  await expect.poll(() => document.activeElement).toBe(trigger(el));
+  await userEvent.keyboard("{Tab}");
+  expect(document.activeElement).toBe(cancel().element());
+}
+
+describe("cancelling Download PNG images", () => {
+  beforeEach(() => vi.mocked(exportPng).mockReset());
+
+  test("Cancel sits beside the progress; the export is stopped, said, and focus goes to Export", async () => {
+    vi.mocked(exportPng).mockImplementationOnce(async (_options, { onSlide, signal } = {}) => {
+      onSlide?.(2, 200);
+      return new Promise((_resolve, reject) =>
+        signal!.addEventListener("abort", () => reject(signal!.reason as Error)),
+      );
+    });
+    const el = mount();
+    await downloadPng(el);
+    await expect.poll(() => said(el)).toBe("Rendering slide 2 of 200…");
+    await focusCancel(el);
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => said(el)).toBe("Export cancelled.");
+    await expect.element(cancel()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger(el));
+  });
+
+  test("once the images are being saved there is no Cancel: some would be saved already", async () => {
+    let save = () => {};
+    let done = () => {};
+    vi.mocked(exportPng).mockImplementationOnce(async (_options, { onSaving } = {}) => {
+      save = () => onSaving?.();
+      await new Promise<void>((resolve) => (done = resolve));
+      return [];
+    });
+    const el = mount();
+    await downloadPng(el);
+    await focusCancel(el);
+    act(() => save());
+    await expect.element(cancel()).not.toBeInTheDocument();
+    expect(said(el)).toBe("Saving the images…");
+    // The button that had the focus is gone, so it would fall to the page.
+    expect(document.activeElement).toBe(trigger(el));
+    act(() => done());
+    await expect.poll(() => said(el)).toBe("Downloaded 0 PNG images.");
   });
 });

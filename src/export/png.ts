@@ -20,8 +20,15 @@ export interface PngFile {
 interface PngHooks {
   /** Called before each slide is rendered, with its 1-based number. */
   onSlide?: (current: number, total: number) => void;
-  /** Where each finished file goes; defaults to a browser download. */
+  /**
+   * Takes each file as it is drawn. Without it the files are downloaded, once all of them are
+   * drawn: a cancelled or failed export saves none.
+   */
   save?: (file: PngFile) => void | Promise<void>;
+  /** Stops after the slide being drawn; the promise rejects with its reason. */
+  signal?: AbortSignal;
+  /** Called when every slide is drawn and the downloads start, too late to stop them. */
+  onSaving?: () => void;
 }
 
 /**
@@ -129,15 +136,21 @@ export async function* slidePictures(
 }
 
 /** One PNG per slide, downloaded one after another as `<index>-<address-slug>.png`. */
-export async function exportPng(options: ExportOptions, hooks: PngHooks = {}): Promise<PngFile[]> {
+export async function exportPng(
+  options: ExportOptions,
+  { onSlide, save, signal, onSaving }: PngHooks = {},
+): Promise<PngFile[]> {
   const total = options.slides.length;
-  const save = hooks.save ?? ((file: PngFile) => downloadSequentially(file));
   const files: PngFile[] = [];
-  for await (const { slide, blob } of slidePictures(options, hooks.onSlide, true)) {
+  for await (const { slide, blob } of slidePictures(options, onSlide, true)) {
     const file = { name: slideFileName(files.length + 1, total, slide.address), blob };
     files.push(file);
-    await save(file);
+    await save?.(file);
+    signal?.throwIfAborted();
   }
+  if (save) return files;
+  onSaving?.();
+  for (const file of files) await downloadSequentially(file);
   return files;
 }
 
