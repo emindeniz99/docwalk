@@ -120,6 +120,7 @@ describe("a picture on a slide", () => {
     ["only a height, enlarged", '<img src="200x100.svg" height="200">', 400, 200],
     ["only a width", '<img src="2880x300.svg" width="3000">', 1152, 120],
     ["only a width that fits", '<img src="200x100.svg" width="100">', 100, 50],
+    ["a height of nothing", '<img src="200x100.svg" width="100" height="0">', 100, 0],
   ])("with %s in raw HTML keeps that shape", async (_, html, width, height) => {
     const pages = await pagesOf(`## P\n\n${html}\n`);
     expect(bodyOf(pages[0]!).clientWidth).toBe(1152);

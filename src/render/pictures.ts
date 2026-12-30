@@ -28,6 +28,8 @@ export function fitPicture(img: HTMLImageElement, loaded: HTMLImageElement = img
   if (img.getAttribute("width")?.includes("%")) return;
   const width = pixels(img, "width");
   const height = pixels(img, "height");
+  // A height of nothing stays nothing: a ratio with it would be ignored.
+  if (height === 0) return;
   const shown = width ?? (height === null ? naturalWidth : (height * naturalWidth) / naturalHeight);
   if (height !== null) {
     if (width === null) img.style.width = `${shown}px`;
