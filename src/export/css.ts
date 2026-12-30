@@ -176,12 +176,12 @@ async function fetchFont(url: URL, signal: AbortSignal): Promise<Blob | null> {
   }
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
+export function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.addEventListener("load", () => resolve(String(reader.result)));
     reader.addEventListener("error", () =>
-      reject(reader.error ?? new Error("Could not read font")),
+      reject(reader.error ?? new Error("Could not read the file")),
     );
     reader.readAsDataURL(blob);
   });

@@ -14,9 +14,10 @@ import type { ExportOptions } from "./types";
  * What the export menu works from. The exporters work from the paginated pages the audience
  * sees, as copies they may change. Each slide takes the saved marks drawn on its present text
  * (decision 105), unless left out. A section's speaker notes go on its last slide (decision
- * 114), for the job that asks. They come from the whole plan: a choice of sections (decision
- * 100) cuts the pages, and the comment above the first heading stays with the cover whatever
- * is chosen (decision 107). `exportDeck` runs one of the menu's jobs for the palette, through
+ * 114), for the job that asks. They come from the whole plan behind the slides on screen, which
+ * trails the editor until the deck is rebuilt: a choice of sections (decision 100) cuts the
+ * pages, and the comment above the first heading stays with the cover whatever is chosen
+ * (decision 107). `exportDeck` runs one of the menu's jobs for the palette, through
  * the `exportMenu` ref (decision 207).
  */
 export function useExportOptions({

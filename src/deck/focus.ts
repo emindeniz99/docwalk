@@ -3,6 +3,7 @@ import type { FocusViewKind } from "../annotate/mirrorTypes";
 import { requestSketch } from "../canvas/request";
 import { nodesInDiagram } from "../comments/diagramNodes";
 import { m } from "../paraglide/messages.js";
+import { openElsewhere } from "../render/externalLinks";
 import { BLOCKED_IMAGE_CLASS } from "../render/toHtml";
 import type { DiagramTour } from "./diagramTour";
 import { emitFocus } from "./focusEvents";
@@ -654,6 +655,8 @@ function cleanCopy<T extends HTMLElement>(origin: T): T {
       el.removeAttribute("href");
     }
   }
+  // The note's description went with the references above (decision 245).
+  openElsewhere(copy);
   return copy;
 }
 
@@ -815,8 +818,6 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
   };
   stage.addEventListener("pointerdown", onFingerDown);
   stage.addEventListener("pointermove", onFingerMove);
-  window.addEventListener("pointerup", onFingerUp);
-  window.addEventListener("pointercancel", onFingerUp);
   // The largest size that needs no sideways scroll and, above 1, no vertical scroll. A
   // line or column that is wider than the screen at FIT_MIN scrolls; smaller is not readable.
   const fit = () => {
@@ -849,7 +850,13 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
     },
     getScale: () => scale,
     zoomTo,
-    start: fit,
+    start() {
+      // Here, not above: a stage that throws while it is built is never disposed, so it
+      // must not have put anything on the window by then.
+      window.addEventListener("pointerup", onFingerUp);
+      window.addEventListener("pointercancel", onFingerUp);
+      fit();
+    },
     setTransform(view) {
       apply(fitted * view.scale);
       const { across, down } = reach();

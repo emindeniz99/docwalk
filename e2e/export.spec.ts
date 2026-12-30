@@ -65,6 +65,59 @@ test("PNG export downloads real PNG images of the slides", async ({ page }) => {
   expect([...bytes.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 });
 
+/** Pixels that are not white in the bottom padding of a PNG's end corner, where the number goes. */
+async function inkAtTheEnd(page: Page, png: Buffer) {
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const { data } = context.getImageData(bitmap.width - 400, bitmap.height - 64, 272, 64);
+    return data.filter((value, i) => i % 4 === 0 && value < 200).length;
+  }, png.toString("base64"));
+}
+
+test("PNG images carry the slide number only once the reader asks for it (decision 250)", async ({
+  page,
+}) => {
+  await ready(page, docLink("## One\n\nAlpha.\n"));
+  const png = async () => {
+    const download = page.waitForEvent("download");
+    await exportAs(page, "Download PNG images");
+    return readFile(await (await download).path());
+  };
+  expect(await inkAtTheEnd(page, await png())).toBe(0);
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Slide numbers on PNG images" }).click();
+  await page.keyboard.press("Escape");
+  expect(await inkAtTheEnd(page, await png())).toBeGreaterThan(20);
+});
+
+test("Cancel stops the PNG export after the slide being drawn and saves no image", async ({
+  page,
+}) => {
+  // The first slide waits for its picture, which holds the export still while Cancel is pressed.
+  await page.route("**/chart.png", async (route) => {
+    if (route.request().resourceType() !== "image") return new Promise<void>(() => undefined);
+    await route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"></svg>',
+    });
+  });
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await ready(page, docLink("## One\n\n![Chart](/chart.png)\n\n## Two\n\nB.\n"));
+  await exportAs(page, "Download PNG images");
+  const status = page.locator(".docwalk-export-status");
+  await expect(status).toHaveText("Rendering slide 1 of 2…");
+  await page.getByRole("button", { name: "Cancel export" }).click();
+  await expect(status).toHaveText("Export cancelled.", { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Cancel export" })).toHaveCount(0);
+  expect(downloads).toBe(0);
+});
+
 test("print fills a hidden print frame with every slide and opens the print dialog once", async ({
   page,
 }) => {

@@ -1,9 +1,11 @@
 import DOMPurify, { type Config } from "dompurify";
 import { isBoardAddress } from "../annotate/board";
 import { marksOverlay } from "../annotate/markSvg";
+import { SHOWN_PICTURE } from "../deck/controller";
 import { unmarkFocusTargets } from "../deck/focusTargets";
 import { inTime, unframeLoading } from "../deck/measure";
 import { rewriteCssUrls } from "./cssText";
+import { openHere } from "../render/externalLinks";
 import { m } from "../paraglide/messages.js";
 import {
   FORBIDDEN_MATH_ELEMENTS,
@@ -128,6 +130,7 @@ export function prepareSlide(el: HTMLElement, policy: ResourcePolicy): HTMLEleme
   for (const hidden of el.querySelectorAll("[hidden]")) hidden.remove();
   // Code, tables and images open in the focus view on a slide; a static page has none (decision 87).
   unmarkFocusTargets(el);
+  openHere(el);
   for (const host of el.querySelectorAll<HTMLElement>(".docwalk-diagram")) {
     for (const attr of ["tabindex", "role", "aria-label", "data-source"])
       host.removeAttribute(attr);
@@ -199,7 +202,10 @@ export function buildPage(
   page.setAttribute("aria-label", place ? m.export_page_label(place) : slide.title);
   page.style.width = `${options.size.width}px`;
   page.style.height = `${options.size.height}px`;
-  page.append(prepareSlide(slide.element, policy));
+  const content = prepareSlide(slide.element, policy);
+  // The policy has just taken its source: the file lacks a picture the deck shows.
+  if (content.querySelector(`img[${SHOWN_PICTURE}]:not([src])`)) options.onLeftOut?.();
+  page.append(content);
   if (footer && place) page.append(pageFooter(place, options));
   // Built from numbers (markSvg.ts) and sanitized with the page all the same.
   if (slide.marks?.length) page.append(marksOverlay(inert, slide.marks));
@@ -279,7 +285,7 @@ export function buildNotes(
  * shows the title whole, so it prints no footer; it still counts as slide 1,
  * as the deck's counter counts it (decisions 181, 188 and 195).
  */
-function isCoverPage(slide: ExportSlide): boolean {
+export function isCoverPage(slide: ExportSlide): boolean {
   const { kind, page = "1" } = slide.element.dataset;
   return kind === "cover" && page === "1";
 }
@@ -343,13 +349,18 @@ export function writeHead(doc: Document, title: string, css: string, csp?: strin
 
 /**
  * Waits until the images in `root` can be printed or captured. One that does
- * not come in time becomes a placeholder with its alt text, as a blocked image
- * is, and the answer is false (decision 221).
+ * not come in time, or that the deck shows and that fails here, becomes a
+ * placeholder with its alt text, as a blocked image is, and the answer is
+ * false (decision 221).
  */
 export async function imagesReady(root: HTMLElement): Promise<boolean> {
   const came = await Promise.all(
     [...root.querySelectorAll("img")].map(async (img) => {
-      if (await inTime(img.decode())) return true;
+      const ended = await inTime(img.decode());
+      // A broken picture that the deck shows as broken too is not missing.
+      const failed =
+        img.hasAttribute(SHOWN_PICTURE) && img.hasAttribute("src") && img.naturalWidth === 0;
+      if (ended && !failed) return true;
       img.removeAttribute("src");
       img.classList.add("docwalk-blocked-image");
       return false;

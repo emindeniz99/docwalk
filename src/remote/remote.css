@@ -136,6 +136,12 @@
   color: var(--dw-color-stage-note-ink);
 }
 
+/* A quiet line about the link itself, above the pad. */
+.docwalk-remote-note {
+  font-size: var(--dw-type-caption-size);
+  text-align: center;
+}
+
 /* Read by screen readers, not drawn. */
 .docwalk-remote-sr {
   position: absolute;

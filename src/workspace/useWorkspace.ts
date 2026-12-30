@@ -135,6 +135,8 @@ interface Baseline {
   key: string;
   text: string;
   lastModified: number | null;
+  /** The file's text with its own line breaks and byte order mark, held for the open file only. */
+  raw?: string | undefined;
   /** The disk text the user chose not to load ("Keep my edits"), if it differs from `text`. */
   declined?: string;
 }
@@ -453,9 +455,15 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     const handle = handleOf(src);
     if (!handle) return;
     const text = docRef.current?.markdown ?? "";
-    void lastModified(handle, src.path).then((lm) => {
+    void Promise.all([
+      lastModified(handle, src.path),
+      readText(handle, src.path).then(
+        (disk) => disk.raw,
+        () => undefined,
+      ),
+    ]).then(([lm, raw]) => {
       if (baselineRef.current?.key !== sourceKey) {
-        setBaseline({ key: sourceKey, text, lastModified: lm });
+        setBaseline({ key: sourceKey, text, raw, lastModified: lm });
       }
     });
   }, [sourceKey, handleOf, setBaseline]);
@@ -532,10 +540,10 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
               return { kind: "conflict" as const, disk: change.disk };
             }
           }
-          const lm = await saveText(opfs, path, job.text);
+          const saved = await saveText(opfs, path, job.text, known?.raw);
           // Still under the lock: the next tab, or the next write of this one, compares with this.
           if (baselineRef.current?.key === key) {
-            setBaseline({ key, text: job.text, lastModified: lm });
+            setBaseline({ key, text: job.text, ...saved });
           }
           return { kind: "written" as const, created };
         });
@@ -595,7 +603,12 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     const target: WorkspaceSource = { kind: "workspace", root: "opfs", path: sourcePath };
     // Switching files saves the previous one at once instead of dropping its last edits.
     if (pending.current && keyOf(pending.current.source) !== keyOf(target)) void flush();
-    if (markdown === undefined || markdown === baseText) return;
+    if (markdown === undefined) return;
+    if (markdown === baseText) {
+      // Undone before autosave: nothing is owed, and a closing page must not write the undone text.
+      pending.current = null;
+      return;
+    }
     pending.current = { source: target, text: markdown, base: baseText };
     const timer = setTimeout(() => void flush(), AUTOSAVE_MS);
     return () => clearTimeout(timer);
@@ -689,8 +702,10 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       }
     }
     try {
-      const lm = await saveText(handle, src.path, current.markdown);
-      setBaseline({ key: keyOf(src), text: current.markdown, lastModified: lm });
+      const last = baselineRef.current;
+      const before = last?.key === keyOf(src) ? last.raw : undefined;
+      const saved = await saveText(handle, src.path, current.markdown, before);
+      setBaseline({ key: keyOf(src), text: current.markdown, ...saved });
       setMissingKey(null);
       setFailed(false);
       return true;
@@ -743,14 +758,14 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       // Our own save, or a change that matches what is on screen: nothing to ask.
       if (disk.text === known.text || disk.text === current.markdown) {
         setHeldKey((k) => (k === key ? null : k));
-        setBaseline({ key, text: disk.text, lastModified: disk.lastModified });
+        setBaseline({ key, ...disk });
       } else if (current.markdown !== known.text) {
         const showing = dialogRef.current;
         if (showing && showing.kind !== "conflict") askAfterDialog.current = true;
         else setDialog({ kind: "conflict", path: src.path, disk });
       } else {
         setHeldKey((k) => (k === key ? null : k));
-        setBaseline({ key, text: disk.text, lastModified: disk.lastModified });
+        setBaseline({ key, ...disk });
         openDocument({ markdown: disk.text, source: src });
       }
     };
@@ -1003,9 +1018,10 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
       if (!next || !handle) return false;
       try {
         return await replaceOpen(async () => {
-          const { text, lastModified: lm } = await readText(handle, path);
+          const disk = await readText(handle, path);
+          const { text } = disk;
           return () => {
-            setBaseline({ key: keyOf(next), text, lastModified: lm });
+            setBaseline({ key: keyOf(next), ...disk });
             setHeldKey(null);
             setFailed(false);
             openDocument({ markdown: text, source: next });
@@ -1234,8 +1250,9 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
     ],
   );
 
+  /** `note` follows the report of a successful import, such as what a drop left unopened. */
   const importZip = useCallback(
-    async (file: File) => {
+    async (file: File, note: string | null = null) => {
       if (!active) return;
       try {
         const { MAX_ARCHIVE_BYTES, readArchive } = await import("./zip");
@@ -1278,9 +1295,13 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
           ) ?? contents.files[0]!;
         const count = contents.files.length;
         const report: Notice = {
-          message:
-            m.ws_imported({ count, target }) +
-            (contents.skipped > 0 ? ` ${m.ws_skipped({ count: contents.skipped })}` : ""),
+          message: [
+            m.ws_imported({ count, target }),
+            contents.skipped > 0 ? m.ws_skipped({ count: contents.skipped }) : null,
+            note,
+          ]
+            .filter(Boolean)
+            .join(" "),
           tone: "info",
         };
         setNotice(report);
@@ -1386,15 +1407,15 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
           openDocument(deckDocument(contents, folder.handle, where));
           return;
         }
-        const { text, lastModified: lm } = await readText(folder.handle, last.path);
+        const disk = await readText(folder.handle, last.path);
         const next: WorkspaceSource = {
           kind: "workspace",
           root: "folder",
           folder: folder.id,
           path: last.path,
         };
-        setBaseline({ key: keyOf(next), text, lastModified: lm });
-        openDocument({ markdown: text, source: next });
+        setBaseline({ key: keyOf(next), ...disk });
+        openDocument({ markdown: disk.text, source: next });
       } catch {
         // Moved or deleted since: the tree is there to pick another.
       }
@@ -1424,7 +1445,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
         // The edits that were waiting to be saved are the ones given up.
         pending.current = null;
         setHeldKey(null);
-        setBaseline({ key, text: open.disk.text, lastModified: open.disk.lastModified });
+        setBaseline({ key, ...open.disk });
         openDocument({ markdown: open.disk.text, source: src });
       } else {
         // Keep the edits unsaved, and stop asking about this version of the file.
@@ -1432,6 +1453,7 @@ export function useWorkspace({ inputs, enabled }: { inputs: WorkspaceInputs; ena
         setBaseline({
           key,
           text: known?.key === key ? known.text : open.disk.text,
+          raw: open.disk.raw,
           lastModified: open.disk.lastModified,
           declined: open.disk.text,
         });

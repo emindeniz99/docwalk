@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi 
 import { page, userEvent } from "vitest/browser";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
+import { FONT_TIMEOUT_MS } from "../deck/measure";
 import type { DocumentSource } from "../inputs/types";
 import { inlineFiles } from "./files";
 import { diagramHash, documentKey, sketchKey } from "./identity";
@@ -374,6 +375,40 @@ describe("when a sketch cannot be loaded or kept (decision 98)", () => {
     await sleep(800);
     expect(put.mock.calls.length).toBe(writes);
     expect(subtitle()).toContain("saved in this browser only");
+  });
+});
+
+describe("Excalifont that never arrives (decision 221)", () => {
+  // The conversion measures every label in Excalifont, so it waits for the font. A request
+  // that never answered held the dialog on "Converting…" for as long as it stayed open.
+  test("the diagram is converted in the fallback font after the deck's wait", async () => {
+    const load = document.fonts.load.bind(document.fonts);
+    const fonts = vi
+      .spyOn(document.fonts, "load")
+      .mockImplementation((font, text) =>
+        font.includes("Excalifont") ? new Promise<FontFace[]>(() => {}) : load(font, text),
+      );
+    // Only the timers: Excalidraw mounts and draws on animation frames as ever. They stay
+    // faked to the end, so the autosave's pause is not lost between two clocks; `vi.waitFor`
+    // moves them on at each try.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      mount();
+      await vi.waitFor(() => expect(fonts).toHaveBeenCalledWith("20px Excalifont"), {
+        timeout: 10_000,
+      });
+      await vi.advanceTimersByTimeAsync(FONT_TIMEOUT_MS);
+      await vi.waitFor(() => expect(document.querySelector(".docwalk-sketch-wait")).toBeNull(), {
+        timeout: 5000,
+      });
+      // Converted, not just given up on: the diagram's shapes are saved.
+      await vi.waitFor(
+        async () => expect((await loadSketch(key))?.elements.length ?? 0).toBeGreaterThan(1),
+        { timeout: 5000 },
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

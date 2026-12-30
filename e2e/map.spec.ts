@@ -1859,7 +1859,8 @@ test.describe("arranging frames by hand (decision 158)", () => {
       await page.getByRole("button", { name: "Arrange frames" }).click();
       await expect(mapRegion(page)).toHaveAttribute("data-arrange");
       await page.keyboard.press("ArrowRight");
-      expect(await left()).toBe("64px");
+      // The map draws a move on its next frame, which WebKit takes up to 100 ms for on CI.
+      await expect.poll(left).toBe("64px");
       await page.getByRole("radio", { name: "Document" }).click();
       await expect(mapRegion(page)).toHaveCount(0);
       await page.getByRole("radio", { name: "Map" }).click();

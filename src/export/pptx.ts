@@ -63,7 +63,7 @@ export async function exportPptx(
   }));
   for (const [path, xml] of pptxParts(options.title, slides)) add(path, strToU8(xml), 6);
   let index = 0;
-  for await (const { blob } of slidePictures(options, onSlide)) {
+  for await (const { blob } of slidePictures(options, onSlide, false, signal)) {
     add(picturePath(index++), new Uint8Array(await blob.arrayBuffer()), 1);
     signal?.throwIfAborted();
   }

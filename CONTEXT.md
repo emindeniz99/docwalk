@@ -202,6 +202,12 @@ going back from the first stays there. Viewer state in the link as
 `?loop=on` (241). Never "cycle" or "repeat". Code: `loop` in `Deck` and
 `ViewerUrlState`.
 
+**Advance on a timer**: while presenting, each slide stays a chosen number
+of seconds and the next one follows, until the last slide (or round, with
+the loop on). Viewer state in the link as `?advance=<seconds>` (251). The
+control that holds it is **Pause**, and **Resume** lets it go on. Never
+"auto-play". Code: `advance` in `ViewerUrlState`, `useAutoAdvance`.
+
 **Section progress mark**: "Section 3 of 8" in the presenting bar, numbered
 as on the agenda: it counts the chosen sections, never pages, and hides with
 the bar. On by default; the switch is this browser's (183). On a landscape
@@ -335,6 +341,7 @@ Add a row here before introducing a new one.
 | sketch                      | çizim                       |                                            |
 | laser                       | lazer                       |                                            |
 | loop                        | döngü                       | "sunum döngüsü" for the switch (241)       |
+| advance on a timer          | otomatik ilerleme           | "sn'de bir" for the chosen time (251)      |
 | whiteboard                  | beyaz tahta                 |                                            |
 | rectangle, ellipse          | dikdörtgen, elips           | drawing tools                              |
 | highlighter, line           | vurgulayıcı, çizgi          | drawing tools; "çizim" is a sketch         |

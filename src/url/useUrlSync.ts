@@ -20,6 +20,8 @@ export interface UrlSyncOptions {
    * `?sections=`.
    */
   sections?: readonly string[] | null | undefined;
+  /** Seconds per slide (decision 251). Left out by a page that does not manage it. */
+  advance?: number | null | undefined;
   /** Loop the deck (decision 241). Left out by a page that does not manage it. */
   loop?: boolean | undefined;
   /** Called once on mount when the URL carries a valid `?level=`. */
@@ -71,6 +73,11 @@ export function readInitialSections(): string[] | null {
 /** Whether the page was opened with `?loop=on` (decision 241); the app seeds its state from it. */
 export function readInitialLoop(): boolean {
   return currentState()?.loop ?? false;
+}
+
+/** The `?advance=` seconds the page was opened with, or `null` (decision 251). */
+export function readInitialAdvance(): number | null {
+  return currentState()?.advance ?? null;
 }
 
 /** The section of the slide address the page was opened with, or `null`; a link's frame lies in it (decision 153). */
@@ -140,6 +147,7 @@ export function useUrlSync({
   sections,
   frame,
   loop,
+  advance,
   onLevel,
   onView,
   onFrame,
@@ -185,6 +193,14 @@ export function useUrlSync({
     reflectedLoop.current = loop;
     if (loop !== undefined) replaceUrl({ loop });
   }, [loop]);
+
+  // The seconds per slide (decision 251), written like the loop.
+  const reflectedAdvance = useRef(advance);
+  useEffect(() => {
+    if (advance === reflectedAdvance.current) return;
+    reflectedAdvance.current = advance;
+    if (advance !== undefined) replaceUrl({ advance });
+  }, [advance]);
 
   // The choice of sections: written only when it changes, and compared by
   // content because the app may hand over a new array with the same ids.
