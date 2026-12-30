@@ -166,6 +166,14 @@ async function openInFolder(wired: { current: Wired | null }, name: string, path
   await vi.waitFor(() => expect(wired.current!.workspace.source?.path).toBe(path));
 }
 
+/** Waits until `find` finds something: `vi.waitFor` alone ends on null too. */
+const found = <T>(find: () => T | null | undefined): Promise<T> =>
+  vi.waitFor(() => {
+    const it = find();
+    if (!it) throw new Error("not in the page yet");
+    return it;
+  });
+
 const alertButton = (name: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(
     (b) => b.textContent === name,
@@ -438,8 +446,8 @@ describe("a form that needs the unsaved-changes question (review pass 2, finding
     await openInFolder(wired, "fa", "a.md");
     act(() => wired.current!.inputs.edit("# File A, edited\n"));
     act(() => wired.current!.workspace.setDialog({ kind: "new-file", dir: "" }));
-    const field = await vi.waitFor(() =>
-      document.querySelector<HTMLInputElement>("dialog input, [role=dialog] input")!,
+    const field = await found(() =>
+      document.querySelector<HTMLInputElement>("dialog input, [role=dialog] input"),
     );
     await userEvent.clear(field);
     await userEvent.type(field, "second{Enter}");
@@ -456,8 +464,8 @@ describe("New file takes a full name (review pass 2, finding 11)", () => {
     // used to be selected, and the default ".md" stayed after what they typed.
     const wired = await mount();
     act(() => wired.current!.workspace.setDialog({ kind: "new-file", dir }));
-    const field = await vi.waitFor(() =>
-      document.querySelector<HTMLInputElement>("[role=dialog] input")!,
+    const field = await found(() =>
+      document.querySelector<HTMLInputElement>("[role=dialog] input"),
     );
     await vi.waitFor(() => expect(document.activeElement).toBe(field));
     await userEvent.keyboard(`notes.md{Enter}`);
@@ -505,8 +513,8 @@ describe("focus after a dialog changes the tree (review pass 2, finding 10)", ()
 
     await userEvent.click(rowMenu("notes.md"));
     await userEvent.click(
-      await vi.waitFor(() =>
-        document.querySelector<HTMLElement>('[role="menuitem"][data-key="rename"]')!,
+      await found(() =>
+        document.querySelector<HTMLElement>('[role="menuitem"][data-key="rename"]'),
       ),
     );
     await vi.waitFor(() => expect(document.querySelector("[role=dialog] input")).not.toBeNull());
@@ -516,11 +524,11 @@ describe("focus after a dialog changes the tree (review pass 2, finding 10)", ()
 
     await userEvent.click(rowMenu("ideas.md"));
     await userEvent.click(
-      await vi.waitFor(() =>
-        document.querySelector<HTMLElement>('[role="menuitem"][data-key="delete"]')!,
+      await found(() =>
+        document.querySelector<HTMLElement>('[role="menuitem"][data-key="delete"]'),
       ),
     );
-    await userEvent.click(await vi.waitFor(() => alertButton("Delete")));
+    await userEvent.click(await found(() => alertButton("Delete")));
     await vi.waitFor(() => expect(row(`${dir}/ideas.md`)).toBeNull());
     await vi.waitFor(() => expect(document.activeElement).toBe(row(`${dir}/z.md`)));
   });

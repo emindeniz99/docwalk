@@ -1114,6 +1114,22 @@ smallest first; each needs a failing test before code:
   Since 2026-12-30 it loads its grammar first, as the cpp test does: with the
   grammar held for 6 s the old test failed and the new one passed. The failed
   run's own message was not kept, so the cause is likely, not proven.
+- Three flaky tests, fixed 2026-12-30 on
+  `feat/roadmap-round-3`. The first two were
+  forced by slowing the page's CPU (`Emulation.setCPUThrottlingRate`); no
+  log of the original failures was kept.
+  - `folderDeck.browser.test.ts`, "a folder with one Markdown file offers no
+    deck" (4 of 16 at 8 times slower, 0 of 16 after): React Aria draws the
+    file tree empty and adds its rows in a later task, and the test looked
+    for the row's button once.
+  - `presenter.browser.test.ts`, "brings forward the slide…" (6 of 6 at 14
+    times slower, 0 of 6 after) and "stops building…" (3 of 6, 0 of 6): a
+    poll of 1 s for the first preview, which takes longer on a slow machine.
+  - `src/map/layout.test.ts`, 2,000 frames under 50 ms: the clock counts
+    other processes too (49 of 60 calls over 50 ms beside 24 busy shells).
+    The budget is now the thread's processor time (0 of 60).
+  - Five waits in `useWorkspace.browser.test.ts` ended on null and so waited
+    for nothing; they now wait for the element.
 - Flaky candidate, found 2026-12-24: `e2e/editor-choice.spec.ts`, "a pick
   made in one tab switches the other open tab", on WebKit at load 18: Monaco
   was not up after the default 5 s in the second tab (0 of 4 when run again
