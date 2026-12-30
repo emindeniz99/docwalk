@@ -46,15 +46,15 @@ test("a click on a slide's link opens a new tab and the talk stays where it was"
 
 test("the full screen a new tab takes does not end the talk", async ({ page }) => {
   // The browser leaves full screen as it switches to the new tab, and docwalk took that for the
-  // presenter leaving: back in the talk's tab there was the editor. A headless browser keeps its
-  // full screen, so the test leaves it as a real one does.
+  // presenter leaving: back in the talk's tab there was the editor. Firefox and WebKit leave it
+  // here too; headless Chromium keeps it, so the test leaves it there.
   await ready(page, docLink(DOC));
   await page.getByRole("button", { name: "Present", exact: true }).click();
   await page.keyboard.press("PageDown");
   const full = () => page.evaluate(() => document.fullscreenElement !== null);
   await expect.poll(full).toBe(true);
   await follow(page, present(page).getByRole("link", { name: "the guide" }), "guide");
-  await page.evaluate(() => document.exitFullscreen());
+  if (test.info().project.name === "chromium") await page.evaluate(() => document.exitFullscreen());
   await expect.poll(full).toBe(false);
   await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "present");
   await expect(counter(page)).toHaveText("2 / 4");
