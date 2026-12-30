@@ -117,6 +117,13 @@ The first release.
   move to while presenting plays a soft tone that rises through the deck.
   Off by default; followers hear it only if they turn it on themselves. While
   you present the map, it plays on each change of frame.
+- Dark slides for a dim room: with More actions › Dark slides when presenting,
+  or Dark slides in the palette, presented slides, the presented map and
+  follow screens show light text on black, with pictures in their own colours.
+  Off by default; each follower decides for their own screen.
+- A fade between slides: with More actions › Fade between slides when
+  presenting, or Slide fade in the palette, each new slide fades in. Off by
+  default, and off while the system asks for reduced motion.
 - Loop the deck, for a screen in a lobby: with More actions › Loop the deck,
   or Loop the deck in the palette, going forward from the last slide shows
   the first. Off by default, and kept in the address as `?loop=on`. Going

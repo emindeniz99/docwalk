@@ -81,6 +81,10 @@ lists every settled design decision.
   present, low on the first slide and higher towards the last, for a
   presenter who cannot see the screen. It comes from the computer that shows
   the slides. Off by default.
+- More actions › Dark slides when presenting: light text on black for a dim
+  room, with pictures in their own colours. Fade between slides when
+  presenting fades each new slide in, unless your system asks for reduced
+  motion. Both are off by default, and each follower has their own switches.
 - Drawing: a pen (P), a see-through highlighter (H), an arrow (A), a
   straight line (S; Shift keeps it level, upright or at 45 degrees), a
   rectangle (R), an ellipse (C), an eraser (E) and a laser (L). W opens a whiteboard, a blank page over the

@@ -554,7 +554,7 @@ Later rounds:
   - A table row with eight or more wide pictures is still too wide, and says so
     (246).
 
-- Left open by the third round of 2026-12-30 (rows 253 to 272, on
+- Left open by the third round of 2026-12-30 (rows 253 to 274, on
   `feat/roadmap-round-3`; they wait for the owner):
   - The full end-to-end run on three engines has not happened on this branch.
     The tests ran on Chromium alone, so Firefox and WebKit are unverified for
@@ -579,6 +579,10 @@ Later rounds:
   - Right-to-left text (266, 267): nobody who reads Arabic or Hebrew has looked
     at it. A screen reader, an input method, a phone, and PNG and PowerPoint
     exports by eye are not verified.
+  - Dark slides (273): contrast and brightness filters are not built. Colour
+    emoji invert with the text. A real projector and the cost of the filter on
+    real graphics hardware are not verified.
+  - Slide fade (274): a View Transitions morph is not built.
 
 ## Next up
 

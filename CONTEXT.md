@@ -47,6 +47,11 @@ over. It is the window's own clock in `sessionStorage`, apart from the
 Elapsed clock that reads the bridge's `startedAt` (80). Code: `Countdown`,
 `src/presenter/pacing.ts`.
 
+**Dark slides**: the white slide shown inverted on screen, with pictures in
+their own colours, while presenting or following. Off by default; the switch
+is this browser's (273). A filter, not a second theme. Code: `useDarkSlides`,
+`data-dim`.
+
 **Diagnostic**: a visible warning that content does not fit or cannot be
 rendered. docwalk shows one instead of clipping or shrinking (19).
 
@@ -234,6 +239,11 @@ to and import from (55). The share link carries the same JSON.
 
 **Slide**: one screen in presentation mode, addressed as `<section-id>/<n>`
 (21).
+
+**Slide fade**: a blank of the slide's colour that clears from each new
+slide in 200 ms while presenting or following; the slide itself changes at
+once. Off by default; the switch is this browser's (274). Code:
+`useSlideFade`.
 
 **Slide overview**: the grid of every slide's thumbnail, opened with O or
 the grid button; Enter jumps to a slide. It replaces reveal.js's own

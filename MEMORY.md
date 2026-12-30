@@ -11,11 +11,11 @@ decks (215), front matter (217), loop (241) and the list of drafts (237) are
 on `main`, with the fixes of three bug hunts.
 
 `feat/roadmap-round-3` in the fork holds the round after rows 160 and 242 to 252:
-rows 253 to 272 are merged there, with no pull request. Two earlier pull requests
-(#24, #25) are open upstream. Still running for the round: task `small` (rows 275
-to 278), task `stage` (273 and 274) and the dependency updates. Its tests ran on
-Chromium alone; ROADMAP "Left open by the third round" lists what nobody has
-verified. Free numbers after it: 189, 193, 197 to 199, 236, 249, and 279 onward.
+rows 253 to 274 are merged there, with no pull request. Two earlier pull requests
+(#24, #25) are open upstream. Still to come in the round: task `small` (rows 275
+to 278) and the dependency updates. Its tests ran on Chromium alone; ROADMAP
+"Left open by the third round" lists what nobody has verified. Free numbers after
+it: 189, 193, 197 to 199, 236, 249, and 279 onward.
 Rows 152 to 169 are the map's range.
 
 Five branches are finished and wait for the owner's yes. `main` was merged
@@ -35,8 +35,8 @@ into each on 2026-12-24. Merge them one at a time, with CI on `main` between:
 
 Every row with the status "waits for the owner" is the lead's reading.
 Only the owner can do these: a swipe on a real phone, a `.pptx` in PowerPoint
-or Keynote, the v0.1.0 tag, and the npm packages. After that comes the next
-tier in `docs/feature-gaps.md` and "Left open by the third bug hunt" in
+or Keynote, the v0.1.0 tag, and the npm packages. After that come the open
+rows in `docs/feature-gaps.md` and "Left open by the third bug hunt" in
 ROADMAP.
 
 The project is public at github.com/emindeniz99/docwalk with the static
@@ -181,3 +181,4 @@ needs its own `node_modules` and a few pnpm settings (see Learnings, pnpm).
 - 2026-12-30: Third round, source lines (row 261): slides carry `data-docwalk-line` on each block (`src/render/sourceLine.ts`). Anything that replaces a block after the sanitizers (diagram host, display math) must copy it, and an export strips it (`prepareSlide`). A note about a too-small diagram picks it with `unreadable` (`src/deck/measure.ts`), the test the count uses (255). rehype-raw keeps positions and the second parse of `rehypeSettle` does not, so the line is an attribute written before the sanitizers with a per-render nonce, as task marks are. hast-util-sanitize compares URL schemes case-sensitively: `HTTPS://…` loses its `href` in a document too.
 - 2026-12-30: Third round, right-to-left text (rows 266, 267): Monaco 0.58 sets a line's direction through a decoration's `textDirection` alone. `dir="auto"` skips `bdi` and children with a `dir` of their own, so a wrapper around an isolated name stays left to right. An Arabic name followed by ", 1" takes the number to its far side: isolate the name. A display formula's host is a `div` and not a `pre`, so a rule for code does not reach it. The browser test page is 414 px wide, and Monaco finds no position for a point beyond it.
 - 2026-12-30: Third round, pictures and keys (rows 268 to 272): the page remembers click-loaded picture addresses for its whole life (`loadedPictures`, `src/render/toHtml.ts`), so a browser test that clicks a remote image needs an address of its own in that file. After `settled`, `data-docwalk-pinned="size"` with numeric `width` and `height` means a loaded picture whose author named no size, and `fillLonePictures` relies on it; a test about pins needs text beside its picture, or the picture is enlarged. Ctrl+P is "line up" on a Mac in both editors, so the print key takes ⌘ alone there. To stand in for a Mac in Chromium override `navigator.userAgentData`, `navigator.platform` and the user agent: CodeMirror reads `platform`, Monaco the user agent, docwalk `userAgentData`. A job that needs a lazy component's ref can mount a sibling inside the same `Suspense`, whose effect runs after the ref is attached (`PrintWhenReady`).
+- 2026-12-30: Third round, dark slides and the fade (rows 273, 274): a CSS filter cannot be undone on a child, because `invert(1) hue-rotate(180deg)` clips and a picture filtered back loses saturated colours. Filter with a `backdrop-filter` layer and put the pictures above it. That works only while nothing between them makes a stacking context (`opacity`, `transform`), so the fade animates a pseudo-element and not the slide's content.
