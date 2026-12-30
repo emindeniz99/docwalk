@@ -74,12 +74,13 @@ function spellOutMissing(page: HTMLElement): void {
  * passed in as `data:` URLs from the app's own origin, so the library never
  * reads stylesheets or fetches on its own, and the pictures the deck shows go
  * in the same way (decision 248). With `asFiles`, each image is a file of its
- * own (PNG images), with its own picture limit and, when asked, its number.
+ * own (PNG images), with its number when asked.
  */
 export async function* slidePictures(
   options: ExportOptions,
   onSlide?: PngHooks["onSlide"],
   asFiles = false,
+  signal?: AbortSignal,
 ): AsyncGenerator<{ slide: ExportSlide; blob: Blob }> {
   const total = options.slides.length;
   const text = options.slides.map((s) => s.element.textContent ?? "").join("\n");
@@ -95,11 +96,10 @@ export async function* slidePictures(
   // An image goes into other decks and its file name keeps its place (decision 181), so it has a
   // number only when asked for (250), and never the title.
   const places = slidePlaces(options.slides);
-  const pictures = pictureEmbedder(options);
+  const pictures = pictureEmbedder(options, { signal });
   try {
     for (const [i, slide] of options.slides.entries()) {
       onSlide?.(i + 1, total);
-      if (asFiles) pictures.newFile();
       await pictures.embed(slide.element);
       const footer = asFiles && options.numbers === true && !isCoverPage(slide);
       const place = places[i] ?? null;
@@ -142,7 +142,7 @@ export async function exportPng(
 ): Promise<PngFile[]> {
   const total = options.slides.length;
   const files: PngFile[] = [];
-  for await (const { slide, blob } of slidePictures(options, onSlide, true)) {
+  for await (const { slide, blob } of slidePictures(options, onSlide, true, signal)) {
     const file = { name: slideFileName(files.length + 1, total, slide.address), blob };
     files.push(file);
     await save?.(file);

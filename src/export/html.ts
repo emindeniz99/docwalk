@@ -32,8 +32,7 @@ export async function exportHtml(options: ExportOptions): Promise<Blob> {
     .map((r) => rewriteCssUrls(r.cssText, r.base, offline))
     .join("\n");
 
-  // Each use of a picture is a copy of it in the file.
-  const pictures = pictureEmbedder(options, { everyUse: true });
+  const pictures = pictureEmbedder(options, { inFile: true });
   for (const { element } of options.slides) await pictures.embed(element);
 
   const doc = document.implementation.createHTMLDocument("");

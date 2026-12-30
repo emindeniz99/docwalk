@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import "./export.css";
 import { SHOWN_PICTURE } from "../deck/controller";
 import { exportHtml } from "./html";
+import { pictureEmbedder } from "./pictures";
 import { exportPng } from "./png";
 import type { ExportOptions, ExportSlide } from "./types";
 
@@ -46,7 +47,7 @@ function deck(...slides: ExportSlide[]) {
   return { options, said };
 }
 
-type Answer = () => Response | Promise<Response>;
+type Answer = (init?: RequestInit) => Response | Promise<Response>;
 
 /** Answers the picture addresses in `pictures`; every other request is the browser's. */
 function serve(pictures: Record<string, Answer>) {
@@ -57,7 +58,7 @@ function serve(pictures: Record<string, Answer>) {
     const answer = pictures[url] ?? pictures[url.replace(location.origin, "")];
     if (!answer) return real(input, init);
     asked.push({ url, init });
-    return answer();
+    return answer(init);
   });
   return asked;
 }
@@ -145,18 +146,70 @@ describe("pictures in the HTML file (decision 248)", () => {
     expect(said).toEqual(["missing"]);
   });
 
-  test.each(["TimeoutError", "AbortError"])(
-    "a remote picture that ran out of time is one that did not arrive, reported as %s",
-    async (name) => {
-      // WebKit reports a timed-out read as aborted, and a reader there was told that exporting
-      // again changes nothing.
-      vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
-      serve({ [`${REMOTE}/slow.png`]: () => Promise.reject(new DOMException("late", name)) });
-      const { options, said } = deck(slide("a", shown(`${REMOTE}/slow.png`, "Slow")));
-      await exportHtml(options);
-      expect(new Set(said)).toEqual(new Set(["missing"]));
-    },
-  );
+  describe("a host that is slow or silent", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
+    });
+    afterEach(() => vi.useRealTimers());
+
+    /** A host that never answers; `name` is what the browser calls the read it gave up. */
+    const silent =
+      (name: string): Answer =>
+      (init) =>
+        new Promise((_resolve, reject) =>
+          init!.signal!.addEventListener("abort", () => reject(new DOMException("late", name))),
+        );
+
+    test.each(["TimeoutError", "AbortError"])(
+      "a remote picture that ran out of time is one that did not arrive, reported as %s",
+      async (name) => {
+        // WebKit reports a timed-out read as aborted, and a reader there was told that exporting
+        // again changes nothing.
+        serve({ [`${REMOTE}/slow.png`]: silent(name) });
+        const { options, said } = deck(slide("a", shown(`${REMOTE}/slow.png`, "Slow")));
+        const pictures = pictureEmbedder(options);
+        vi.advanceTimersByTime(5250);
+        await pictures.embed(options.slides[0]!.element);
+        expect(said).toEqual(["missing"]);
+      },
+    );
+
+    test("a large picture that keeps arriving is waited for, however long it takes", async () => {
+      // It took a slow line more than 5 s, so it was cut off, on every try the note asked for.
+      let body!: ReadableStreamDefaultController<Uint8Array>;
+      serve({
+        [`${REMOTE}/big.png`]: () =>
+          new Response(new ReadableStream({ start: (controller) => void (body = controller) })),
+      });
+      const { options, said } = deck(slide("a", shown(`${REMOTE}/big.png`, "Big")));
+      const pictures = pictureEmbedder(options);
+      const png = await red();
+      for (const part of [png.slice(0, 20), png.slice(20, 40), png.slice(40)]) {
+        vi.advanceTimersByTime(4000);
+        body.enqueue(part);
+        // Lets the reader take the part before the clock moves on.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      body.close();
+      const { element } = options.slides[0]!;
+      await pictures.embed(element);
+      expect(kinds([...element.querySelectorAll("img")])).toEqual(["data:image/png"]);
+      expect(said).toEqual([]);
+    });
+
+    test("a host that went away costs one wait, not one for each slide", async () => {
+      const names = ["a", "b", "c"];
+      const asked = serve(
+        Object.fromEntries(names.map((n) => [`${REMOTE}/${n}.png`, silent("TimeoutError")])),
+      );
+      const { options, said } = deck(...names.map((n) => slide(n, shown(`${REMOTE}/${n}.png`, n))));
+      const pictures = pictureEmbedder(options);
+      expect(asked).toHaveLength(3);
+      vi.advanceTimersByTime(5250);
+      for (const { element } of options.slides) await pictures.embed(element);
+      expect(said).toEqual(["missing", "missing", "missing"]);
+    });
+  });
 
   test("only raster types and SVG go in, and an SVG stays a picture, never markup", async () => {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script></svg>`;
@@ -174,6 +227,22 @@ describe("pictures in the HTML file (decision 248)", () => {
     expect(kinds(images)).toEqual(["data:image/svg+xml", "", "data:image/png"]);
     expect(text).not.toMatch(/<svg|<script/i);
     expect(said).toEqual(["left out"]);
+  });
+
+  test("a picture the deck shows goes in whatever its format: by its brands, else as its host calls it", async () => {
+    // Safari draws HEIC and JPEG XL, and some tools write AVIF under the general brand `mif1`.
+    const brands = (...names: string[]) => `\0\0\0\u0020ftyp${names[0]}\0\0\0\0${names.join("")}`;
+    serve({
+      "/a.avif": file(brands("mif1", "miaf", "avif"), "application/octet-stream"),
+      "/b.heic": file(brands("heic", "mif1"), "image/heic"),
+      "/c.jxl": file("\u0001\u0002", "Image/JXL; q=1"),
+    });
+    const { options, said } = deck(
+      slide("a", shown("/a.avif", "A") + shown("/b.heic", "B") + shown("/c.jxl", "C")),
+    );
+    const { images } = await htmlOf(options);
+    expect(kinds(images)).toEqual(["data:image/avif", "data:image/heic", "data:image/jxl"]);
+    expect(said).toEqual([]);
   });
 
   test("a file holds 25 MB of pictures: one that would pass it is left out and the next still tried", async () => {
@@ -255,18 +324,35 @@ describe("pictures in the PNG images (decision 248)", () => {
     expect(said).toEqual([]);
   });
 
-  test("each image is a file with the whole 25 MB, and counts a picture used twice once", async () => {
+  test("a cancel ends the reads too, since a large one can go on for minutes", async () => {
+    const asked = serve({
+      [`${REMOTE}/big.png`]: (init) =>
+        new Promise((_resolve, reject) =>
+          init!.signal!.addEventListener("abort", () => reject(new DOMException("", "AbortError"))),
+        ),
+    });
+    const { options } = deck(slide("a", shown(`${REMOTE}/big.png`, "Big")));
+    const stop = new AbortController();
+    let ended: boolean | undefined;
+    const onSlide = () => {
+      stop.abort();
+      ended = asked[0]!.init?.signal?.aborted;
+    };
+    await expect(exportPng(options, { onSlide, signal: stop.signal })).rejects.toThrow(/abort/i);
+    expect(ended).toBe(true);
+  });
+
+  test("the file limit is not theirs: each holds a drawing of the slide, not the pictures", async () => {
+    // Pictures of docwalk's own went missing from a PowerPoint file once they passed 25 MB.
     const big = await red(15_000_000);
     const asked = serve({ "/one.png": file(big), "/two.png": file(big) });
     const { options, said } = deck(
-      slide("a", shown("/one.png", "1") + shown("/one.png", "1 again")),
-      slide("b", shown("/two.png", "2")),
-      slide("c", shown("/one.png", "1") + shown("/two.png", "2")),
+      slide("a", shown("/one.png", "1") + shown("/two.png", "2")),
+      slide("b", shown("/one.png", "1 again")),
     );
     const data = "data:image/png";
-    // The third image would hold 30 MB.
-    expect(await captured(options)).toEqual([[data, data], [data], [data]]);
-    expect(said).toEqual(["left out"]);
+    expect(await captured(options)).toEqual([[data, data], [data]]);
+    expect(said).toEqual([]);
     expect(asked).toHaveLength(2);
   });
 });

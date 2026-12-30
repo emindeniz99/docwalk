@@ -37,9 +37,9 @@ The first release.
 - Export to PDF, a single self-contained HTML file, PowerPoint and PNG images.
   On a stalled connection an export waits 5 s for a font or an image, goes on
   without it and says so. The HTML file, PowerPoint and PNG images carry
-  the pictures the slides show, up to 25 MB for each file. A remote one is in
-  it once you have loaded it and if its host lets the page read it. A note
-  says when one is left out.
+  the pictures the slides show, an HTML file up to 25 MB of them. A remote one
+  is in it once you have loaded it and if its host lets the page read it. A
+  note says when one is left out.
 - Export › Slide numbers on PNG images writes `n / total` on each image. It
   is off by default. Cancel stops a PNG export, and no image is saved then:
   they download together once all are drawn.
