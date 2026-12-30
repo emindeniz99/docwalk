@@ -67,6 +67,9 @@ const TS = [
 
 describe("a TypeScript block gets GitHub's colours", () => {
   test("keywords, strings, comments and numbers each get their own colour", async () => {
+    // The grammar first, as for the languages below: this is the file's first TypeScript block,
+    // and a cold grammar on a busy machine can outlast the highlight wait.
+    await loadTokenizer(["typescript"]);
     const box = render(fence("ts", TS));
     await highlightCode(box);
     const code = box.querySelector("pre > code")!;
