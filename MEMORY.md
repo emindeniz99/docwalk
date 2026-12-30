@@ -9,9 +9,8 @@ significant work; prune past ~100 lines. One dated line per entry; rewrite
 2026-12-24: v1, the v2 workspace and agent work, map mode (136), folder
 decks (215), front matter (217), loop (241) and the list of drafts (237) are
 on `main`, with the fixes of three bug hunts. Rows 152 to 169 are the map's
-range; 189, 193, 197 to 199, 236 and 245 onward are free. On 2026-12-30 the
-contributor's fork added rows 160 and 242 to 244 and closed open items of
-ROADMAP; upstream does not have them yet.
+range; 189, 193, 197 to 199, 236 and 245 onward are free. On 2026-12-30 rows
+160 and 242 to 244 were added and open items of ROADMAP closed.
 
 Five branches are finished and wait for the owner's yes. `main` was merged
 into each on 2026-12-24. Merge them one at a time, with CI on `main` between:
