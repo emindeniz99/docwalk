@@ -4,7 +4,7 @@ import { inlineFonts, sameOriginRules } from "./css";
 import { downloadBlob } from "./download";
 import "./export.css";
 import { slideFileName } from "./filename";
-import { buildPage, imagesReady, sameOrigin, slidePlaces } from "./pages";
+import { buildPage, imagesReady, isCoverPage, sameOrigin, slidePlaces } from "./pages";
 import { pictureEmbedder } from "./pictures";
 import type { ExportOptions, ExportSlide } from "./types";
 
@@ -67,7 +67,7 @@ function spellOutMissing(page: HTMLElement): void {
  * passed in as `data:` URLs from the app's own origin, so the library never
  * reads stylesheets or fetches on its own, and the pictures the deck shows go
  * in the same way (decision 248). With `asFiles`, each image is a file of its
- * own (PNG images), with its own picture limit.
+ * own (PNG images), with its own picture limit and, when asked, its number.
  */
 export async function* slidePictures(
   options: ExportOptions,
@@ -85,7 +85,8 @@ export async function* slidePictures(
   // Links in the slide stay focusable under aria-hidden; inert keeps Tab out of the hidden copy.
   host.inert = true;
   document.body.append(host);
-  // No footer: an image goes into other decks, and its file name keeps its place (decision 181).
+  // An image goes into other decks and its file name keeps its place (decision 181), so it has a
+  // number only when asked for (250), and never the title.
   const places = slidePlaces(options.slides);
   const pictures = pictureEmbedder(options);
   try {
@@ -93,7 +94,11 @@ export async function* slidePictures(
       onSlide?.(i + 1, total);
       if (asFiles) pictures.newFile();
       await pictures.embed(slide.element);
-      const page = buildPage(document, slide, places[i] ?? null, options, sameOrigin);
+      const footer = asFiles && options.numbers === true && !isCoverPage(slide);
+      const place = places[i] ?? null;
+      const page = buildPage(document, slide, place, { ...options, footer: false }, sameOrigin, {
+        footer,
+      });
       host.replaceChildren(page);
       await slideFonts(page);
       if (!(await imagesReady(page))) options.onMissing?.();

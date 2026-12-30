@@ -266,6 +266,7 @@
   "export_page_label": "Slide {current} of {total}",
   "export_pdf": "Print or save as PDF",
   "export_png": "Download PNG images",
+  "export_png_numbers": "Slide numbers on PNG images",
   "export_pptx": "Download PowerPoint",
   "export_pptx_notes": "Download PowerPoint with speaker notes",
   "export_preparing_images": "Preparing images…",

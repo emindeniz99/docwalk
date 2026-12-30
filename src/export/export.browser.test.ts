@@ -9,7 +9,7 @@ import type { SavedStroke } from "../annotate/savedMarks";
 import { inlineFonts, sameOriginRules } from "./css";
 import { ExportMenu } from "./ExportMenu";
 import { EXPORT_CSP, exportHtml } from "./html";
-import { exportPng, refuseForeignImages, type PngFile } from "./png";
+import { exportPng, refuseForeignImages, slidePictures, type PngFile } from "./png";
 import { printDeck } from "./print";
 import { withBoardPages } from "./boardPages";
 import type { ExportOptions, ExportSlide } from "./types";
@@ -454,8 +454,11 @@ describe("ExportMenu", () => {
       () => null,
     );
     await userEvent.click(render(asked).querySelector<HTMLElement>(".docwalk-export-trigger")!);
-    // The footer's checkbox is always there (decision 181); the marks' is not.
-    expect(checkboxes().map((item) => item.textContent)).toEqual(["Title in footer"]);
+    // The footer's and the numbers' checkboxes are always there (181, 250); the marks' is not.
+    expect(checkboxes().map((item) => item.textContent)).toEqual([
+      "Title in footer",
+      "Slide numbers on PNG images",
+    ]);
     await userEvent.click(document.querySelector<HTMLElement>('[role="menuitem"]')!);
     expect(asked).toHaveBeenLastCalledWith(false, false);
   });
@@ -1070,6 +1073,98 @@ describe("page numbers and the footer (decision 181)", () => {
     expect(continuedShown).toBe("One · continued");
     const { doc } = await parseExport(deck(...slides));
     expect(outlineHeadings(doc)).toEqual(["One", "Detail", "Two"]);
+  });
+});
+
+/** The footer of each slide as it is captured: its texts, or null. */
+async function capturedFooters(options: ExportOptions) {
+  const seen: (string[] | null)[] = [];
+  const files = await exportPng(options, {
+    save: () => {
+      const footer = document.querySelector(".docwalk-export-capture .docwalk-export-footer");
+      seen.push(footer && [...footer.children].map((c) => c.textContent ?? ""));
+    },
+  });
+  return { seen, files };
+}
+
+/** How many pixels of a PNG differ from another in its bottom padding (64 px at 2x), and above it. */
+async function changed(a: Blob, b: Blob) {
+  const read = async (blob: Blob) => {
+    const bitmap = await createImageBitmap(blob);
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(bitmap, 0, 0);
+    return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+  };
+  const [first, second] = [await read(a), await read(b)];
+  const count = { padding: 0, above: 0 };
+  for (let i = 0; i < first.data.length; i += 4) {
+    if (first.data[i] === second.data[i]) continue;
+    const y = Math.floor(i / 4 / first.width);
+    count[y >= first.height - 64 ? "padding" : "above"]++;
+  }
+  return count;
+}
+
+describe("slide numbers on PNG images (decision 250)", () => {
+  /** A cover, a slide and a section's whiteboard. */
+  function talk(): ExportOptions {
+    const cover = slide("talk", "Talk");
+    cover.element.dataset["kind"] = "cover";
+    const board: SavedStroke[] = [{ tool: "rect", color: "primary", points: [320, 512, 800, 900] }];
+    return deck(...withBoardPages([cover, slide("a", "One")], (id) => (id === "a" ? board : [])));
+  }
+
+  test("asked for, each image carries n / total as the print view writes it, and never the title", async () => {
+    // The cover has none and still counts; a whiteboard is no slide (181, 188). "Title in footer"
+    // is for paper and the HTML file.
+    const { seen, files } = await capturedFooters({ ...talk(), numbers: true, footer: true });
+    expect(seen).toEqual([null, ["2 / 2"], null]);
+    expect(files).toHaveLength(3);
+  });
+
+  test("the number is drawn in the slide's bottom padding, so it covers no content", async () => {
+    const options = deck(slide("a", "One"));
+    const [plain] = await exportPng(options, { save: () => undefined });
+    const [numbered] = await exportPng({ ...options, numbers: true }, { save: () => undefined });
+    const { padding, above } = await changed(plain!.blob, numbered!.blob);
+    expect(padding).toBeGreaterThan(50);
+    expect(above).toBe(0);
+  });
+
+  test("it stands where the print view puts it, in the same type and colour", async () => {
+    let seen: Record<string, boolean> = {};
+    await exportPng(
+      { ...deck(slide("a", "One")), numbers: true },
+      {
+        save: () => {
+          const host = document.querySelector(".docwalk-export-capture")!;
+          const body = host.querySelector(".docwalk-slide-body")!.getBoundingClientRect();
+          const number = host.querySelector(".docwalk-export-number")!;
+          const box = number.getBoundingClientRect();
+          const probe = document.createElement("span");
+          probe.style.color = "var(--dw-color-slide-muted)";
+          probe.style.fontSize = "var(--dw-type-caption-size)";
+          host.append(probe);
+          const style = getComputedStyle(number);
+          seen = {
+            belowBody: box.top >= body.bottom,
+            atItsEnd: box.right === body.right,
+            color: style.color === getComputedStyle(probe).color,
+            size: style.fontSize === getComputedStyle(probe).fontSize,
+          };
+        },
+      },
+    );
+    expect(seen).toEqual({ belowBody: true, atItsEnd: true, color: true, size: true });
+  });
+
+  test("PowerPoint pictures carry none, since PowerPoint numbers its own slides (207)", async () => {
+    const footers: number[] = [];
+    for await (const _ of slidePictures({ ...deck(slide("a", "One")), numbers: true }))
+      footers.push(document.querySelectorAll(".docwalk-export-capture footer").length);
+    expect(footers).toEqual([0]);
   });
 });
 

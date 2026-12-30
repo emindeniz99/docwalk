@@ -266,6 +266,7 @@
   "export_page_label": "Slayt {current}/{total}",
   "export_pdf": "Yazdır veya PDF olarak kaydet",
   "export_png": "PNG görselleri olarak indir",
+  "export_png_numbers": "PNG görsellerinde slayt numarası",
   "export_pptx": "PowerPoint olarak indir",
   "export_pptx_notes": "Konuşmacı notlarıyla PowerPoint olarak indir",
   "export_preparing_images": "Görseller hazırlanıyor…",
