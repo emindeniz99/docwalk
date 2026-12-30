@@ -26,6 +26,7 @@ import { m } from "../paraglide/messages.js";
 import { useLoadRemoteImages } from "../render/remoteImages";
 import { QuietTooltipTrigger } from "../shell/QuietTooltipTrigger";
 import type { Notice } from "../shell/useDocument";
+import { useFrameTone } from "../shell/slideTone";
 import { useExitEscape } from "../shell/useExitEscape";
 import type { Section, SectionPlan } from "../sectioning/sectionize";
 import {
@@ -203,6 +204,11 @@ export interface MapViewProps {
    * again when it leaves.
    */
   presenting?: MapPresenting;
+  /**
+   * Whether this browser's slide tone is switched on (decisions 209 and 257): while the
+   * map is presented, each new current frame plays it. A follow screen's map is given none.
+   */
+  tone?: boolean;
   /**
    * What the app puts at the start of that bar: a phone's outline button, so
    * a narrow screen has one bar above the map, not two (decision 178).
@@ -526,6 +532,8 @@ function mountMap(
   onLaser: (on: boolean) => void,
   follow: { onRoam: (roaming: boolean) => void } | null,
   onArrange: (on: boolean) => void,
+  /** The current frame changed to the one at `index` of `total` frames (decision 257). */
+  onTurn: (index: number, total: number) => void,
   layout: {
     /** Stores the places for the map's frames `ids` after frame `id` moved, at once. */
     save: (id: string, places: ReadonlyMap<string, Place>, ids: ReadonlySet<string>) => void;
@@ -756,6 +764,8 @@ function mountMap(
     return next;
   };
 
+  /** The current frame changed: its place among the map's frames, for the tone (decision 257). */
+  const turn = (id: string) => onTurn(order.indexOf(id), order.length);
   const titleOf = (id: string): string => mapSections.find((s) => s.id === id)?.title ?? "";
 
   /** Says the current frame's title and place, politely (decision 145). */
@@ -810,7 +820,10 @@ function mountMap(
     if (currentFrame !== null) handle?.frames.get(currentFrame)?.removeAttribute("aria-current");
     currentFrame = id;
     handle?.frames.get(id)?.setAttribute("aria-current", "true");
-    if (changed && say) announce(id);
+    if (changed && say) {
+      announce(id);
+      turn(id);
+    }
     // A follower's map moves no deck: the presenter's section stays `deckCurrent` (decision 150).
     const section =
       report && !follow ? sectionForFrame(deckSections, mapSections, id, deckLevels) : null;
@@ -1588,6 +1601,7 @@ function mountMap(
       });
       handle = current;
       // The current frame stays current across an edit while it is on the map.
+      const before = currentFrame;
       let jump: string | null = null;
       if (camera) {
         let kept =
@@ -1602,7 +1616,11 @@ function mountMap(
           jump = followed;
         }
         currentFrame = null;
-        if (kept !== null) mark(kept, { say: false, report: false });
+        if (kept !== null) {
+          mark(kept, { say: false, report: false });
+          // A rebuild that keeps the frame is no change; one that loses it is (decision 257).
+          if (before !== null && kept !== before) turn(kept);
+        }
       }
       // Placed and shown at once from the heights the frames have now (decision 144):
       // never the previous render's, and never waiting on a slow image or chunk.
@@ -1951,6 +1969,7 @@ export default function MapView({
   follow = false,
   presenting,
   barStart,
+  tone = false,
   layoutKey = null,
   layoutUnidentified = false,
   arrange = false,
@@ -1974,6 +1993,8 @@ export default function MapView({
   );
   const askLaser = useEffectEvent((on: boolean) => onLaserChange?.(on));
   const askArrange = useEffectEvent((on: boolean) => onArrangeChange?.(on));
+  const frameTone = useFrameTone(tone && (presenting?.on ?? false));
+  const reportTurn = useEffectEvent((index: number, total: number) => frameTone(index, total));
   // Frames at a stored place (decision 158): the bar's Reset shows while there are any.
   const [moved, setMoved] = useState(0);
   const reportMoved = useEffectEvent((count: number) => {
@@ -2061,6 +2082,7 @@ export default function MapView({
       (on) => askLaser(on),
       follow ? { onRoam: setRoaming } : null,
       (on) => askArrange(on),
+      (index, total) => reportTurn(index, total),
       { save: saveLayout, moved: (count) => reportMoved(count) },
     );
     controller.current = map;

@@ -395,7 +395,8 @@ export function App() {
     view === "present" && progressOn && current
       ? progress.numbers.get(current.sectionId)
       : undefined;
-  // The slide tone (decision 209): while slides are presented or followed, never for the map.
+  // The slide tone (decision 209): while slides are presented or followed. The presented map
+  // plays it for its frames (decision 257).
   const slideTone = useSlideToneOn();
   useSlideTone(controller, slideTone && (view === "present" || (follow && !followMap)));
   // reveal.js lays out on window resize, so nudge it when the deck comes back.
@@ -1140,6 +1141,7 @@ export function App() {
               onCurrent={onMapCurrent}
               onFrame={onMapFrame}
               openFrame={linkFrame}
+              tone={slideTone}
               laser={mapLaser}
               onLaserChange={switchMapLaser}
               arrange={mapArrange}
