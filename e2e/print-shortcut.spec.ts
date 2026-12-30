@@ -95,8 +95,7 @@ test("a press while the deck is still being built prints once, when it is ready"
   page,
 }) => {
   // The picture holds the deck back (decision 211) until it arrives.
-  let release: () => void = () => {};
-  const held = new Promise<void>((resolve) => (release = resolve));
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route("**/held.png", async (route) => {
     await held;
     await route.fulfill({

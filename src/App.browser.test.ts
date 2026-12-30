@@ -461,6 +461,35 @@ describe("the whiteboard in the app (decision 110)", () => {
 
 // The editor follows the cursor with the preview, and after an edit the deck is rebuilt 250 ms
 // later. A link followed in between was undone by the rebuild: the new deck went to the cursor.
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+/** Types a new section at the end, with the cursor left in it, and waits for no rebuild. */
+async function addSection(el: HTMLElement) {
+  await expect.poll(() => el.querySelector(".cm-editor"), { timeout: 20_000 }).not.toBeNull();
+  const view = EditorView.findFromDOM(el.querySelector<HTMLElement>(".cm-editor")!)!;
+  // On "Beta.", so the cursor has a section before the edit.
+  view.dispatch({ selection: { anchor: view.state.doc.length - 1 } });
+  await expect.poll(() => address(el)).toBe("second-point/1");
+  const added = "\n## Third point\n\nGamma.";
+  const end = view.state.doc.length;
+  view.dispatch({
+    changes: { from: end, insert: added },
+    selection: { anchor: end + added.length },
+  });
+  // One frame for React to take the edit in; the deck is rebuilt only after its delay.
+  await frame();
+  await frame();
+  expect(option(el, "Third point")).toBeUndefined();
+  return view;
+}
+
+/** The new deck is on screen, and what follows its arrival has run. */
+async function rebuilt(el: HTMLElement) {
+  await expect.poll(() => option(el, "Third point"), { timeout: 20_000 }).toBeDefined();
+  await frame();
+  await frame();
+}
+
 describe("an address asked for while the deck is rebuilt (decision 272)", () => {
   const LINKED =
     "# Shell checks\n\n## First point\n\nAlpha.\n\n## Second point\n\n[to the first](#first-point)\n\nBeta.\n";
@@ -474,35 +503,6 @@ describe("an address asked for while the deck is rebuilt (decision 272)", () => 
   });
 
   afterEach(() => history.replaceState(history.state, "", location.pathname + location.search));
-
-  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-
-  /** Types a new section at the end, with the cursor left in it, and waits for no rebuild. */
-  async function addSection(el: HTMLElement) {
-    await expect.poll(() => el.querySelector(".cm-editor"), { timeout: 20_000 }).not.toBeNull();
-    const view = EditorView.findFromDOM(el.querySelector<HTMLElement>(".cm-editor")!)!;
-    // On "Beta.", so the cursor has a section before the edit.
-    view.dispatch({ selection: { anchor: view.state.doc.length - 1 } });
-    await expect.poll(() => address(el)).toBe("second-point/1");
-    const added = "\n## Third point\n\nGamma.";
-    const end = view.state.doc.length;
-    view.dispatch({
-      changes: { from: end, insert: added },
-      selection: { anchor: end + added.length },
-    });
-    // One frame for React to take the edit in; the deck is rebuilt only after its delay.
-    await frame();
-    await frame();
-    expect(option(el, "Third point")).toBeUndefined();
-    return view;
-  }
-
-  /** The new deck is on screen, and what follows its arrival has run. */
-  async function rebuilt(el: HTMLElement) {
-    await expect.poll(() => option(el, "Third point"), { timeout: 20_000 }).toBeDefined();
-    await frame();
-    await frame();
-  }
 
   const asked: [string, (el: HTMLElement) => void][] = [
     [

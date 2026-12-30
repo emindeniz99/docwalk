@@ -132,14 +132,14 @@ describe("share dialog", () => {
   });
 });
 
-describe("sharing a choice of sections (decision 271)", () => {
-  const onlyChosen = () =>
-    [...dialog().querySelectorAll("label")].find((l) =>
-      l.textContent?.includes("Only the chosen sections"),
-    );
-  const box = () => onlyChosen()?.querySelector("input") ?? null;
-  const search = () => new URL(input().value).search;
+const onlyChosen = () =>
+  [...dialog().querySelectorAll("label")].find((l) =>
+    l.textContent?.includes("Only the chosen sections"),
+  );
+const box = () => onlyChosen()?.querySelector("input") ?? null;
+const search = () => new URL(input().value).search;
 
+describe("sharing a choice of sections (decision 271)", () => {
   test("offers to keep the choice in the link, on by default, and says the text is all there", async () => {
     await open("# Hi", { kind: "paste" }, ["one", "two"]);
     expect(box()!.checked).toBe(true);
