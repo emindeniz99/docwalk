@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { BLOCKED_IMAGE_CLASS, BLOCKED_IMAGE_SRC } from "./toHtml";
+import { BLOCKED_IMAGE_CLASS, BLOCKED_IMAGE_SRC, loadedPictures } from "./toHtml";
 
 /**
  * The viewer's side of the remote-image gate (decision 33): a blocked image
@@ -26,13 +26,19 @@ export function loadBlockedImage(img: HTMLImageElement): boolean {
   return true;
 }
 
+/** Hears each picture the reader loads under a root. */
+type OnLoaded = (img: HTMLImageElement) => void;
+
 /** Loads the blocked image an event landed on, if any, and returns it. */
-function loadFromEvent(event: Event): HTMLImageElement | null {
+function loadFromEvent(event: Event, onLoaded?: OnLoaded): HTMLImageElement | null {
   const img =
     event.target instanceof Element
       ? event.target.closest<HTMLImageElement>(`img.${BLOCKED_IMAGE_CLASS}`)
       : null;
   if (!img || !loadBlockedImage(img)) return null;
+  // The reader asked for this address: later builds show it too (decision 268).
+  loadedPictures.add(img.src);
+  onLoaded?.(img);
   // The first activation only loads: it must not follow a surrounding link
   // or reach reveal.js, which reads Space as "next slide".
   event.preventDefault();
@@ -40,9 +46,9 @@ function loadFromEvent(event: Event): HTMLImageElement | null {
   return img;
 }
 
-function loadFromKey(event: KeyboardEvent): void {
+function loadFromKey(event: KeyboardEvent, onLoaded?: OnLoaded): void {
   if (event.key !== "Enter" && event.key !== " ") return;
-  const img = loadFromEvent(event);
+  const img = loadFromEvent(event, onLoaded);
   // No button any more, and still the keyboard's place, or it fell back to the page. Once the
   // image is here it is a tab stop again (`markFocusTarget`).
   if (!img) return;
@@ -51,12 +57,14 @@ function loadFromKey(event: KeyboardEvent): void {
 }
 
 /** Click, Enter or Space on a blocked image under `root` loads it. Returns the cleanup. */
-export function enableClickToLoad(root: HTMLElement): () => void {
-  root.addEventListener("click", loadFromEvent);
-  root.addEventListener("keydown", loadFromKey);
+export function enableClickToLoad(root: HTMLElement, onLoaded?: OnLoaded): () => void {
+  const click = (event: Event) => void loadFromEvent(event, onLoaded);
+  const key = (event: KeyboardEvent) => loadFromKey(event, onLoaded);
+  root.addEventListener("click", click);
+  root.addEventListener("keydown", key);
   return () => {
-    root.removeEventListener("click", loadFromEvent);
-    root.removeEventListener("keydown", loadFromKey);
+    root.removeEventListener("click", click);
+    root.removeEventListener("keydown", key);
   };
 }
 

@@ -40,6 +40,13 @@ const BLOCKED_IMAGE_FRAME_CLASS = "docwalk-blocked-frame";
  */
 export const BLOCKED_IMAGE_SRC = "data-docwalk-src";
 
+/**
+ * The exact https addresses the reader loaded with a click, Enter or Space (decision 268): the
+ * gate lets these through in every later build of this page. In memory only. Never stored, never
+ * in a link, the room or a message, so a follower and the presenter window ask for themselves.
+ */
+export const loadedPictures = new Set<string>();
+
 export interface HtmlOptions {
   /** Load remote images directly (the "always load images" setting). Default: blocked. */
   loadRemoteImages?: boolean;
@@ -203,6 +210,10 @@ function rehypeBlockRemoteImages(options: HtmlOptions = {}) {
       if (typeof src !== "string") return;
       const remote = remoteImageUrl(src);
       if (remote === null) return;
+      if (loadedPictures.has(remote)) {
+        node.properties["src"] = remote;
+        return;
+      }
       node.properties[BLOCKED_IMAGE_SRC] = remote;
       delete node.properties["src"];
       const classes = Array.isArray(node.properties["className"])

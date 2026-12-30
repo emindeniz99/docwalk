@@ -19,12 +19,18 @@ import { BLOCKED_IMAGE_CLASS } from "./toHtml";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// `.invalid` never resolves, so loading one of these contacts nobody.
-const REMOTE = "https://images.invalid/chart.png";
+// `.invalid` never resolves, so loading one of these contacts nobody. The page remembers what a
+// reader loaded (decision 268), so each test has addresses of its own.
+let count = 0;
+let REMOTE = "";
+let OTHER = "";
 
 let root: Root | null = null;
 
 beforeEach(() => {
+  count++;
+  REMOTE = `https://images.invalid/chart-${count}.png`;
+  OTHER = `https://images.invalid/other-${count}.png`;
   localStorage.clear();
   setLoadRemoteImages(false);
 });
@@ -170,6 +176,72 @@ describe("a blocked image reads as a placeholder that offers to load", () => {
     const { body } = blocked();
     const img = prepareSlide(body, offline).querySelector("img") as HTMLImageElement;
     expect(visibleText(img.parentElement as HTMLElement, "::after")).not.toContain("Load image");
+  });
+});
+
+describe("a picture the reader loaded stays loaded (decision 268)", () => {
+  const two = () => `## Img\n\n![Chart](${REMOTE})\n\n![Other](${OTHER})\n`;
+  const images = (body: ParentNode) => [...body.querySelectorAll("img")];
+  const isBlocked = (img: HTMLImageElement) =>
+    img.classList.contains(BLOCKED_IMAGE_CLASS) && !img.hasAttribute("src");
+
+  test("a later build shows that address unblocked, and no other", async () => {
+    const { img } = blocked(two());
+    await userEvent.click(img);
+    const [chart, other] = images(slideBody(two()));
+    expect(chart!.getAttribute("src")).toBe(REMOTE);
+    expect(isBlocked(chart!)).toBe(false);
+    expect(chart!.hasAttribute("role")).toBe(false);
+    expect(chart!.closest(".docwalk-blocked-frame")).toBeNull();
+    expect(isBlocked(other!)).toBe(true);
+  });
+
+  test("the document view shows it too", async () => {
+    const { img } = blocked();
+    await userEvent.click(img);
+    const view = render(h(DocumentView, { root: parseMarkdown(`![Chart](${REMOTE})\n`) }));
+    expect(view.querySelector("img")?.getAttribute("src")).toBe(REMOTE);
+  });
+
+  test.each(["{Enter}", " "])("loaded with %j counts as with a click", async (key) => {
+    const { img } = blocked();
+    img.focus();
+    await userEvent.keyboard(key);
+    expect(isBlocked(slideBody(`![Chart](${REMOTE})\n`).querySelector("img")!)).toBe(false);
+  });
+
+  test("an address that no reader loaded stays blocked, whatever set its src", () => {
+    // Only a click, Enter or Space counts: a script that loads one image is not the reader.
+    const { img } = blocked();
+    loadBlockedImage(img);
+    expect(isBlocked(slideBody(`![Chart](${REMOTE})\n`).querySelector("img")!)).toBe(true);
+  });
+
+  test("a protocol-relative source that the reader loaded is the same address later", async () => {
+    const relative = REMOTE.slice("https:".length);
+    const { img } = blocked(`![Chart](${relative})\n`);
+    await userEvent.click(img);
+    expect(slideBody(`![Chart](${relative})\n`).querySelector("img")?.getAttribute("src")).toBe(
+      REMOTE,
+    );
+  });
+
+  test("a <picture> keeps no remote source that the reader did not load", async () => {
+    const markdown = `<picture><source srcset="${OTHER}"><img src="${REMOTE}" alt="Chart"></picture>\n`;
+    const { img } = blocked(markdown);
+    await userEvent.click(img);
+    const again = slideBody(markdown);
+    expect(again.querySelector("img")?.getAttribute("src")).toBe(REMOTE);
+    expect(again.querySelector("source")?.hasAttribute("srcset")).toBe(false);
+  });
+
+  test("the memory is in the page alone: nothing is stored", async () => {
+    const { img } = blocked();
+    await userEvent.click(img);
+    for (const storage of [localStorage, sessionStorage]) {
+      expect(JSON.stringify({ ...storage })).not.toContain("images.invalid");
+    }
+    expect(location.href).not.toContain("images.invalid");
   });
 });
 

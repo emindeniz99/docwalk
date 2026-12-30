@@ -196,12 +196,18 @@ export async function slideFonts(root: ParentNode & Node, onLate?: () => void): 
 }
 
 /**
- * Images that a view stopped waiting for, by address (decision 223): the image once one
- * has come, and `null` until then. A later build waits for none of them again, and one
- * that has come gives its size, so each can ask for one new build and no more.
+ * Images that a view stopped waiting for, or that the reader loaded with a click, by address
+ * (decisions 223 and 268): the image once one has come, and `null` until then. A later build
+ * waits for none of them again, and one that has come gives its size, so each can ask for one
+ * new build and no more.
  */
 const lateImages = new Map<string, HTMLImageElement | null>();
 const addressOf = (img: HTMLImageElement) => img.currentSrc || img.src;
+
+/** An image that came after a click: the build it asks for takes its size from it (decision 268). */
+export function imageArrived(img: HTMLImageElement): void {
+  lateImages.set(addressOf(img), img);
+}
 
 /** Each image's wait, so that its time runs from the first call and not once per slide. */
 const imageWaits = new WeakMap<HTMLImageElement, Promise<boolean>>();
