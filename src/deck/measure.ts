@@ -1,6 +1,7 @@
 import { m } from "../paraglide/messages.js";
 import { MATH_DISPLAY_CLASS } from "../render/math";
 import { fitPicture } from "../render/pictures";
+import { SHRUNK_LABEL } from "./svgOnly";
 
 /** Pixels of overflow ignored, so sub-pixel rounding never raises a diagnostic. */
 export const OVERFLOW_TOLERANCE_PX = 4;
@@ -19,7 +20,7 @@ export interface SlideMeasurement {
   code: Overflow[];
   /** Overflow of each display equation, in document order. A block scrolls its own equation (decision 101), so the body check alone misses one wider than the slide. */
   math: Overflow[];
-  /** Diagrams scaled below `READABLE_SCALE` to fit the slide. */
+  /** Diagrams with text too small to read, scaled to fit the slide (`tooSmallDiagrams`). */
   tooSmall: number;
   overflows: boolean;
 }
@@ -29,6 +30,8 @@ export interface SlideMeasurement {
  * read from across a room. A design choice, not a sourced standard.
  */
 const READABLE_SCALE = 0.65;
+/** The same limit for a label that was set smaller than Mermaid's 16 px (decision 255). */
+const READABLE_PX = 16 * READABLE_SCALE;
 
 /** Share of the slide body a diagram may take, so the text around it stays on the slide. */
 const DIAGRAM_HEIGHT_SHARE = 0.6;
@@ -42,11 +45,20 @@ function overflowOf(el: HTMLElement): Overflow {
   };
 }
 
-/** Diagrams under `root` that `fitDiagrams` scaled below `READABLE_SCALE`. Needs no layout. */
+function unreadable(host: HTMLElement): boolean {
+  const scale = Number(host.dataset["scale"] ?? 1);
+  if (scale < READABLE_SCALE) return true;
+  return [...host.querySelectorAll(`[${SHRUNK_LABEL}]`)].some(
+    (label) => Number(label.getAttribute(SHRUNK_LABEL)) * scale < READABLE_PX,
+  );
+}
+
+/**
+ * Diagrams under `root` that `fitDiagrams` scaled below `READABLE_SCALE`, and those with a
+ * label that was set smaller to fit its box and now shows below `READABLE_PX`. Needs no layout.
+ */
 export function tooSmallDiagrams(root: ParentNode): number {
-  return [...root.querySelectorAll<HTMLElement>(".docwalk-diagram")].filter(
-    (h) => Number(h.dataset["scale"] ?? 1) < READABLE_SCALE,
-  ).length;
+  return [...root.querySelectorAll<HTMLElement>(".docwalk-diagram")].filter(unreadable).length;
 }
 
 const clipped = (o: Overflow) => o.x > 0 || o.y > 0;
