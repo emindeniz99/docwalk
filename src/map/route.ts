@@ -4,9 +4,9 @@
  * positions and the keyboard's zoom step. Pure functions on plain data, so
  * the unit tests run without a DOM; the view composes them.
  *
- * Every input may be degenerate: an empty map, an id no longer on the map, a
- * broken line, a NaN camera, a pane of 0 by 0. No function throws, and none
- * returns a non-finite camera.
+ * The map may be empty, an id may no longer be on it and the pane may be 0 by
+ * 0. No function throws. Cameras are finite with a scale above 0: every one
+ * comes out of camera.ts's `clamp` or from here.
  */
 
 import type { Section } from "../sectioning/sectionize";
@@ -142,26 +142,20 @@ export function frameForSection(
   return line === undefined ? null : holder(mapSections, line);
 }
 
-/** Progress held to 0..1; NaN arrives (1). */
+/** Progress held to 0..1. */
 function progress(t: number): number {
-  return Number.isNaN(t) ? 1 : Math.min(1, Math.max(0, t));
+  return Math.min(1, Math.max(0, t));
 }
 
 /**
  * Ease in and out (a cubic): 0 at 0, 1 at 1, 0.5 at 0.5, never decreasing.
- * Progress outside 0..1 is held to it and NaN reads as 1, so a late or broken
- * clock lands the move. The view calls `tween(from, to, ease(elapsed / MOVE_MS), pane)`.
+ * Progress outside 0..1 is held to it, so a late frame lands the move. The
+ * view calls `tween(from, to, ease(elapsed / MOVE_MS), pane)`.
  */
 export function ease(t: number): number {
   const u = progress(t);
   return u < 0.5 ? 4 * u * u * u : 1 - (2 - 2 * u) ** 3 / 2;
 }
-
-const sound = (c: Camera) =>
-  Number.isFinite(c.x) && Number.isFinite(c.y) && Number.isFinite(c.scale) && c.scale > 0;
-
-/** A pane length's half: a broken or negative length is 0. */
-const half = (v: number) => (Number.isFinite(v) && v > 0 ? v / 2 : 0);
 
 /**
  * The camera at progress `t` of the move from `from` to `to` (decision 145):
@@ -173,23 +167,14 @@ const half = (v: number) => (Number.isFinite(v) && v > 0 ? v / 2 : 0);
  *   xy(t)    = c - m(t) * scale(t)
  *
  * with the scale held between the two ends against rounding. `t` is held to
- * 0..1 (NaN arrives); 0 gives `from` and 1 gives `to`, exactly. A broken field
- * or a non-positive scale at either end gives `to`, a broken field in it read
- * as camera.ts reads one (x or y 0, scale 1); so does an in-between camera
- * that would not be finite. A broken or negative pane length counts as 0.
+ * 0..1; 0 gives `from` and 1 gives `to`, exactly.
  */
 export function tween(from: Camera, to: Camera, t: number, pane: Size): Camera {
-  const end: Camera = {
-    x: Number.isFinite(to.x) ? to.x : 0,
-    y: Number.isFinite(to.y) ? to.y : 0,
-    scale: Number.isFinite(to.scale) && to.scale > 0 ? to.scale : 1,
-  };
-  if (!sound(from) || !sound(to)) return end;
   const u = progress(t);
-  if (u === 0) return { x: from.x, y: from.y, scale: from.scale };
-  if (u === 1) return end;
-  const cx = half(pane.width);
-  const cy = half(pane.height);
+  if (u === 0) return from;
+  if (u === 1) return to;
+  const cx = pane.width / 2;
+  const cy = pane.height / 2;
   const lo = Math.min(from.scale, to.scale);
   const hi = Math.max(from.scale, to.scale);
   const scale = Math.min(hi, Math.max(lo, from.scale * (to.scale / from.scale) ** u));
@@ -197,12 +182,11 @@ export function tween(from: Camera, to: Camera, t: number, pane: Size): Camera {
   const m0y = (cy - from.y) / from.scale;
   const m1x = (cx - to.x) / to.scale;
   const m1y = (cy - to.y) / to.scale;
-  const camera = {
+  return {
     x: cx - (m0x + (m1x - m0x) * u) * scale,
     y: cy - (m0y + (m1y - m0y) * u) * scale,
     scale,
   };
-  return sound(camera) ? camera : end;
 }
 
 /**
@@ -218,5 +202,5 @@ export function zoomStep(
   pane: Size,
 ): Camera {
   const factor = direction === "in" ? ZOOM_STEP : 1 / ZOOM_STEP;
-  return zoomAt(camera, factor, { x: half(pane.width), y: half(pane.height) }, bounds, pane);
+  return zoomAt(camera, factor, { x: pane.width / 2, y: pane.height / 2 }, bounds, pane);
 }
