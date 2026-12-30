@@ -462,6 +462,14 @@ export function App() {
     [linkStandIn, controller],
   );
 
+  // A section the reader chose in the shell or in the address while the map shows: the map
+  // moves to its frame even when the deck is already on it (decisions 148 and 258).
+  const [mapRequest, setMapRequest] = useState<MapRequest | null>(null);
+  const requestMap = useCallback(
+    (sectionId: string) => setMapRequest((last) => ({ sectionId, seq: (last?.seq ?? 0) + 1 })),
+    [],
+  );
+
   useUrlSync({
     // A follower shows the presenter's slide (RemoteFollower), never one the URL or a rebuild remembers.
     controller: follow ? null : controller,
@@ -474,6 +482,9 @@ export function App() {
     // Written only for a frame the address alone would not open; left alone until the map reports one.
     frame: follow || mapFrame === null ? undefined : mapFrame.head ? null : mapFrame.frame,
     onFrame: setLinkFrame,
+    onAddress: (address) => {
+      if (view === "map") requestMap(address.split("/")[0] ?? "");
+    },
     onLevel: setLevel,
     // Present needs a user gesture for fullscreen, so a link can open edit, document or map only.
     onView: (v) => {
@@ -590,9 +601,6 @@ export function App() {
     leaveMap,
   });
 
-  // A section the reader chose in the shell while the map shows: the map moves to
-  // its frame even when the deck is already on it (decision 148).
-  const [mapRequest, setMapRequest] = useState<MapRequest | null>(null);
   if (mapLaser && (view !== "map" || follow)) setMapLaser(false);
   if (mapArrange && (view !== "map" || follow || mapPresented)) setMapArrange(false);
   if (mapMoved > 0 && view !== "map") setMapMoved(0);
@@ -614,8 +622,7 @@ export function App() {
         // A reader stays in the reading view, which scrolls to the section. The map
         // moves to the chosen section's frame, unless the choice was its own.
         const sectionId = address.split("/")[0] ?? "";
-        if (view === "map" && !fromMap)
-          setMapRequest((last) => ({ sectionId, seq: (last?.seq ?? 0) + 1 }));
+        if (view === "map" && !fromMap) requestMap(sectionId);
         setDocumentTarget({ anchor: sectionAnchor(plan, sectionId) });
         setOutlineOpen(false);
         return;
@@ -625,7 +632,7 @@ export function App() {
       setRevealLine(null);
       if (line) requestAnimationFrame(() => setRevealLine(line));
     },
-    [controller, inputs.openedId, onBrowse, view, plan, sectionLines, setOutlineOpen],
+    [controller, inputs.openedId, onBrowse, view, plan, sectionLines, setOutlineOpen, requestMap],
   );
   const goTo = useCallback((address: string) => goToAddress(address, false), [goToAddress]);
 

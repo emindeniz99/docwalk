@@ -718,6 +718,24 @@ test.describe("the route through the sample", () => {
       await expect.poll(() => inPane(page, head)).toBe(true);
     });
 
+    test("an address edited by hand to the section the deck is on moves the map to its head (decision 258)", async ({
+      page,
+    }) => {
+      // The deck does not move, so nothing but the hand edit itself can tell the map.
+      await openAt(page, "/?view=map&frame=non-goals#goals-and-non-goals/1", "non-goals");
+      await page.evaluate(() => {
+        location.hash = "goals-and-non-goals";
+      });
+      await expect(current(page)).toHaveAttribute("data-map-frame", "goals-and-non-goals");
+      // An address the deck has no section for moves nothing.
+      await page.evaluate(() => {
+        location.hash = "no-such-section";
+      });
+      await mapRegion(page).focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(current(page)).toHaveAttribute("data-map-frame", "goals");
+    });
+
     test("a ### frame sets the address to its section's first page (148)", async ({ page }) => {
       // Pages come from measured pagination, so the map names the section, and
       // the deck goes to its first page, whichever page the frame's text is on.
