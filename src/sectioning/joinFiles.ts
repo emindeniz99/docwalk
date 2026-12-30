@@ -1,6 +1,6 @@
 import type { Definition, FootnoteDefinition, Heading, Root, RootContent } from "mdast";
 import { visit } from "unist-util-visit";
-import { fileAnchor, fileMark, markedFile } from "./fileAnchors";
+import { deckMark, fileAnchor, fileMark, markedFile } from "./fileAnchors";
 import { frontMatter } from "./frontMatter";
 import { onlyComments } from "./notes";
 import {
@@ -59,7 +59,8 @@ interface Part {
 
 const SEPARATOR = "\n\n---\n\n";
 
-export function joinFiles(files: readonly SourceFile[]): JoinedFiles {
+/** `name` is the folder's, the deck's title wherever its text goes (decision 265). */
+export function joinFiles(files: readonly SourceFile[], name = ""): JoinedFiles {
   const parts = files.map(parsePart);
   const label = freshLabels(files);
   const ids = headingIds({
@@ -99,6 +100,8 @@ export function joinFiles(files: readonly SourceFile[]): JoinedFiles {
     markdown += text;
     line += text.match(/\r\n|\r|\n/g)?.length ?? 0;
   };
+  const named = deckMark(name);
+  if (named) append(`${named}\n\n`);
   for (const [i, { file, root, from, title }] of parts.entries()) {
     if (i > 0) append(SEPARATOR);
     append(`${fileMark(fileAnchor(file.name))}\n\n`);

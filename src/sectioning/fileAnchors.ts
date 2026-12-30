@@ -22,6 +22,32 @@ const MARK = new RegExp(`^<!-- docwalk:file ([~${LETTERS}]{1,80}) -->$`, "u");
 /** The comment that says which file the text after it is from. */
 export const fileMark = (file: string): string => `<!-- docwalk:file ${file} -->`;
 
+/** Longest name of a deck, in code points, that its text carries. */
+const MAX_TITLE = 100;
+const DECK = /^<!-- docwalk:deck ([^>\r\n]+) -->$/;
+
+/**
+ * The comment at the head of a folder deck's text that names the folder (decision 265). A follower
+ * and a share link have that text alone, and title the deck after it. `null` for an empty name.
+ * `>` would end the comment and `%` marks what was taken out, so both are written as in an address.
+ */
+export function deckMark(name: string): string | null {
+  const title = [...name].slice(0, MAX_TITLE).join("").trim();
+  if (title === "") return null;
+  return `<!-- docwalk:deck ${title.replace(/[%>\p{Cc}]/gu, encodeURIComponent)} -->`;
+}
+
+/** The name `deckMark` carries, or `null` for any other node. */
+export function markedDeck(node: RootContent | undefined): string | null {
+  const written = node?.type === "html" ? (DECK.exec(node.value)?.[1] ?? null) : null;
+  if (written === null) return null;
+  try {
+    return decodeURIComponent(written);
+  } catch {
+    return written;
+  }
+}
+
 /** The file `fileMark` names, or `null` for any other node. */
 export function markedFile(node: RootContent): string | null {
   return node.type === "html" ? (MARK.exec(node.value)?.[1] ?? null) : null;

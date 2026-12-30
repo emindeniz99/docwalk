@@ -4,6 +4,7 @@ import { toString } from "mdast-util-to-string";
 import { visit } from "unist-util-visit";
 import { describe, expect, test } from "vitest";
 import { documentHtml, nodesToHtml } from "../render/toHtml";
+import { documentTitle } from "../shell/documentTitle";
 import { formatViewerUrl, parseViewerUrl } from "../url/state";
 import { fileAnchor, markedFile } from "./fileAnchors";
 import { joinFiles, type SourceFile } from "./joinFiles";
@@ -400,6 +401,48 @@ describe("links the deck must follow or leave alone", () => {
     );
     expect(titles(d)).toEqual(["A", "The title", "S"]);
     expect(links(d.root)[0]).toEqual(["b", "#b~the-title"]);
+  });
+});
+
+describe("the deck's name (decision 265)", () => {
+  // A follower and a share link have the text alone, so the folder's name travels in it.
+  const files = [nygard(1, "Record decisions"), nygard(2, "Use Postgres")];
+  const titled = (markdown: string) => {
+    const root = parseMarkdown(markdown);
+    return documentTitle(root, sectionize(root, joinFiles(files).levels));
+  };
+  const shown = (name: string) => [...name].slice(0, 100).join("").trim();
+
+  test("titles the deck wherever the text goes, and without one the first file does", () => {
+    expect(titled(joinFiles(files, "adr").markdown)).toBe("adr");
+    expect(titled(joinFiles(files).markdown)).toBe("1. Record decisions");
+    expect(titled(joinFiles(files, "  ").markdown)).toBe("1. Record decisions");
+  });
+
+  test("changes no slide, address, note, file start or rendered word", () => {
+    const [plain, named] = [joinFiles(files), joinFiles(files, "adr")];
+    expect(named.markdown.replace(/^<!-- docwalk:deck adr -->\r?\n\r?\n/, "")).toBe(plain.markdown);
+    expect(named.lines).toEqual(plain.lines.map((line) => line + 2));
+    const slides = (markdown: string) => {
+      const root = parseMarkdown(markdown);
+      const plan = sectionize(root, plain.levels);
+      return [plan.sections.map((s) => [s.id, s.title]), [...speakerNotes(plan)], documentHtml(root)];
+    };
+    expect(slides(named.markdown)).toEqual(slides(plain.markdown));
+  });
+
+  test("any name arrives as it is, however long, and stays a comment", () => {
+    const names = fc.string({ unit: "grapheme", minLength: 1, maxLength: 150 });
+    const hostile = ["a --> b", "x--!>y", "100% sure", "%3E", "<!-- c -->", "two\r\nlines", "Tasarım"];
+    fc.assert(
+      fc.property(fc.oneof(names, fc.constantFrom(...hostile)), (name) => {
+        fc.pre(shown(name) !== "");
+        const { markdown } = joinFiles(files, name);
+        expect(titled(markdown)).toBe(shown(name));
+        const [mark, next] = parseMarkdown(markdown).children;
+        expect([mark!.type, next!.type]).toEqual(["html", "html"]);
+      }),
+    );
   });
 });
 
