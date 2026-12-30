@@ -450,6 +450,9 @@ describe("comments on selected words (decision 208)", () => {
   test("500 quotes that are nowhere in a large text stop searching it at the cap", () => {
     // The largest document a link opens and 500 such quotes blocked the page for 11 seconds.
     const index = withText("a".repeat(1_000_000));
+    // Mutation testing counts every step of the search, which took this past its 30 s: there a
+    // tenth of the cap is spent.
+    if (process.env["INSTRUMENTED"]) index.budget!.left /= 10;
     const lost = Array.from({ length: 500 }, (_, i) =>
       at({
         id: `c${i}`,
