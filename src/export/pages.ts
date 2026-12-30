@@ -1,6 +1,7 @@
 import DOMPurify, { type Config } from "dompurify";
 import { isBoardAddress } from "../annotate/board";
 import { marksOverlay } from "../annotate/markSvg";
+import { SHOWN_PICTURE } from "../deck/controller";
 import { unmarkFocusTargets } from "../deck/focusTargets";
 import { inTime, unframeLoading } from "../deck/measure";
 import { rewriteCssUrls } from "./cssText";
@@ -199,7 +200,10 @@ export function buildPage(
   page.setAttribute("aria-label", place ? m.export_page_label(place) : slide.title);
   page.style.width = `${options.size.width}px`;
   page.style.height = `${options.size.height}px`;
-  page.append(prepareSlide(slide.element, policy));
+  const content = prepareSlide(slide.element, policy);
+  // The policy has just taken its source: the file lacks a picture the deck shows.
+  if (content.querySelector(`img[${SHOWN_PICTURE}]:not([src])`)) options.onLeftOut?.();
+  page.append(content);
   if (footer && place) page.append(pageFooter(place, options));
   // Built from numbers (markSvg.ts) and sanitized with the page all the same.
   if (slide.marks?.length) page.append(marksOverlay(inert, slide.marks));
@@ -343,13 +347,18 @@ export function writeHead(doc: Document, title: string, css: string, csp?: strin
 
 /**
  * Waits until the images in `root` can be printed or captured. One that does
- * not come in time becomes a placeholder with its alt text, as a blocked image
- * is, and the answer is false (decision 221).
+ * not come in time, or that the deck shows and that fails here, becomes a
+ * placeholder with its alt text, as a blocked image is, and the answer is
+ * false (decision 221).
  */
 export async function imagesReady(root: HTMLElement): Promise<boolean> {
   const came = await Promise.all(
     [...root.querySelectorAll("img")].map(async (img) => {
-      if (await inTime(img.decode())) return true;
+      const ended = await inTime(img.decode());
+      // A broken picture that the deck shows as broken too is not missing.
+      const failed =
+        img.hasAttribute(SHOWN_PICTURE) && img.hasAttribute("src") && img.naturalWidth === 0;
+      if (ended && !failed) return true;
       img.removeAttribute("src");
       img.classList.add("docwalk-blocked-image");
       return false;

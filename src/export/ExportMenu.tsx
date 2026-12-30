@@ -21,6 +21,7 @@ import {
   type Key,
 } from "react-aria-components";
 import { m } from "../paraglide/messages.js";
+import { tellPartFailed } from "../shell/lazyPart";
 import { downloadBlob } from "./download";
 import "./export.css";
 import { htmlFileName, pptxFileName } from "./filename";
@@ -96,6 +97,38 @@ const isJob = (key: Key): key is Job => ITEMS.some((item) => item.id === key);
  */
 export const STATUS_FADE_MS = 5000;
 
+/**
+ * How long an exporter's code has to arrive on its first use. A dynamic import has no end of its
+ * own, so on a stalled connection the menu stayed busy for good. The code of any one export is
+ * under 30 kB compressed, so a link that works, however slow, brings it in this time.
+ */
+const CODE_TIMEOUT_MS = 30_000;
+
+/** An exporter's code did not come: lost, replaced by a new version, or not in time. */
+class CodeMissing extends Error {}
+
+/**
+ * The module `load` imports, or `CodeMissing`. An import cannot be cancelled: one that ends after
+ * the limit has nothing waiting for it, so it starts no export and no download.
+ */
+async function loadCode<T>(load: () => Promise<T>): Promise<T> {
+  let timer: number | undefined;
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = window.setTimeout(
+      () => reject(new Error("docwalk: the exporter's code did not arrive in time")),
+      CODE_TIMEOUT_MS,
+    );
+  });
+  try {
+    return await Promise.race([load(), limit]);
+  } catch (error) {
+    reportError(error);
+    throw new CodeMissing();
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 /** Export the deck (decision 9). Progress and results are announced in a live region next to the button. */
 export function ExportMenu({
   getOptions,
@@ -130,9 +163,17 @@ export function ExportMenu({
   const run = async (job: Job) => {
     setBusy(true);
     let missing = false;
+    let leftOut = false;
     // What was left out stays on the screen, as a failure does (decision 221).
-    const sayDone = (text: string) =>
-      missing ? say(`${text} ${m.export_missing()}`.trim()) : say(text, true);
+    const sayDone = (text: string) => {
+      // The one that asks to export again comes last: that helps what did not arrive, only.
+      const notes = [
+        ...(leftOut ? [m.export_pictures_left_out()] : []),
+        ...(missing ? [m.export_missing()] : []),
+      ];
+      if (notes.length === 0) say(text, true);
+      else say([text, ...notes].join(" ").trim());
+    };
     const stop = new AbortController();
     try {
       // Inside the try: collecting the slides can throw too, and the viewer must hear about it.
@@ -141,24 +182,25 @@ export function ExportMenu({
         ...collected,
         footer: withFooter,
         onMissing: () => (missing = true),
+        onLeftOut: () => (leftOut = true),
       };
       if (!options || options.slides.length === 0) {
         say(m.export_empty(), true);
       } else if (job === "pdf" || job === "pdf-notes") {
         say(m.export_preparing_print());
-        const { printDeck } = await import("./print");
+        const { printDeck } = await loadCode(() => import("./print"));
         await printDeck(options);
         sayDone("");
       } else if (job === "html") {
         say(m.export_building_html());
-        const { exportHtml } = await import("./html");
+        const { exportHtml } = await loadCode(() => import("./html"));
         const name = htmlFileName(options.title);
         downloadBlob(await exportHtml(options), name);
         sayDone(m.export_downloaded({ name }));
       } else if (job === "pptx" || job === "pptx-notes") {
         say(m.export_preparing_images());
         setStoppable(stop);
-        const { exportPptx } = await import("./pptx");
+        const { exportPptx } = await loadCode(() => import("./pptx"));
         const name = pptxFileName(options.title);
         const file = await exportPptx(options, {
           onSlide: (current, total) => say(m.export_rendering_slide({ current, total })),
@@ -168,7 +210,7 @@ export function ExportMenu({
         sayDone(m.export_downloaded({ name }));
       } else {
         say(m.export_preparing_images());
-        const { exportPng } = await import("./png");
+        const { exportPng } = await loadCode(() => import("./png"));
         const files = await exportPng(options, {
           onSlide: (current, total) => say(m.export_rendering_slide({ current, total })),
         });
@@ -177,7 +219,10 @@ export function ExportMenu({
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (stop.signal.aborted) say(m.export_cancelled(), true);
-      else say(m.export_failed({ reason: message }));
+      else if (error instanceof CodeMissing) {
+        // Said as for any part of the app whose code does not come (decision 206).
+        say(tellPartFailed(m.part_load_failed()) ? "" : m.part_load_failed());
+      } else say(m.export_failed({ reason: message }));
     } finally {
       // Cancel goes away with the job; focus on it would fall to the page.
       if (cancelRef.current?.contains(document.activeElement)) triggerRef.current?.focus();
