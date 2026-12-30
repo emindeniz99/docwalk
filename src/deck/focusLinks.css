@@ -1,0 +1,65 @@
+/* The list of a diagram's links (decision 253): over the stage, above the toolbar that
+   holds its button, and scrolled when it is taller than its share of the screen. */
+
+.docwalk-focus-toolbar {
+  position: relative;
+}
+
+.docwalk-diagram-links {
+  position: absolute;
+  bottom: 100%;
+  left: var(--dw-space-sm);
+  right: var(--dw-space-sm);
+  box-sizing: border-box;
+  max-width: 40rem;
+  max-height: min(28rem, 60vh);
+  margin-inline: auto;
+  padding: var(--dw-space-xs);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--dw-radius-lg);
+  background: var(--surface);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.docwalk-diagram-links ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docwalk-diagram-links a {
+  display: block;
+  min-height: var(--dw-space-target);
+  padding: var(--dw-space-xs) var(--dw-space-sm);
+  color: var(--fg);
+}
+
+.docwalk-diagram-links span {
+  display: block;
+}
+
+.docwalk-diagram-link-address {
+  color: var(--link);
+}
+
+.docwalk-diagram-links p {
+  margin: 0;
+  padding: var(--dw-space-xs) var(--dw-space-sm);
+  color: var(--muted);
+}
+
+/* The eighth button: at 390 px the row fits only with less air round the buttons, in both
+   languages. Every button keeps its 44 px target. */
+@media (max-width: 480px) {
+  .docwalk-focus[data-kind="diagram"] .docwalk-focus-toolbar:has(.docwalk-diagram-links) {
+    gap: calc(var(--dw-space-xs) / 2);
+    padding-inline: var(--dw-space-xs);
+  }
+
+  .docwalk-focus[data-kind="diagram"] .docwalk-focus-toolbar:has(.docwalk-diagram-links) button {
+    padding-inline: 0;
+  }
+}

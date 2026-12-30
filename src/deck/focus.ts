@@ -7,8 +7,9 @@ import { openElsewhere } from "../render/externalLinks";
 import { BLOCKED_IMAGE_CLASS } from "../render/toHtml";
 import type { DiagramTour } from "./diagramTour";
 import { emitFocus } from "./focusEvents";
+import { linkList } from "./focusLinks";
 import { FOCUS_VIEW_CLASS } from "./focusView";
-import { type DiagramEdge, diagramEdges } from "./mermaid";
+import { type DiagramEdge, diagramEdges, diagramLinks } from "./mermaid";
 import { focusKind, isLoadedImage, locateBlock, unmarkFocusTargets } from "./focusTargets";
 import { TAP_SLOP } from "./tapSlop";
 import { panDelta, wheelPixels, zoomDelta, zoomFactor } from "./wheelGesture";
@@ -432,7 +433,10 @@ function diagramStage(stage: HTMLElement, diagram: HTMLElement, close: () => voi
     count >= TOUR_MIN_NODES
       ? tourControls(stage, copy, diagramEdges(diagram), count, base.fitted ?? Promise.resolve())
       : null;
-  if (source === undefined && !tour) return base;
+  // The addresses of the drawing's `click` and `link` lines, which it cannot hold (253).
+  const addresses = diagramLinks(diagram);
+  const links = addresses.length > 0 ? linkList(addresses) : null;
+  if (source === undefined && !tour && !links) return base;
   return {
     ...base,
     extras(add, toolbar) {
@@ -449,8 +453,13 @@ function diagramStage(stage: HTMLElement, diagram: HTMLElement, close: () => voi
         });
       }
       tour?.mount(add, toolbar);
+      links?.mount(add, toolbar);
     },
-    ...(tour && { key: tour.key, setTour: tour.setTour }),
+    // An open list takes its keys first: Escape closes it before it ends a tour.
+    ...((tour || links) && {
+      key: (event: KeyboardEvent) => (links?.key(event) ?? false) || (tour?.key(event) ?? false),
+    }),
+    ...(tour && { setTour: tour.setTour }),
     dispose() {
       tour?.dispose();
       base.dispose();
