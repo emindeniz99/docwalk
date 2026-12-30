@@ -260,8 +260,16 @@ export function App() {
   }, []);
 
   const root = useMemo(() => parseMarkdown(markdown), [markdown]);
+  // The text and level each plan was cut from, for the presenter window (decision 79).
+  const [planSources] = useState(
+    () => new WeakMap<object, { markdown: string; level: LevelOption }>(),
+  );
   // Every section of the document: document mode, the editor and the comments keep all of them.
-  const plan = useMemo(() => sectionize(root, slideLevel), [root, slideLevel]);
+  const plan = useMemo(() => {
+    const cut = sectionize(root, slideLevel);
+    planSources.set(cut, { markdown, level: slideLevel });
+    return cut;
+  }, [root, slideLevel, markdown, planSources]);
   // The sections to present, from the link (decision 100). A follower ignores it, so it counts
   // every slide and always has the presenter's current address.
   const [sections, setSections] = useState<string[] | null>(() =>
@@ -460,10 +468,13 @@ export function App() {
     },
   });
 
+  // The window gets the text of the slides on screen, which trails the editor until the deck
+  // is rebuilt: its notes and previews change with the slide they belong to.
+  const shown = deckPlan && planSources.get(deckPlan);
   const { presenterCountdown, openPresenter } = usePresenterWindow({
     controller,
-    markdown,
-    level: slideLevel,
+    markdown: shown?.markdown ?? markdown,
+    level: shown?.level ?? slideLevel,
     loop,
     mirrorFeed,
     setNotice,
