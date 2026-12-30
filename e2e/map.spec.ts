@@ -1054,12 +1054,7 @@ async function phoneRemote(context: BrowserContext, remoteUrl: string) {
  * With `sections` the presenter's deck holds those alone (decision 177), and `detail`
  * lies in a section it left out.
  */
-async function followedOnDetail(
-  context: BrowserContext,
-  more = "",
-  frameCount = 4,
-  sections = "",
-) {
+async function followedOnDetail(context: BrowserContext, more = "", frameCount = 4, sections = "") {
   const doc =
     "# Round trip\n\n## First point\n\nAlpha.\n\n### Detail\n\nDeep.\n\n## Second point\n\nBeta.\n";
   await fakeRelay(context);

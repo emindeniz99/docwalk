@@ -449,9 +449,7 @@ export function App() {
       if (chosen) holder = section.id;
       const headings = chosen ? section.nodes : [section.heading, ...section.nodes];
       if (
-        headings.some(
-          (node) => node?.type === "heading" && plan.headingIds.get(node) === linkFrame,
-        )
+        headings.some((node) => node?.type === "heading" && plan.headingIds.get(node) === linkFrame)
       )
         return holder === linkSection;
     }

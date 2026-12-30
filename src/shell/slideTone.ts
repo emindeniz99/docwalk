@@ -89,11 +89,7 @@ function sound(
   audio.current ??= openAudio();
   if (!audio.current) return;
   const asked = performance.now();
-  play(
-    audio.current,
-    toneHz(index, total),
-    () => current() && performance.now() - asked < LATE_MS,
-  );
+  play(audio.current, toneHz(index, total), () => current() && performance.now() - asked < LATE_MS);
 }
 
 /** Plays the tone on each change of slide while `on`. */
@@ -103,12 +99,9 @@ export function useSlideTone(controller: DeckController | null, on: boolean): vo
   // starts on its first slide and is then put back on this one: no change to report.
   const last = useRef<string | null>(null);
   // The talk is over: the next one has heard of no slide.
-  useEffect(
-    () => () => {
-      last.current = null;
-    },
-    [on],
-  );
+  useEffect(() => {
+    if (!on) last.current = null;
+  }, [on]);
 
   useEffect(() => {
     if (!on || !controller) return;
@@ -122,12 +115,7 @@ export function useSlideTone(controller: DeckController | null, on: boolean): vo
       }
       if (slide.address === last.current) return;
       last.current = slide.address;
-      sound(
-        audio,
-        slide.index,
-        controller.slides().length,
-        () => last.current === slide.address,
-      );
+      sound(audio, slide.index, controller.slides().length, () => last.current === slide.address);
     });
   }, [on, controller, audio]);
 }
