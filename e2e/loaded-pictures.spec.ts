@@ -111,14 +111,24 @@ test("a picture that moves to another page leaves the keyboard on the deck, not 
   await expect(page.locator(".reveal")).toBeFocused();
 });
 
-test("a picture that fails to load builds nothing", async ({ page }) => {
-  await page.route("https://pictures.example/**", (route) => route.abort());
-  await ready(page, docLink(`# T\n\n## Shot\n\n![Shot](${SHOT})\n\nOmega.\n`));
+test("a picture that fails to load builds nothing, and the next build offers it again", async ({
+  page,
+}) => {
+  const bad = "https://pictures.example/bad.svg";
+  await page.route("https://pictures.example/**", (route) =>
+    route.request().url() === bad ? route.abort() : route.fulfill(svg(100, 100)),
+  );
+  await ready(page, docLink(`# T\n\n## Shot\n\n![Bad](${bad})\n\n![Shot](${SHOT})\n`));
   await page.locator(".docwalk-outline-item").nth(1).click();
   const builds = await countBuilds(page);
-  await load(page, /Load image "Shot"/);
+  await load(page, /Load image "Bad"/);
   await settle(page);
   expect(await builds()).toBe(0);
+  // Another picture's arrival builds the deck: the failed one has its button back, not a
+  // broken picture that nothing can ask for again.
+  await load(page, /Load image "Shot"/);
+  await expect.poll(builds).toBe(1);
+  await expect(present(page).getByRole("button", { name: /Load image "Bad"/ })).toBeVisible();
 });
 
 test("the presenter window still asks for itself", async ({ page, context }) => {

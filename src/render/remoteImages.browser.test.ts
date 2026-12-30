@@ -6,6 +6,8 @@ import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { buildSlide } from "../deck/slides";
 import { offline, prepareSlide } from "../export/pages";
+import { mapPlan } from "../map/layout";
+import { renderFrames } from "../map/frames";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { DocumentView } from "../shell/DocumentView";
 import { MoreMenu } from "../shell/MoreMenu";
@@ -180,6 +182,13 @@ describe("a blocked image reads as a placeholder that offers to load", () => {
 });
 
 describe("a picture the reader loaded stays loaded (decision 268)", () => {
+  // No `.invalid` picture can load. For these tests it has, so the page hears no failure.
+  const unheard = (event: Event) => {
+    if (event.target instanceof HTMLImageElement) event.stopImmediatePropagation();
+  };
+  beforeEach(() => window.addEventListener("error", unheard, true));
+  afterEach(() => window.removeEventListener("error", unheard, true));
+
   const two = () => `## Img\n\n![Chart](${REMOTE})\n\n![Other](${OTHER})\n`;
   const images = (body: ParentNode) => [...body.querySelectorAll("img")];
   const isBlocked = (img: HTMLImageElement) =>
@@ -242,6 +251,75 @@ describe("a picture the reader loaded stays loaded (decision 268)", () => {
       expect(JSON.stringify({ ...storage })).not.toContain("images.invalid");
     }
     expect(location.href).not.toContain("images.invalid");
+  });
+});
+
+// A broken picture with no button cannot be asked for again (decision 268).
+describe("a picture that fails is not remembered", () => {
+  const markdown = () => `![Chart](${REMOTE})\n`;
+  const unmount: (() => void)[] = [];
+  afterEach(() => {
+    for (const stop of unmount.splice(0)) stop();
+  });
+
+  /** One build of each view, and the picture it shows. */
+  const VIEWS: [string, () => HTMLImageElement][] = [
+    ["slides", () => blocked(markdown()).img],
+    [
+      "document",
+      () => {
+        const view = render(h(DocumentView, { root: parseMarkdown(markdown()) }));
+        unmount.push(() => {
+          act(() => root?.unmount());
+          root = null;
+          view.remove();
+        });
+        return view.querySelector("img")!;
+      },
+    ],
+    [
+      "map",
+      () => {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const frames = renderFrames(host, mapPlan(parseMarkdown(markdown())));
+        unmount.push(() => {
+          frames.dispose();
+          host.remove();
+        });
+        return host.querySelector("img")!;
+      },
+    ],
+  ];
+  const isBlocked = (img: HTMLImageElement) =>
+    img.classList.contains(BLOCKED_IMAGE_CLASS) && !img.hasAttribute("src");
+  const failed = (img: HTMLImageElement) =>
+    new Promise((resolve) => img.addEventListener("error", resolve, { once: true }));
+
+  test.each(VIEWS)(
+    "after a click in the %s view, the next build offers it again",
+    async (_name, build) => {
+      const img = build();
+      const error = failed(img);
+      await userEvent.click(img);
+      await error;
+      for (const stop of unmount.splice(0)) stop();
+      expect(isBlocked(build())).toBe(true);
+    },
+  );
+
+  test("also when it loaded once and fails in a later build", async () => {
+    const unheard = (event: Event) => event.stopImmediatePropagation();
+    window.addEventListener("error", unheard, true);
+    const { img } = blocked(markdown());
+    await userEvent.click(img);
+    const later = slideBody(markdown()).querySelector("img")!;
+    expect(isBlocked(later)).toBe(false);
+    // The host has gone away by then.
+    window.removeEventListener("error", unheard, true);
+    const again = slideBody(markdown()).querySelector("img")!;
+    await failed(again);
+    expect(isBlocked(slideBody(markdown()).querySelector("img")!)).toBe(true);
   });
 });
 

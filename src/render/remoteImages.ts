@@ -26,6 +26,14 @@ export function loadBlockedImage(img: HTMLImageElement): boolean {
   return true;
 }
 
+/**
+ * A picture that fails is not remembered (decision 268), or later builds would show it broken,
+ * with no button to ask for it again.
+ */
+function forgetFailed(event: Event): void {
+  if (event.target instanceof HTMLImageElement) loadedPictures.delete(event.target.src);
+}
+
 /** Hears each picture the reader loads under a root. */
 type OnLoaded = (img: HTMLImageElement) => void;
 
@@ -38,6 +46,8 @@ function loadFromEvent(event: Event, onLoaded?: OnLoaded): HTMLImageElement | nu
   if (!img || !loadBlockedImage(img)) return null;
   // The reader asked for this address: later builds show it too (decision 268).
   loadedPictures.add(img.src);
+  // On the element too: a build may have taken it out of the page before it fails.
+  img.addEventListener("error", forgetFailed, { once: true });
   onLoaded?.(img);
   // The first activation only loads: it must not follow a surrounding link
   // or reach reveal.js, which reads Space as "next slide".
@@ -60,6 +70,9 @@ function loadFromKey(event: KeyboardEvent, onLoaded?: OnLoaded): void {
 export function enableClickToLoad(root: HTMLElement, onLoaded?: OnLoaded): () => void {
   const click = (event: Event) => void loadFromEvent(event, onLoaded);
   const key = (event: KeyboardEvent) => loadFromKey(event, onLoaded);
+  // For every later build's copy, and kept: added twice, it is still one listener. `error`
+  // does not bubble, so it is heard on the way down.
+  document.addEventListener("error", forgetFailed, true);
   root.addEventListener("click", click);
   root.addEventListener("keydown", key);
   return () => {
