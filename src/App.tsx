@@ -322,8 +322,11 @@ export function App() {
   }
 
   const onReport = useCallback((r: DeckReport) => setReport(r), []);
-  const onReady = useCallback((c: DeckController | null) => {
+  /** The plan behind the slides on screen: it trails `plan` until the deck is rebuilt. */
+  const [deckPlan, setDeckPlan] = useState<typeof plan>();
+  const onReady = useCallback((c: DeckController | null, whole?: typeof plan) => {
     setController(c);
+    if (whole) setDeckPlan(whole);
     // While the deck rebuilds, the old slide position and counts describe a deck that is gone.
     if (!c) {
       setCurrent(null);
@@ -646,7 +649,7 @@ export function App() {
 
   const { chosenNotes, getExportOptions, exportMenu, exportDeck } = useExportOptions({
     controller,
-    plan,
+    plan: deckPlan ?? plan,
     chosen: selection.chosen,
     docTitle,
     savedMarks,
@@ -1148,6 +1151,7 @@ export function App() {
           {doc ? (
             <Deck
               plan={selection.plan}
+              whole={plan}
               locale={locale}
               onReport={onReport}
               onReady={onReady}
