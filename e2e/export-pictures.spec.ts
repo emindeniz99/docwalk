@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { docLink, ready } from "./helpers";
+import { countBuilds, docLink, ready } from "./helpers";
 
 /**
  * The exported files carry the pictures the deck shows (decision 248), and say when one is not
@@ -58,7 +58,8 @@ const shown = (page: Page) =>
     .toBe(true);
 
 /**
- * The reader loads the remote picture with a click, and the deck shows it. A host that is not
+ * The reader loads the remote picture with a click, and the deck shows it, built again around it
+ * (decision 268): that build may ask for the picture a second time. A host that is not
  * `readable` lets an `<img>` show its picture and no page read it.
  */
 async function loadRemote(page: Page, { readable = true } = {}) {
@@ -70,9 +71,11 @@ async function loadRemote(page: Page, { readable = true } = {}) {
     ),
   );
   await ready(page, docLink(REMOTE));
+  const builds = await countBuilds(page);
   await onSlide(page)
     .getByRole("button", { name: /^Load image/ })
     .click();
+  await expect.poll(builds).toBe(1);
   await shown(page);
 }
 

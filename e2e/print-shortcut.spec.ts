@@ -41,6 +41,10 @@ const frame = (page: Page) => page.locator("iframe[data-docwalk-print]");
 const printPages = (page: Page) =>
   page.frameLocator("iframe[data-docwalk-print]").locator(".docwalk-export-page");
 
+/** The key's modifier, by the user agent as the app reads it: Playwright's Safari is a Mac. */
+const mod = (page: Page) =>
+  page.evaluate(() => (navigator.userAgent.includes("Macintosh") ? "Meta" : "Control"));
+
 /** Presses the key and waits for the print job to have run `calls` times. */
 async function printsAfter(page: Page, keys: string, calls: number) {
   await page.keyboard.press(keys);
@@ -56,15 +60,15 @@ test("Ctrl+P prints the slides from the slide pane, both editors' text and the m
   page,
 }) => {
   await ready(page, docLink(DOC));
-  await printsAfter(page, "Control+p", 1);
+  await printsAfter(page, `${await mod(page)}+p`, 1);
   await expect(printPages(page)).toHaveCount(3);
 
   await page.locator(".cm-content").click();
-  await printsAfter(page, "Control+p", 2);
+  await printsAfter(page, `${await mod(page)}+p`, 2);
 
   await page.getByRole("radio", { name: "Map" }).click();
   await expect(page.locator(".docwalk-map-pane")).toBeVisible();
-  await printsAfter(page, "Control+p", 3);
+  await printsAfter(page, `${await mod(page)}+p`, 3);
   await expect(printPages(page)).toHaveCount(3);
 });
 
@@ -72,21 +76,21 @@ test("Ctrl+P prints from the Monaco editor", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("docwalk.editor", "monaco"));
   await ready(page, docLink(DOC));
   await page.locator(".monaco-editor .view-lines").click();
-  await printsAfter(page, "Control+p", 1);
+  await printsAfter(page, `${await mod(page)}+p`, 1);
 });
 
 test("Ctrl+P prints the slides while they are presented", async ({ page }) => {
   await ready(page, docLink(DOC));
   await page.getByRole("button", { name: "Present" }).click();
   await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "present");
-  await printsAfter(page, "Control+p", 1);
+  await printsAfter(page, `${await mod(page)}+p`, 1);
 });
 
 test("the palette lists the print command with the key", async ({ page }) => {
   await ready(page, docLink(DOC));
   await page.keyboard.press("Control+k");
   const command = page.getByRole("menuitem", { name: /Print or save as PDF/ });
-  await expect(command).toContainText("Ctrl+P");
+  await expect(command).toContainText((await mod(page)) === "Meta" ? "⌘P" : "Ctrl+P");
   await command.click();
   await expect.poll(() => prints(page)).toBe(1);
 });
@@ -110,9 +114,9 @@ test("a press while the deck is still being built prints once, when it is ready"
   await expect(page.getByRole("radio", { name: "Edit" })).toBeVisible();
   await expect(page.locator(".docwalk-statusbar")).not.toContainText(/\d+ slides/);
 
-  await page.keyboard.press("Control+p");
+  await page.keyboard.press(`${await mod(page)}+p`);
   expect(await taken(page)).toBe(true);
-  await page.keyboard.press("Control+p");
+  await page.keyboard.press(`${await mod(page)}+p`);
   expect(await taken(page)).toBe(true);
   expect(await prints(page)).toBe(0);
   release();
@@ -133,7 +137,7 @@ test("a press while another export runs does nothing more", async ({ page }) => 
   await page.getByRole("menuitem", { name: "Download PNG images" }).click();
   const cancel = page.getByRole("button", { name: "Cancel export" });
   await expect(cancel).toBeVisible();
-  await page.keyboard.press("Control+p");
+  await page.keyboard.press(`${await mod(page)}+p`);
   expect(await taken(page)).toBe(true);
   await cancel.click();
   await expect(page.locator(".docwalk-export-status")).toHaveText("Export cancelled.", {
@@ -152,22 +156,22 @@ test("the document view, a dialog, a follow screen and other combinations keep t
     expect(await taken(page), keys).toBe(false);
   };
 
-  await left("Control+Shift+P");
-  await left("Control+Alt+p");
+  await left(`${await mod(page)}+Shift+P`);
+  await left(`${await mod(page)}+Alt+p`);
 
   await page.getByRole("button", { name: "Share" }).click();
   await expect(page.getByRole("dialog", { name: "Share this document" })).toBeVisible();
-  await left("Control+p");
+  await left(`${await mod(page)}+p`);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.getByRole("radio", { name: "Document" }).click();
   await expect(page.locator(".docwalk-document")).toBeVisible();
-  await left("Control+p");
+  await left(`${await mod(page)}+p`);
 
   await page.goto("/?view=follow");
   await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "follow");
-  await left("Control+p");
+  await left(`${await mod(page)}+p`);
 
   expect(await prints(page)).toBe(0);
   await expect(frame(page)).toHaveCount(0);
