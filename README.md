@@ -156,7 +156,7 @@ lists every settled design decision.
   each slide shows its marks again, as long as its text has not changed.
   The PDF, HTML, PowerPoint and PNG exports draw them over the slides; untick Export ›
   Include marks for clean slides, or remove them with More actions › Delete
-  saved marks.
+  saved marks. They follow a workspace file you rename or move in docwalk.
 - A workspace of files and folders in the browser's private file system,
   with templates and zip import and export. In Chromium you can open a local
   folder instead: docwalk reloads files that change on disk and writes only

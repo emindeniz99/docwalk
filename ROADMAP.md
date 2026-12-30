@@ -283,12 +283,13 @@ Later rounds:
   source text, so `## Foo <sup>beta</sup>` gives `foo-supbetasup` where
   GitHub would give `foo-beta`; GitHub's numbering of duplicate slugs across
   nested headings is read from its behaviour, not from a captured fixture.
-- Saved marks (decision 105): marks do not follow a workspace rename or
-  delete; two tabs on one document each keep what they loaded and the last
-  save of a slide wins; marks travel in no share link, sidecar or zip; undo
-  cannot remove a restored mark (the eraser and Clear can); on plain http,
-  where the browser cannot hash, marks are neither saved nor exported, and
-  comments stay "loading"; `markSvg.ts` repeats `mirrorView.ts`'s drawing.
+- Saved marks (decision 105): they follow a workspace rename, move or delete
+  since 2026-12-30 (277), and the undo history ends there; two tabs on one
+  document each keep what they loaded and the last save of a slide wins; marks
+  travel in no share link, sidecar or zip; undo cannot remove a restored mark
+  (the eraser and Clear can); on plain http, where the browser cannot hash,
+  marks are neither saved nor exported, and comments stay "loading";
+  `markSvg.ts` repeats `mirrorView.ts`'s drawing.
 - Comments (decisions 94 to 97): a tombstone list stops at 500, so a very
   old file can bring back a deletion older than the 500 newest; a node
   comment's `sig` describes the diagram when the comment was written, so
@@ -335,13 +336,12 @@ Later rounds:
   slide that holds only HTML comments opens no slide, and its notes go to the
   next slide, or to the last one; later parts keep their numbers. A part of
   `&nbsp;` alone keeps its slide, except above the first heading (107). Saved
-  marks and a board drawn on such a blank slide stay
-  under its old address. Left for the owner: a comment right under a heading
-  above the slide level, with no break between, makes a title slide of that
-  heading, and under `auto` Pandoc's rule counts a comment as content. Only Print with
-  speaker notes carries them out of the app (decision 114); they show
-  Markdown as plain text and are not private: the document text carries
-  them in every share link and room (decision 121).
+  marks and a board drawn on such a blank slide stay under its old address.
+  Since 2026-12-30 (275) a comment alone makes no title slide and sets no
+  slide level, except in a document whose headings hold nothing but notes.
+  Only Print with speaker notes carries them out of the app (decision 114);
+  they show Markdown as plain text and are not private: the document text
+  carries them in every share link and room (decision 121).
 - Countdown, pacing bar and wake lock (decision 80): the target cannot change
   while it runs (Reset, then a new value, restarts the clock), and the
   countdown ends when the presenter window closes. The real wake lock is
@@ -399,11 +399,10 @@ Later rounds:
   ids, so they repeat while it is open; at 1280 px the app header takes two
   rows (113 px against 63 px at 1440).
 - Code colours (decisions 76 and 115): a grammar that lands after the 5 s
-  timeout colours its blocks in place within 60 s, but an open overview or
-  focus view keeps its plain copy until reopened, and the presenter's previews
-  stay plain until their next build; Shiki's precompiled grammars with its raw
-  engine (experimental upstream) would save an estimated 18 kB of the first
-  load; a language outside the 24 stays plain.
+  timeout colours its blocks in place within 60 s, in an open overview, code
+  view and presenter preview too (278); Shiki's precompiled grammars with its
+  raw engine (experimental upstream) would save an estimated 18 kB of the
+  first load; a language outside the 24 stays plain.
 - While presenting in real fullscreen, Escape with a dialog open closes the
   dialog and leaves fullscreen (browsers keep the key); presenting goes on
   windowed until a second Escape. The owner keeps this (2026-11-13): Chromium's
@@ -522,8 +521,9 @@ Later rounds:
     sketches of all pasted texts share the key `paste`. A rule for deleting
     them needs a key for each draft first, which changes row 65: the owner's
     call.
-  - An agent that rewrites most of a document on each write leaves a draft of
-    each version, and 30 drafts is the limit.
+  - An agent's rewrites stay in one draft since 2026-12-30 (276). After a
+    reload, or in a draft opened from the list, the next rewrite starts one
+    more.
   - The slot of before (`docwalk.draft`) is still read, for old browsers'
     text and because `docwalk-check` hands its document over in it.
 
@@ -554,7 +554,7 @@ Later rounds:
   - A table row with eight or more wide pictures is still too wide, and says so
     (246).
 
-- Left open by the third round of 2026-12-30 (rows 253 to 274, on
+- Left open by the third round of 2026-12-30 (rows 253 to 278, on
   `feat/roadmap-round-3`; they wait for the owner):
   - The full end-to-end run on three engines has not happened on this branch.
     The tests ran on Chromium alone, so Firefox and WebKit are unverified for
@@ -583,6 +583,18 @@ Later rounds:
     emoji invert with the text. A real projector and the cost of the filter on
     real graphics hardware are not verified.
   - Slide fade (274): a View Transitions morph is not built.
+  - Agent drafts (276): a real agent client over the deployed Worker is not
+    verified.
+  - Saved marks (277): after another tab deletes or upgrades the marks
+    database, a rename finds the store open again, but the open page's
+    documents keep the closed one and save no marks until a reload
+    (`useSavedMarks` takes the store once). A stroke drawn in the instant
+    between a rename's move and the reload of the marks would be filed under
+    the old path; nobody has reproduced it. A local folder through the File
+    System Access API is not verified: the end-to-end test uses the browser
+    workspace.
+  - Late code colours (278): a slow real network is not verified. On Firefox
+    and WebKit look first at a selection in an open code view.
 
 ## Next up
 

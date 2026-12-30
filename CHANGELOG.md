@@ -65,12 +65,14 @@ The first release.
   `markdownlint-…`, `eslint-…`, `textlint-…`, `cspell:…`, `toc`) are
   skipped. GitHub hides comments, so the file reads the same there.
   Comments above the first heading open no slide; their notes go to the
-  first one.
+  first one. A heading above the slide level with nothing but notes under it
+  opens none either; its notes go to the next slide.
 - Saved marks: pen and arrow marks stay in this browser per document and
   come back when you reopen it, on slides whose text has not changed. The
   PDF, HTML, PowerPoint and PNG exports draw them unless you untick
   Export › Include marks; More actions › Delete saved marks removes them
-  after a confirmation.
+  after a confirmation. They follow a workspace file you rename or move in
+  docwalk, and go when you delete it.
 - Math and emoji shortcodes as GitHub renders them: `$…$`, ``$`…`$``,
   `$$…$$`, ` ```math ` fences and `:rocket:`. Formulas are drawn as MathML
   in a worker that stops after 500 ms, and a dollar amount such as
@@ -185,8 +187,9 @@ The first release.
   puts them in the share link. The link still gives the whole document.
 - Code blocks coloured by language in 24 grammars, light and dark, loaded
   only for the languages a document uses. A grammar that loads late colours
-  its blocks in place, and Markdown bold and italic in a code block take the
-  function colour.
+  its blocks in place, also in an open slide overview, an open code view and
+  the presenter window's previews. Markdown bold and italic in a code block
+  take the function colour.
 - Monaco as an optional desktop editor beside CodeMirror. A switch of
   editor keeps the cursor line, the command palette offers the other
   editor, a pick in one tab applies in the others, a list item's indented
@@ -258,7 +261,9 @@ The first release.
   its own. Drafts in the sidebar lists them with title and time, opens one and
   deletes one. There used to be one place for all of them: while it held an
   earlier draft, or another tab's text, what you typed was saved nowhere.
-- Pasting over a whole draft starts a new one and keeps the old text.
+- Pasting over a whole draft starts a new one and keeps the old text. An
+  agent that rewrites the whole document again and again keeps one draft,
+  beside the one with your text.
 - The header says "saved in this browser" only while that is true. When the
   browser's storage is full or blocked, docwalk says so and asks before the
   text would be lost.

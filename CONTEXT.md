@@ -195,8 +195,9 @@ document's slides, kept in this browser's IndexedDB under the document
 identity comments use and the slide address. A slide shows them again only while its text is the text
 they were drawn on. Exports draw them unless the Export menu's Include
 marks is off; Delete saved marks, in More actions or the palette, removes
-them. They never reach the Markdown (105). Code: `src/annotate/savedMarks.ts`,
-`marksStore.ts`.
+them. They never reach the Markdown (105). They follow a workspace file
+through a rename or move in docwalk and go when it is deleted (277). Code:
+`src/annotate/savedMarks.ts`, `marksStore.ts`.
 
 **Section**: the part of the AST between two slide starts at the base level.
 One section yields one or more **slides**. Its id comes from the heading
@@ -275,7 +276,7 @@ the paginated page that holds the words. Diagrams and speaker notes are not
 searched (81). Code: `SlideInfo.text`, `searchText`.
 
 **Title slide**: a slide for a heading above the base level that has its own
-content (15).
+content (15). A comment alone is not content (275).
 
 **Wake lock**: the browser's Screen Wake Lock, held while presenting and
 while the presenter window is open, so the screen does not dim. It fails
@@ -302,7 +303,8 @@ edit one of them cannot write (the file is gone, or other text is on disk) is
 pasted text, an edited file or an edited link. Each has a record of its own
 in `localStorage` (237). The Drafts section of the sidebar lists the ones
 other than the open one. An opened file that nobody edited has a draft too,
-until its page opens another document; its text is on the disk.
+until its page opens another document; its text is on the disk. An agent that
+rewrites its own text goes on in one draft (276).
 
 ## Turkish UI terms
 
