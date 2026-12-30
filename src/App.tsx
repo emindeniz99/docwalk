@@ -29,7 +29,7 @@ import type { UndoMemory } from "./editor/types";
 import { useEditorSync } from "./editor/useEditorSync";
 import { getAppLocale, useLocale } from "./i18n/locale";
 import { useExportOptions } from "./export/useExportOptions";
-import { readDrop } from "./inputs/drop";
+import { dropRefusal, readDrop } from "./inputs/drop";
 import { OpenFileButton } from "./inputs/OpenFileButton";
 import type { HealthResponse } from "./api/types";
 import { SourceBanner } from "./inputs/SourceBanner";
@@ -741,7 +741,14 @@ export function App() {
     event.preventDefault();
     const dropped = follow ? null : readDrop(event.dataTransfer);
     if (!dropped) return;
-    const { file, others } = dropped;
+    const { file, kind, others } = dropped;
+    // A zip or a folder is not imported by a drop. The notice names the Files menu's own item
+    // for it, where this browser has one, and nothing is asked about the open document.
+    const refusal = kind === "file" ? null : dropRefusal(kind, workspace);
+    if (refusal) {
+      setNotice({ message: refusal, tone: "error" });
+      return;
+    }
     workspace.guard(
       () =>
         void inputs.openFile(file).then((opened) => {
