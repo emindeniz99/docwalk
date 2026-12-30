@@ -120,6 +120,22 @@ describe("an equation wider than the slide (rule 3)", () => {
     expect(note.textContent).toContain("1 equation too wide");
   });
 
+  test("is reported and reached inside right-to-left text too (decision 266)", async () => {
+    // Set from the right, the block's overflow ran off its left edge, where no scroll goes:
+    // the formula was cut with no note.
+    const { container, report } = await mountDeck(
+      `## Wide\n\n<div dir="rtl">\n\n$$\n${terms}\n$$\n\n</div>\n`,
+    );
+    const [page] = pagesOf(container, "wide");
+    const host = page!.querySelector<HTMLElement>(`.${MATH_DISPLAY_CLASS}`)!;
+    expect(report.overflowing.map((o) => o.id)).toEqual(["wide/1"]);
+    expect(report.overflowing[0]!.measurement.math[0]!.x).toBeGreaterThan(500);
+    const math = host.querySelector("math")!;
+    expect(math.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      host.getBoundingClientRect().left - 1,
+    );
+  });
+
   test("an equation that fits raises no note", async () => {
     const { container, report } = await mountDeck("## Fits\n\n$$\na + b = c\n$$\n");
     expect(report.overflowing).toEqual([]);

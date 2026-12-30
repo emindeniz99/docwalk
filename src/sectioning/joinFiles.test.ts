@@ -4,6 +4,8 @@ import { toString } from "mdast-util-to-string";
 import { visit } from "unist-util-visit";
 import { describe, expect, test } from "vitest";
 import { documentHtml, nodesToHtml } from "../render/toHtml";
+import { documentTitle } from "../shell/documentTitle";
+import { MAX_SECTION_ID, SECTION_ID } from "../url/sectionId";
 import { formatViewerUrl, parseViewerUrl } from "../url/state";
 import { fileAnchor, markedFile } from "./fileAnchors";
 import { joinFiles, type SourceFile } from "./joinFiles";
@@ -403,6 +405,60 @@ describe("links the deck must follow or leave alone", () => {
   });
 });
 
+describe("the deck's name (decision 265)", () => {
+  // A follower and a share link have the text alone, so the folder's name travels in it.
+  const files = [nygard(1, "Record decisions"), nygard(2, "Use Postgres")];
+  const titled = (markdown: string) => {
+    const root = parseMarkdown(markdown);
+    return documentTitle(root, sectionize(root, joinFiles(files).levels));
+  };
+  const shown = (name: string) => [...name].slice(0, 100).join("").trim();
+
+  test("titles the deck wherever the text goes, and without one the first file does", () => {
+    expect(titled(joinFiles(files, "adr").markdown)).toBe("adr");
+    expect(titled(joinFiles(files).markdown)).toBe("1. Record decisions");
+    expect(titled(joinFiles(files, "  ").markdown)).toBe("1. Record decisions");
+  });
+
+  test("changes no slide, address, note, file start or rendered word", () => {
+    const [plain, named] = [joinFiles(files), joinFiles(files, "adr")];
+    expect(named.markdown.replace(/^<!-- docwalk:deck adr -->\r?\n\r?\n/, "")).toBe(plain.markdown);
+    expect(named.lines).toEqual(plain.lines.map((line) => line + 2));
+    const slides = (markdown: string) => {
+      const root = parseMarkdown(markdown);
+      const plan = sectionize(root, plain.levels);
+      return [
+        plan.sections.map((s) => [s.id, s.title]),
+        [...speakerNotes(plan)],
+        documentHtml(root),
+      ];
+    };
+    expect(slides(named.markdown)).toEqual(slides(plain.markdown));
+  });
+
+  test("any name arrives as it is, however long, and stays a comment", () => {
+    const names = fc.string({ unit: "grapheme", minLength: 1, maxLength: 150 });
+    const hostile = [
+      "a --> b",
+      "x--!>y",
+      "100% sure",
+      "%3E",
+      "<!-- c -->",
+      "two\r\nlines",
+      "Tasarım",
+    ];
+    fc.assert(
+      fc.property(fc.oneof(names, fc.constantFrom(...hostile)), (name) => {
+        fc.pre(shown(name) !== "");
+        const { markdown } = joinFiles(files, name);
+        expect(titled(markdown)).toBe(shown(name));
+        const [mark, next] = parseMarkdown(markdown).children;
+        expect([mark!.type, next!.type]).toEqual(["html", "html"]);
+      }),
+    );
+  });
+});
+
 const adr = (name: string) => file(name, `# T\n\n## Context\n\n${name}\n\n## 🚀\n\n---\n\npart\n`);
 /** Each address of the deck and the text it shows. */
 const addresses = (...files: SourceFile[]) =>
@@ -461,6 +517,53 @@ describe("addresses while the folder changes", () => {
     expect(fileAnchor(`${"a".repeat(61)}.md`)).toMatch(/^a{60}~[0-9a-z]+$/);
   });
 
+  // Linux and Git keep a name's bytes, so one folder can hold both spellings of an accent.
+  const spellings = ["caf\u00e9.md", "cafe\u0301.md"] as const;
+  const [composed, decomposed] = spellings;
+
+  test("two names that differ only in how Unicode writes an accent have different addresses", () => {
+    const own = (name: string) => file(name, `# T\n\n## Context\n\n${name}\n\n[up](#context)\n`);
+    // In either order, the composed name keeps the address it had alone.
+    for (const files of [spellings, spellings.toReversed()]) {
+      const d = deck(...files.map(own));
+      const ids = d.plan.sections.map((s) => s.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids.filter((id) => id.startsWith("caf\u00e9~") && !/~.*~/.test(id))).toHaveLength(2);
+      expect(ids).toContain("caf\u00e9~context");
+      // Each file's links stay in the file.
+      const targets = links(d.root).map(([, url]) => url);
+      expect(new Set(targets).size).toBe(2);
+      for (const [i, target] of targets.entries()) {
+        const slide = d.plan.sections.find((s) => `#${s.id}` === target)!;
+        expect(toString({ type: "root", children: slide.nodes })).toContain(files[i]!);
+      }
+    }
+  });
+
+  test("the address of the second spelling depends on the two names alone", () => {
+    const ids = (...names: string[]) => deck(...names.map(adr)).plan.sections.map((s) => s.id);
+    const pair = ids(composed, decomposed);
+    expect(ids(composed, decomposed, "other.md").slice(0, pair.length)).toEqual(pair);
+    // Alone, either spelling has the address a link writes, as before.
+    expect(ids(decomposed)).toEqual(ids(composed));
+    expect(pair.slice(0, 4)).toEqual(ids(composed));
+    // With other characters than an anchor may have, both had a hash already, of one string.
+    const spaced = spellings.map((name) => `my ${name}`);
+    expect(new Set(ids(...spaced)).size).toBe(8);
+  });
+
+  test("a link names the file it spells, and the composed one when it spells neither", () => {
+    const names = ["a\u0302\u0323.md", "a\u0323\u0302.md", "\u1ead.md"];
+    const written = names.map((name) => `[x](${encodeURIComponent(name)})`);
+    const d = deck(
+      file("index.md", `# I\n\n${written.join(" ")} [y](\u00e2\u0323.md)\n`),
+      ...names.map((name) => file(name, "# T\n")),
+    );
+    const ids = d.plan.sections.slice(1).map((s) => `#${s.id}`);
+    expect(new Set(ids).size).toBe(3);
+    expect(links(d.root).map(([, url]) => url)).toEqual([...ids, ids[2]]);
+  });
+
   test("a file saved from a deck's text keeps to its own place in the next deck", () => {
     // Its comments name the files it was joined from, `b` among them.
     const saved = joinFiles([file("b.md", "# Old\n\n## Context\n\n[up](#old)\n")]).markdown;
@@ -471,6 +574,84 @@ describe("addresses while the folder changes", () => {
     // A mark still parts the two lists it stood between.
     const lists = deck(file("a.md", "# A\n\n- a\n<!-- docwalk:file b -->\n- b\n")).root.children;
     expect(lists.map((n) => n.type)).toEqual(["html", "heading", "list", "html", "list"]);
+  });
+});
+
+describe("addresses within the 200 code points a link may carry (decision 265)", () => {
+  // Past the limit a link opened the first slide: the file's part gives way, never the heading's.
+  const length = (id: string) => [...id].length;
+  /** A heading whose anchor is `chars` code points. */
+  const heading = (chars: number, letter = "h") => letter.repeat(chars);
+  const long = (tail: string) => `${"a-very-long-file-name-".repeat(4)}${tail}.md`;
+  const doc = (...chars: number[]) =>
+    `# T\n\n${chars.map((n) => `## ${heading(n)}\n\ntext\n\n---\n\nmore\n`).join("\n")}`;
+  const ids = (...files: SourceFile[]) => deck(...files).plan.sections.map((s) => s.id);
+
+  function carried(all: readonly string[]) {
+    expect(new Set(all).size).toBe(all.length);
+    for (const id of all) {
+      expect(length(id)).toBeLessThanOrEqual(MAX_SECTION_ID);
+      expect(id).toMatch(SECTION_ID);
+      const url = formatViewerUrl(new URL("https://docwalk.example/"), { address: `${id}/2` });
+      expect(parseViewerUrl(new URL(url.href)).address).toBe(`${id}/2`);
+    }
+  }
+
+  test("an address within the limit is as it was, to the last code point", () => {
+    const name = long("one");
+    const file_ = fileAnchor(name);
+    // Exactly 200 with the file's part and `~`.
+    const room = MAX_SECTION_ID - length(file_) - 1;
+    const all = ids(file(name, `# T\n\n## ${heading(room)}\n\ntext\n`));
+    expect(all).toEqual([`${file_}~t`, `${file_}~${heading(room)}`]);
+  });
+
+  test("past it, the file's part is cut and keeps its hash, and the heading stays whole", () => {
+    const name = long("one");
+    // 131 code points and the file's 68 and the `~` make 200.
+    const all = ids(file(name, doc(150, 131)));
+    carried(all);
+    // The heading is still the end of its address, its part after the break included.
+    expect(all[1]!.endsWith(`~${heading(150)}`)).toBe(true);
+    expect(all[2]!.endsWith(`~${heading(150)}-part-2`)).toBe(true);
+    expect(all[1]!.startsWith("a-very-long")).toBe(true);
+    // A part that fits beside its heading is left alone.
+    expect(all[3]).toBe(`${fileAnchor(name)}~${heading(131)}`);
+  });
+
+  test("two long names that are cut to one still have two addresses, whatever else is there", () => {
+    const [one, two] = [file(long("one"), doc(180)), file(long("two"), doc(180))];
+    const all = ids(one, two);
+    carried(all);
+    expect(ids(one)).toEqual(all.slice(0, ids(one).length));
+    expect(ids(file("0.md", doc(3)), one, two).slice(-all.length)).toEqual(all);
+  });
+
+  test("a link inside the deck reaches the cut address", () => {
+    const name = long("one");
+    const d = deck(
+      file("a.md", `# A\n\n[there](${name}#${heading(170)})\n`),
+      file(name, `${doc(170)}\n[here](#${heading(170)})\n`),
+    );
+    const target = d.plan.sections.find((s) => s.title === heading(170))!;
+    expect(links(d.root).map(([, url]) => url)).toEqual([`#${target.id}`, `#${target.id}`]);
+  });
+
+  test("whatever the names and headings, every address fits and no two are one", () => {
+    const name = fc
+      .tuple(fc.constantFrom("a", "é ", "\u{1D49C}", "plan-"), fc.integer({ min: 1, max: 90 }))
+      .map(([unit, times]) => `${unit.repeat(times)}.md`);
+    const files = fc.uniqueArray(
+      fc.tuple(name, fc.array(fc.integer({ min: 1, max: 260 }), { maxLength: 3 })),
+      { minLength: 1, maxLength: 3, selector: ([n]) => n.normalize("NFC") },
+    );
+    fc.assert(
+      fc.property(files, (list) => {
+        const all = ids(...list.map(([n, chars]) => file(n, doc(...chars, ...chars.slice(0, 1)))));
+        expect(all.length).toBeGreaterThanOrEqual(list.length);
+        carried(all);
+      }),
+    );
   });
 });
 

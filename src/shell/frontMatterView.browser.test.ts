@@ -94,6 +94,59 @@ describe("the document view", () => {
     expect(el.scrollWidth).toBe(el.clientWidth);
   });
 
+  test("a value that is wholly a web address is a link, under the rules of a document's links", async () => {
+    // Why: an ADR's `superseded-by` or `ticket` is an address a reader wants to open, as on
+    // GitHub. It takes the sanitizer and the new tab of every link to another site (245).
+    const sameSite = `${location.origin}/docs/a.md`;
+    const values = [
+      "https://a.example/x?q=1&r=%20#s",
+      "http://a.example/",
+      '"https://a.example/quoted"',
+      sameSite,
+    ];
+    const text = [
+      "see https://a.example/",
+      "https://a.example/ and more",
+      "javascript:alert(1)",
+      "ftp://a.example/",
+      "mailto:a@a.example",
+      "//a.example/",
+      "https:a.example",
+      "https://",
+      "<https://a.example/>",
+      "[a](https://a.example/)",
+      // The sanitizer keeps no link of this spelling in a document either.
+      "HTTPS://A.example/",
+    ];
+    const rows = [...values, ...text].map((value, i) => `k${i}: ${value}`).join("\n");
+    const { el } = await openDocument(`---\n${rows}\nlist:\n  - https://a.example/\n---\n${REST}`);
+    const links = [...el.querySelectorAll<HTMLAnchorElement>(".docwalk-front-matter a")];
+    expect(links.map((a) => a.textContent)).toEqual([
+      "https://a.example/x?q=1&r=%20#s",
+      "http://a.example/",
+      "https://a.example/quoted",
+      sameSite,
+    ]);
+    // Each in its own row's value cell, and every other value stays as the text it was.
+    expect(links.map((a) => a.closest("tr")!.querySelector("th")!.textContent)).toEqual([
+      "k0",
+      "k1",
+      "k2",
+      "k3",
+    ]);
+    const shown = cells(el).map(([, value]) => value!.slice(3));
+    expect(shown.slice(values.length, values.length + text.length)).toEqual(text);
+    expect(links[0]!.getAttribute("href")).toBe("https://a.example/x?q=1&r=%20#s");
+    for (const link of links.slice(0, 3)) {
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+      expect(link.getAttribute("aria-describedby")).toBeTruthy();
+    }
+    // This site's own address opens as any link to it does.
+    expect(links[3]!.getAttribute("target")).toBeNull();
+    expect(el.scrollWidth).toBe(el.clientWidth);
+  });
+
   // Comments on words (decision 208) read the article; words of the table are on no slide.
   test("the table is outside the text comments attach to", async () => {
     const { article } = await openDocument(DOC);

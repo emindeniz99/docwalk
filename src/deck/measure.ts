@@ -1,6 +1,7 @@
 import { m } from "../paraglide/messages.js";
 import { MATH_DISPLAY_CLASS } from "../render/math";
 import { fitPicture } from "../render/pictures";
+import { SOURCE_LINE_ATTR } from "../render/sourceLine";
 import { SHRUNK_LABEL } from "./svgOnly";
 
 /** Pixels of overflow ignored, so sub-pixel rounding never raises a diagnostic. */
@@ -23,6 +24,8 @@ export interface SlideMeasurement {
   /** Diagrams with text too small to read, scaled to fit the slide (`tooSmallDiagrams`). */
   tooSmall: number;
   overflows: boolean;
+  /** The source line of the block a note about this page is about, or `null` when no one block is (decision 261). */
+  line: number | null;
 }
 
 /**
@@ -72,7 +75,57 @@ export function measureBody(body: HTMLElement): SlideMeasurement {
   const tooSmall = tooSmallDiagrams(body);
   const overflows =
     clipped(bodyOverflow) || diagrams.some(clipped) || code.some(clipped) || math.some(clipped);
-  return { body: bodyOverflow, diagrams, code, math, tooSmall, overflows };
+  const measured = { body: bodyOverflow, diagrams, code, math, tooSmall, overflows };
+  return { ...measured, line: blamedLine(body, measured) };
+}
+
+/**
+ * The line of the one block to look at: for content that does not fit, the block that sticks out of
+ * the slide, else the first diagram, code block or equation that clips its own; for a note that only
+ * says a diagram is too small, that diagram.
+ */
+function blamedLine(body: HTMLElement, m: Omit<SlideMeasurement, "line">): number | null {
+  const nth = (selector: string, of: Overflow[]) =>
+    body.querySelectorAll(selector)[of.findIndex(clipped)];
+  const culprit = m.overflows
+    ? ((clipped(m.body) ? stickingOut(body) : null) ??
+      nth(".docwalk-diagram", m.diagrams) ??
+      nth("pre", m.code) ??
+      nth(`.${MATH_DISPLAY_CLASS}`, m.math))
+    : [...body.querySelectorAll<HTMLElement>(".docwalk-diagram")].find(unreadable);
+  const line = culprit?.closest(`[${SOURCE_LINE_ATTR}]`)?.getAttribute(SOURCE_LINE_ATTR);
+  return line ? Number(line) : null;
+}
+
+/**
+ * The first block that reaches past the slide's body, and inside it the first block that does, as
+ * deep as they go: of a list, the item; of a table, the row.
+ */
+function stickingOut(body: HTMLElement): Element | null {
+  const box = body.getBoundingClientRect();
+  const left = box.left + body.clientLeft;
+  const right = left + body.clientWidth + OVERFLOW_TOLERANCE_PX;
+  const bottom = box.top + body.clientTop + body.clientHeight + OVERFLOW_TOLERANCE_PX;
+  const reaches = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return (
+      r.bottom > bottom ||
+      r.right > right ||
+      r.left < left - OVERFLOW_TOLERANCE_PX ||
+      // A long word keeps the block's box and runs out of it.
+      (el.scrollWidth - el.clientWidth > OVERFLOW_TOLERANCE_PX &&
+        getComputedStyle(el).overflowX === "visible")
+    );
+  };
+  let found: Element | null = null;
+  for (;;) {
+    const scope: Element = found ?? body;
+    const next: Element | undefined = [...scope.querySelectorAll(`[${SOURCE_LINE_ATTR}]`)].find(
+      reaches,
+    );
+    if (!next) return found;
+    found = next;
+  }
 }
 
 /** The content box of an empty slide body at `size`, measured off-screen. */

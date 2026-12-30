@@ -299,12 +299,10 @@ export function App() {
     () =>
       plan.sections.map((sec) => ({
         id: sec.id,
-        label:
-          sec.heading === null && sec.title !== ""
-            ? m.sections_continued({ title: sec.title }, { locale })
-            : sec.title || sec.id,
+        title: sec.title || sec.id,
+        continued: sec.heading === null && sec.title !== "",
       })),
-    [plan, locale],
+    [plan],
   );
   const resolved = plan.levels.length > 0 ? `H${plan.levels.join(", H")}` : m.app_breaks_only();
   const docTitle = !doc
@@ -395,7 +393,8 @@ export function App() {
     view === "present" && progressOn && current
       ? progress.numbers.get(current.sectionId)
       : undefined;
-  // The slide tone (decision 209): while slides are presented or followed, never for the map.
+  // The slide tone (decision 209): while slides are presented or followed. The presented map
+  // plays it for its frames (decision 257).
   const slideTone = useSlideToneOn();
   useSlideTone(controller, slideTone && (view === "present" || (follow && !followMap)));
   // reveal.js lays out on window resize, so nudge it when the deck comes back.
@@ -437,16 +436,23 @@ export function App() {
   // the deck is on the link's section and the deck plan places the frame in it: a presenter
   // reloaded on a ### frame may open the room before the map has drawn, and a state without the
   // frame sends followers to the column's head (decision 159). The plan places a frame there when
-  // it is the anchor of a heading among the section's nodes, which leave out the section's head.
+  // it is the anchor of a heading among the section's nodes, which leave out the section's head,
+  // or of any heading in a section left out after it, the head included (decisions 177 and 259).
   const [linkSection] = useState(readInitialSection);
   const linkFramePlaced = useMemo(() => {
-    const section = selection.plan.sections.find((s) => s.id === linkSection);
-    return (
-      section?.nodes.some(
-        (node) => node.type === "heading" && selection.plan.headingIds.get(node) === linkFrame,
-      ) === true
-    );
-  }, [selection.plan, linkSection, linkFrame]);
+    // A section left out belongs to the chosen section before it, else to the first chosen one.
+    let holder = selection.plan.sections[0]?.id;
+    for (const section of plan.sections) {
+      const chosen = selection.chosen.has(section.id);
+      if (chosen) holder = section.id;
+      const headings = chosen ? section.nodes : [section.heading, ...section.nodes];
+      if (
+        headings.some((node) => node?.type === "heading" && plan.headingIds.get(node) === linkFrame)
+      )
+        return holder === linkSection;
+    }
+    return false;
+  }, [plan, selection, linkSection, linkFrame]);
   const linkStandIn = useCallback(
     (section: string | undefined) =>
       linkFramePlaced && section === linkSection ? linkFrame : null,
@@ -461,6 +467,14 @@ export function App() {
     [linkStandIn, controller],
   );
 
+  // A section the reader chose in the shell or in the address while the map shows: the map
+  // moves to its frame even when the deck is already on it (decisions 148 and 258).
+  const [mapRequest, setMapRequest] = useState<MapRequest | null>(null);
+  const requestMap = useCallback(
+    (sectionId: string) => setMapRequest((last) => ({ sectionId, seq: (last?.seq ?? 0) + 1 })),
+    [],
+  );
+
   useUrlSync({
     // A follower shows the presenter's slide (RemoteFollower), never one the URL or a rebuild remembers.
     controller: follow ? null : controller,
@@ -473,6 +487,9 @@ export function App() {
     // Written only for a frame the address alone would not open; left alone until the map reports one.
     frame: follow || mapFrame === null ? undefined : mapFrame.head ? null : mapFrame.frame,
     onFrame: setLinkFrame,
+    onAddress: (address) => {
+      if (view === "map") requestMap(address.split("/")[0] ?? "");
+    },
     onLevel: setLevel,
     // Present needs a user gesture for fullscreen, so a link can open edit, document or map only.
     onView: (v) => {
@@ -589,9 +606,6 @@ export function App() {
     leaveMap,
   });
 
-  // A section the reader chose in the shell while the map shows: the map moves to
-  // its frame even when the deck is already on it (decision 148).
-  const [mapRequest, setMapRequest] = useState<MapRequest | null>(null);
   if (mapLaser && (view !== "map" || follow)) setMapLaser(false);
   if (mapArrange && (view !== "map" || follow || mapPresented)) setMapArrange(false);
   if (mapMoved > 0 && view !== "map") setMapMoved(0);
@@ -613,8 +627,7 @@ export function App() {
         // A reader stays in the reading view, which scrolls to the section. The map
         // moves to the chosen section's frame, unless the choice was its own.
         const sectionId = address.split("/")[0] ?? "";
-        if (view === "map" && !fromMap)
-          setMapRequest((last) => ({ sectionId, seq: (last?.seq ?? 0) + 1 }));
+        if (view === "map" && !fromMap) requestMap(sectionId);
         setDocumentTarget({ anchor: sectionAnchor(plan, sectionId) });
         setOutlineOpen(false);
         return;
@@ -624,7 +637,7 @@ export function App() {
       setRevealLine(null);
       if (line) requestAnimationFrame(() => setRevealLine(line));
     },
-    [controller, inputs.openedId, onBrowse, view, plan, sectionLines, setOutlineOpen],
+    [controller, inputs.openedId, onBrowse, view, plan, sectionLines, setOutlineOpen, requestMap],
   );
   const goTo = useCallback((address: string) => goToAddress(address, false), [goToAddress]);
 
@@ -641,6 +654,11 @@ export function App() {
   );
   // A remote's goto: the map follows to that section's frame, the current section's too (152).
   const onMapGoTo = useCallback((sectionId: string) => mapRef.current?.goTo(sectionId), []);
+  // A remote's laser shows on the map as well as on the slides' stage (decision 256).
+  const onMapLaser = useCallback(
+    (point: { x: number; y: number } | null) => mapRef.current?.phoneLaser(point),
+    [],
+  );
 
   // Comments (decision 55): App only places the pieces the hook builds.
   const comments = useCommentsUi({
@@ -842,7 +860,9 @@ export function App() {
         <TableOfContents size={16} aria-hidden="true" />
         {m.outline_label()}
       </Button>
-      <span className="docwalk-document-bar-section">{current?.title ?? ""}</span>
+      <span className="docwalk-document-bar-section" dir="auto">
+        {current?.title ?? ""}
+      </span>
       <OutlineSheet isOpen={outlineOpen} onOpenChange={setOutlineOpen}>
         <DraftsPanel workspace={workspace} />
         {workspace.available && <FilesPanel workspace={workspace} />}
@@ -873,7 +893,7 @@ export function App() {
           doc<span>walk</span>
         </div>
         <div className="docwalk-doc-title">
-          <strong>{docTitle}</strong>
+          <strong dir="auto">{docTitle}</strong>
           {!follow && subline}
         </div>
         {!follow && !phone && (
@@ -1135,6 +1155,7 @@ export function App() {
               onCurrent={onMapCurrent}
               onFrame={onMapFrame}
               openFrame={linkFrame}
+              tone={slideTone}
               laser={mapLaser}
               onLaserChange={switchMapLaser}
               arrange={mapArrange}
@@ -1337,6 +1358,7 @@ export function App() {
             mapNow={mapNow}
             onMapStep={onMapStep}
             onMapGoTo={onMapGoTo}
+            onMapLaser={onMapLaser}
             isOpen={join.isOpen}
             onOpenChange={join.onOpenChange}
             edit={onEdit}

@@ -14,6 +14,7 @@ import {
 } from "../annotate/mirrorTypes";
 import { API_LIMITS } from "../api/types";
 import type { DeckController, SlideInfo } from "../deck/controller";
+import { fromRight } from "../deck/testDrawn";
 import type { Countdown } from "../presenter/pacing";
 import {
   connectRoom,
@@ -1695,7 +1696,7 @@ describe("follower", () => {
 });
 
 /** A room with a minimal presenter that answers the first hello with state, like useRemoteHost. */
-async function setupRemoteView() {
+async function setupRemoteView(title = "Retries") {
   const relay = new FakeRelay();
   // Presenter credentials: the countdown counts only with the presenter's signature (decision 117).
   const creds = await createPresenterCredentials();
@@ -1710,7 +1711,7 @@ async function setupRemoteView() {
         current: "retries/1",
         index: 2,
         total: 10,
-        title: "Retries",
+        title,
         docLink: null,
         docLinkTooLong: false,
         level: "auto",
@@ -1718,7 +1719,7 @@ async function setupRemoteView() {
     }
   }, 5);
   mount(h(RemoteView, { creds, socketFactory: relay.factory, base: BASE }));
-  await vi.waitFor(() => expect(document.querySelector("h1")?.textContent).toBe("Retries"));
+  await vi.waitFor(() => expect(document.querySelector("h1")?.textContent).toBe(title));
   return presenter;
 }
 
@@ -1730,6 +1731,15 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
 const status = () => document.querySelector('[role="status"]')?.textContent;
 
 describe("phone remote view", () => {
+  test("reads a right-to-left slide title from the right (decision 266)", async () => {
+    await setupRemoteView("الدفع عبر API الجديد");
+    expect(fromRight(document.querySelector("h1")!, ["الدفع", "API", "الجديد"])).toEqual([
+      "الدفع",
+      "API",
+      "الجديد",
+    ]);
+  });
+
   test("shows the slide title, position and connection without loading the document", async () => {
     await setupRemoteView();
     expect(document.body.textContent).toContain("3 / 10");

@@ -2,7 +2,7 @@ import GithubSlugger, { slug } from "github-slugger";
 import type { Heading, Root, RootContent } from "mdast";
 import { toString } from "mdast-util-to-string";
 import { SKIP, visit } from "unist-util-visit";
-import { filesOf } from "./fileAnchors";
+import { filesOf, fitAddress } from "./fileAnchors";
 import { frontMatter, type FrontMatterEntry } from "./frontMatter";
 import { settleInlineMath } from "./math";
 import { onlyComments, onlyCommentsOrSpace } from "./notes";
@@ -196,7 +196,7 @@ export function headingIds(root: Root): Map<Heading, string> {
   const ids = new Map<Heading, string>();
   for (const [before, children] of files) {
     for (const [heading, id] of anchorsOf({ type: "root", children }))
-      ids.set(heading, `${before}${id}`);
+      ids.set(heading, fitAddress(`${before}${id}`));
   }
   return ids;
 }
@@ -252,8 +252,9 @@ export function sectionize(
   const definitions = root.children.filter(isDefinition);
   const usedIds = new Set(slugs.values());
   const uniqueId = (base: string): string => {
-    let id = base;
-    for (let n = 2; usedIds.has(id); n++) id = `${base}-${n}`;
+    // A part's id is longer than its heading's: fitted again (decision 265).
+    let id = fitAddress(base);
+    for (let n = 2; usedIds.has(id); n++) id = fitAddress(`${base}-${n}`);
     usedIds.add(id);
     return id;
   };

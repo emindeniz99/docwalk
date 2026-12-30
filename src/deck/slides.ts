@@ -3,7 +3,7 @@ import type { Section, SectionPlan } from "../sectioning/sectionize";
 import { nodesToHtml, type HtmlOptions, type RenderContext } from "../render/toHtml";
 import "../render/content.css";
 import { m } from "../paraglide/messages.js";
-import { documentText } from "./documentText";
+import { documentPath } from "./documentText";
 import { purifyHtml } from "./purify";
 
 /**
@@ -26,7 +26,7 @@ export function buildSlide(section: Section, options: RenderContext = {}): HTMLE
     const nav = document.createElement("nav");
     nav.className = "docwalk-breadcrumb";
     nav.setAttribute("aria-label", m.deck_section_path());
-    nav.append(documentText(section.breadcrumb.join(" › ")));
+    nav.append(documentPath(section.breadcrumb));
     slide.append(nav);
   }
 
@@ -36,6 +36,7 @@ export function buildSlide(section: Section, options: RenderContext = {}): HTMLE
     // A part after a thematic break keeps its section's title.
     const title = document.createElement("h2");
     title.className = "docwalk-part-title";
+    title.dir = "auto";
     const marker = document.createElement("span");
     marker.className = "docwalk-continued";
     marker.textContent = ` · ${m.deck_continued()}`;
@@ -43,7 +44,8 @@ export function buildSlide(section: Section, options: RenderContext = {}): HTMLE
     body.append(title);
   }
   const nodes = section.heading ? [section.heading, ...section.nodes] : section.nodes;
-  body.append(purifyHtml(nodesToHtml(nodes, { footnotePrefix: `${section.id}-`, ...options })));
+  const footnotePrefix = `${section.id}-`;
+  body.append(purifyHtml(nodesToHtml(nodes, { footnotePrefix, sourceLines: true, ...options })));
   unnestSections(body);
   slide.append(body);
 
@@ -98,6 +100,8 @@ export function buildAgenda(plan: SectionPlan): HTMLElement | null {
     const link = document.createElement("a");
     link.setAttribute("href", `#${section.id}`);
     link.textContent = section.title || section.id;
+    // The name's own direction; the number beside it stays where it is (decision 266).
+    link.dir = "auto";
     const item = document.createElement("li");
     item.append(link);
     list.append(item);

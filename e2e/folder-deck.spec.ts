@@ -321,6 +321,8 @@ test("a shared link and the HTML export hold the same slides as the deck", async
   await ready(recipient, url);
   await expect(recipient.locator(".docwalk-outline-item")).toHaveCount(TITLES.length);
   expect(await titles(recipient)).toEqual(TITLES);
+  // Titled after the folder, not after its first file (decision 265).
+  await expect(recipient.locator(".docwalk-doc-title strong")).toHaveText("adr");
   await recipient.close();
 
   const download = page.waitForEvent("download");
@@ -362,6 +364,7 @@ test("the presenter window and a follower show the deck the presenter sees", asy
   const follower = await context.newPage();
   await ready(follower, followUrl);
   await expect(counter(follower)).toHaveText("5 / 9");
+  await expect(follower.locator(".docwalk-doc-title strong")).toHaveText("adr");
   await expect(slide(follower)).toContainText("2. Use Postgres");
 
   // A file that comes in before the slide on screen moves neither the presenter nor the follower.

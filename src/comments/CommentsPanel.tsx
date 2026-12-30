@@ -41,6 +41,7 @@ import {
 } from "react-aria-components";
 import { downloadBlob } from "../export/download";
 import { ariaLocale, useLocale, type Locale } from "../i18n/locale";
+import { rich } from "../i18n/rich";
 import { m } from "../paraglide/messages.js";
 import { IconButton } from "../shell/IconButton";
 import {
@@ -89,7 +90,7 @@ interface Option {
   key: string;
   anchor: Anchor;
   label: string;
-  detail: string | null;
+  detail: ReactNode;
   depth: number;
 }
 
@@ -141,10 +142,10 @@ function anchorOptions(
         anchor,
         label: n.label === n.id ? n.id : `${n.label} (${n.id})`,
         detail: d.heading
-          ? m.comments_diagram_under(
-              { number, heading: titles.get(d.heading) ?? d.heading },
-              { locale },
-            )
+          ? rich((i) => m.comments_diagram_under(i, { locale }), {
+              number,
+              heading: <bdi>{titles.get(d.heading) ?? d.heading}</bdi>,
+            })
           : m.comments_diagram_at_start({ number }, { locale }),
         depth: 0,
       });
@@ -464,14 +465,14 @@ function PanelBody({
             <section key={g.key} className="docwalk-comments-group" aria-label={g.label}>
               <h3 className="docwalk-comments-anchor">
                 {g.sectionId === null ? (
-                  g.label
+                  <bdi>{g.label}</bdi>
                 ) : (
                   <Button
                     className="docwalk-comments-goto"
                     onPress={() => onGoTo(g.sectionId as string)}
                     aria-label={m.comments_show_on_slide({ label: g.label })}
                   >
-                    {g.label}
+                    <bdi>{g.label}</bdi>
                   </Button>
                 )}
               </h3>
@@ -661,7 +662,8 @@ function AddComment({
         <Label className="docwalk-overline">{m.comments_about()}</Label>
         <Button className="docwalk-select-button">
           {/* The label only: a node's "Diagram 1 under …" detail belongs to the list. */}
-          <SelectValue>
+          {/* Cut at its end, so the name's own direction is the element's (decision 266). */}
+          <SelectValue dir="auto">
             {({ selectedText }) =>
               selectedText || (initial?.kind === "heading" ? `#${initial.slug}` : "")
             }
@@ -682,7 +684,7 @@ function AddComment({
                   className="docwalk-menu-item docwalk-comments-option"
                   data-depth={o.depth}
                 >
-                  {o.label}
+                  <bdi>{o.label}</bdi>
                 </ListBoxItem>
               ))}
             </ListBoxSection>
@@ -698,7 +700,9 @@ function AddComment({
                     textValue={o.label}
                     className="docwalk-menu-item docwalk-comments-option"
                   >
-                    <span>{o.label}</span>
+                    <span>
+                      <bdi>{o.label}</bdi>
+                    </span>
                     <span className="docwalk-comments-option-detail">{o.detail}</span>
                   </ListBoxItem>
                 ))}
@@ -1019,7 +1023,7 @@ function CommentItem({
           {comment.anchor.kind === "heading" && comment.anchor.quote ? (
             <LostWords slug={comment.anchor.slug} words={comment.anchor.quote.text} />
           ) : (
-            anchorLabel
+            <bdi>{anchorLabel}</bdi>
           )}
         </p>
       )}

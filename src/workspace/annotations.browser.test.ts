@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { sourceKey } from "../comments/identity";
 import { DB_NAME, openCommentStore } from "../comments/store";
 import type { DocComment } from "../comments/types";
+import { pageLayoutStore } from "../map/layoutStore";
 import { dropAnnotations, moveAnnotations } from "./annotations";
 import type { WorkspaceSource } from "./types";
 
@@ -38,5 +39,23 @@ describe("moving comments with workspace renames and deletes", () => {
     expect(await store.load(sourceKey(at("b.md"))!)).toEqual([]);
     expect((await store.load(sourceKey(at("d.md"))!)).map((c) => c.id)).toEqual(["c1"]);
     expect(await store.load(sourceKey(at("c.md"))!)).toEqual([]);
+  });
+});
+
+describe("moving map layouts with workspace renames and deletes (decision 260)", () => {
+  // A layout is keyed by the file's path (decision 158), so a renamed file lost its
+  // arranged map, and a later file of the old name took it over.
+  test("the places follow the file and go with it", async () => {
+    const layouts = await pageLayoutStore(true);
+    const places = new Map([["intro", { x: 1400, y: 0 }]]);
+    const key = (path: string) => sourceKey(at(path))!;
+    await layouts.write(key("plan.md"), places, new Set(places.keys()));
+
+    await moveAnnotations([[at("plan.md"), at("docs/plan.md")]]);
+    expect(await layouts.read(key("plan.md"))).toEqual(new Map());
+    expect(await layouts.read(key("docs/plan.md"))).toEqual(places);
+
+    await dropAnnotations([at("docs/plan.md")]);
+    expect(await layouts.read(key("docs/plan.md"))).toEqual(new Map());
   });
 });

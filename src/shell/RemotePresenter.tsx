@@ -30,6 +30,8 @@ interface RemotePresenterProps {
   onMapStep: (direction: 1 | -1) => boolean;
   /** A remote's goto reached this section while the presenter is on the map (decision 152). */
   onMapGoTo: (sectionId: string) => void;
+  /** A remote's laser point while the presenter is on the map, or null when it goes off (256). */
+  onMapLaser: (point: { x: number; y: number } | null) => void;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   /** Applies an agent's write the way an edit in the editor would (decision 59). */
@@ -59,6 +61,7 @@ export function RemotePresenter({
   mapNow,
   onMapStep,
   onMapGoTo,
+  onMapLaser,
   isOpen,
   onOpenChange,
   edit,
@@ -127,5 +130,9 @@ export function RemotePresenter({
     onMapGoTo,
   });
   useStageLaser(controller, remote.laser);
+  // The map hides the deck's stage, so the phone's laser is drawn on the map too (decision 256).
+  useEffect(() => {
+    if (mapView) onMapLaser(remote.laser);
+  }, [mapView, remote.laser, onMapLaser]);
   return <JoinDialog isOpen={isOpen} onOpenChange={onOpenChange} host={remote} />;
 }
