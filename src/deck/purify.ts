@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import { m } from "../paraglide/messages.js";
 import { openElsewhere } from "../render/externalLinks";
+import { watchPictures } from "../render/pictures";
 import { svgOnly } from "./svgOnly";
 
 /**
@@ -23,6 +24,7 @@ export function purifyHtml(html: string): DocumentFragment {
   });
   if (clean) {
     openElsewhere(clean);
+    watchPictures();
     return clean;
   }
   const source = document.createDocumentFragment();

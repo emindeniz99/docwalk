@@ -1,5 +1,6 @@
 import { m } from "../paraglide/messages.js";
 import { MATH_DISPLAY_CLASS } from "../render/math";
+import { fitPicture } from "../render/pictures";
 
 /** Pixels of overflow ignored, so sub-pixel rounding never raises a diagnostic. */
 export const OVERFLOW_TOLERANCE_PX = 4;
@@ -247,6 +248,7 @@ export async function settled(root: ParentNode & Node, onLate?: () => void): Pro
     const address = addressOf(img);
     const arrived = img.complete ? img : lateImages.get(address);
     if (arrived) {
+      fitPicture(img, arrived);
       pinSize(img, arrived);
       continue;
     }
@@ -299,7 +301,8 @@ const PINNED = "data-docwalk-pinned";
  */
 function pinSize(img: HTMLImageElement, loaded: HTMLImageElement): void {
   const { naturalWidth: width, naturalHeight: height } = loaded;
-  if (width === 0 || height === 0) return;
+  // One that names its height has its shape and follows its width already (`fitPicture`).
+  if (width === 0 || height === 0 || img.style.height === "auto") return;
   // Before the ratio: one without a shape of its own (no `viewBox` either) would then fill it too.
   const fills = fillsWidth(loaded);
   img.style.aspectRatio = `auto ${width} / ${height}`;
@@ -312,6 +315,8 @@ function pinSize(img: HTMLImageElement, loaded: HTMLImageElement): void {
   } else {
     img.setAttribute("width", String(width));
     img.setAttribute("height", String(height));
+    // A copy narrower than that keeps the shape (decision 246).
+    img.style.height = "auto";
   }
   img.setAttribute(PINNED, "size");
 }
@@ -328,6 +333,7 @@ export function releaseImageSizes(roots: Iterable<ParentNode>): void {
       if (img.getAttribute(PINNED) === "size") {
         img.removeAttribute("width");
         img.removeAttribute("height");
+        img.style.removeProperty("height");
       }
       img.style.removeProperty("aspect-ratio");
       if (!img.getAttribute("style")) img.removeAttribute("style");
