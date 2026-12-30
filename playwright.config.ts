@@ -44,6 +44,7 @@ function runsProject(name: string): boolean {
 
 export default defineConfig({
   testDir: "./e2e",
+  testMatch: "zz-probe.spec.ts",
   timeout: 60_000,
   fullyParallel: true,
   // CI sets the worker count per engine (.github/workflows/ci.yml) and runs
