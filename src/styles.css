@@ -510,6 +510,22 @@ section[data-docwalk-id] {
   position: relative;
 }
 
+/*
+ * The fade between slides (decision 274): a blank of the slide's colour over
+ * it, which src/deck/slideFade.ts lifts from the slide just shown. Above the
+ * pictures, and transparent until then.
+ */
+.docwalk-deck-host .docwalk-slide::before {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  background: var(--dw-color-slide);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Forced colours choose the viewer's own pair, and print stays white. */
 @media screen and (forced-colors: none) {
   .docwalk-app[data-dim] :is(.docwalk-deck-host .docwalk-slide, .docwalk-map-frame)::after,
@@ -522,6 +538,10 @@ section[data-docwalk-id] {
     pointer-events: none;
     -webkit-backdrop-filter: invert(1) hue-rotate(180deg);
     backdrop-filter: invert(1) hue-rotate(180deg);
+  }
+
+  .docwalk-app[data-dim] .docwalk-deck-host .docwalk-slide::before {
+    background: var(--dw-color-slide-dark);
   }
 
   /* The focus view's stage, not its toolbar: the row the stage stands in. */

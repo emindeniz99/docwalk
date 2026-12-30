@@ -21,6 +21,7 @@ import {
   setDarkSlides,
   setPresentFrame,
   setSectionProgress,
+  setSlideFade,
   setSlideTone,
   type PresentFrame,
 } from "./presentChrome";
@@ -83,6 +84,7 @@ export function appCommands({
   sectionProgress,
   slideTone,
   darkSlides,
+  slideFade,
   loop,
   setLoop,
   advance,
@@ -130,6 +132,7 @@ export function appCommands({
   sectionProgress: boolean;
   slideTone: boolean;
   darkSlides: boolean;
+  slideFade: boolean;
   loop: boolean;
   setLoop: (on: boolean) => void;
   advance: number | null;
@@ -243,6 +246,9 @@ export function appCommands({
     darkSlides
       ? { id: "dark-off", label: m.cmd_dark_off(), run: () => setDarkSlides(false) }
       : { id: "dark-on", label: m.cmd_dark_on(), run: () => setDarkSlides(true) },
+    slideFade
+      ? { id: "fade-off", label: m.cmd_fade_off(), run: () => setSlideFade(false) }
+      : { id: "fade-on", label: m.cmd_fade_on(), run: () => setSlideFade(true) },
     loop
       ? { id: "loop-off", label: m.cmd_loop_off(), run: () => setLoop(false) }
       : { id: "loop-on", label: m.cmd_loop_on(), run: () => setLoop(true) },

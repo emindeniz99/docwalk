@@ -54,6 +54,8 @@ const NO_PROGRESS_KEY = "docwalk.hideSectionProgress";
 const TONE_KEY = "docwalk.slideTone";
 /** Set ("true") when the viewer turned dark slides on (decision 273). */
 const DARK_KEY = "docwalk.darkSlides";
+/** Set ("true") when the viewer turned the fade between slides on (decision 274). */
+const FADE_KEY = "docwalk.slideFade";
 
 /** The bar above the slide: counter, address, overview, Exit and the tools. */
 const BAR = ".docwalk-preview-head";
@@ -323,6 +325,24 @@ export function setDarkSlides(on: boolean): void {
 
 export function useDarkSlides(): boolean {
   return useSyncExternalStore(subscribe, getDarkSlides, () => false);
+}
+
+let slideFade: boolean | null = null;
+
+function getSlideFade(): boolean {
+  slideFade ??= read(FADE_KEY);
+  return slideFade;
+}
+
+/** "Fade between slides when presenting" (decision 274): off by default, kept like the settings above. */
+export function setSlideFade(on: boolean): void {
+  slideFade = on;
+  write(FADE_KEY, on);
+  for (const listener of listeners) listener();
+}
+
+export function useSlideFadeOn(): boolean {
+  return useSyncExternalStore(subscribe, getSlideFade, () => false);
 }
 
 // ---- The hook -------------------------------------------------------------

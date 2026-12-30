@@ -1,4 +1,5 @@
 import {
+  Blend,
   Ellipsis,
   ImageOff,
   ListOrdered,
@@ -32,12 +33,14 @@ import {
   setKeepChromeVisible,
   setPresentFrame,
   setSectionProgress,
+  setSlideFade,
   setSlideTone,
   useAgendaSlide,
   useDarkSlides,
   useKeepChromeVisible,
   usePresentFrame,
   useSectionProgress,
+  useSlideFadeOn,
   useSlideToneOn,
 } from "./presentChrome";
 import { ADVANCE_CHOICES } from "./useAutoAdvance";
@@ -58,6 +61,7 @@ const AGENDA_SLIDE = "agenda-slide";
 const SECTION_PROGRESS = "section-progress";
 const SLIDE_TONE = "slide-tone";
 const DARK_SLIDES = "dark-slides";
+const SLIDE_FADE = "slide-fade";
 const LOOP = "loop";
 const ADVANCE_OFF = "advance-off";
 
@@ -85,6 +89,7 @@ export function MoreMenu({
   const sectionProgress = useSectionProgress();
   const slideTone = useSlideToneOn();
   const darkSlides = useDarkSlides();
+  const slideFade = useSlideFadeOn();
   const editor = useStoredEditorChoice();
   const coarse = useMediaQuery(COARSE_POINTER);
   const locale = useLocale();
@@ -114,7 +119,7 @@ export function MoreMenu({
           {/* Checkbox items (decision 33's "always load" setting, decision 75's
               presenting controls, decision 77's frame, decision 183's agenda and
               progress mark, decision 209's tone, decision 241's loop, decision 273's dark
-              slides), so their state is announced. */}
+              slides, decision 274's fade), so their state is announced. */}
           <MenuSection
             selectionMode="multiple"
             selectedKeys={[
@@ -126,6 +131,7 @@ export function MoreMenu({
               ...(sectionProgress ? [SECTION_PROGRESS] : []),
               ...(slideTone ? [SLIDE_TONE] : []),
               ...(darkSlides ? [DARK_SLIDES] : []),
+              ...(slideFade ? [SLIDE_FADE] : []),
               ...(loop ? [LOOP] : []),
             ]}
             onSelectionChange={(keys) => {
@@ -141,6 +147,7 @@ export function MoreMenu({
                 setSectionProgress(on(SECTION_PROGRESS));
               if (on(SLIDE_TONE) !== slideTone) setSlideTone(on(SLIDE_TONE));
               if (on(DARK_SLIDES) !== darkSlides) setDarkSlides(on(DARK_SLIDES));
+              if (on(SLIDE_FADE) !== slideFade) setSlideFade(on(SLIDE_FADE));
               if (on(LOOP) !== loop) onLoopChange(on(LOOP));
             }}
           >
@@ -192,6 +199,10 @@ export function MoreMenu({
             <MenuItem id={DARK_SLIDES} textValue={m.more_dark()} className="docwalk-menu-item">
               <MoonStar size={16} aria-hidden="true" />
               {m.more_dark()}
+            </MenuItem>
+            <MenuItem id={SLIDE_FADE} textValue={m.more_fade()} className="docwalk-menu-item">
+              <Blend size={16} aria-hidden="true" />
+              {m.more_fade()}
             </MenuItem>
             <MenuItem id={LOOP} textValue={m.more_loop()} className="docwalk-menu-item">
               <Repeat size={16} aria-hidden="true" />

@@ -2,10 +2,12 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { docLink, fakeRelay, ready } from "./helpers";
 
 /**
- * Dark slides for a dim room (decision 273), read from the screen's own pixels
- * in the built app: black ground, pictures in their own colours, ink that
- * shows. The switch itself, and what stays white in the app, is in
- * src/shell/darkSlides.browser.test.ts.
+ * Two settings for presenting, in the built app. Dark slides for a dim room
+ * (decision 273), read from the screen's own pixels: black ground, pictures in
+ * their own colours, ink that shows. The fade between slides (decision 274),
+ * with each engine's own animation of a pseudo-element. The switches, and when
+ * each setting applies, are in src/shell/darkSlides.browser.test.ts and
+ * src/shell/slideFade.browser.test.ts.
  */
 
 const DOC =
@@ -159,4 +161,59 @@ test("a follow screen is dark when its own browser says so", async ({ context })
   await expect
     .poll(() => frame.evaluate((el) => getComputedStyle(el, "::after").backdropFilter))
     .toBe("invert(1) hue-rotate(180deg)");
+});
+
+/** Turns the fade on and keeps, for each fade, how opaque its blank was as it began. */
+async function recordFades(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem("docwalk.slideFade", "true");
+    const blanks: string[] = [];
+    Object.assign(window, { blanks });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (this: Element, frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (typeof options === "object" && options.pseudoElement === "::before")
+        blanks.push(getComputedStyle(this, "::before").opacity);
+      return animation;
+    };
+  });
+}
+
+const blanks = (page: Page) =>
+  page.evaluate(() => (window as unknown as { blanks: string[] }).blanks);
+
+test("the new slide fades in from a blank, and not with reduced motion", async ({ page }) => {
+  await recordFades(page);
+  await presentEvidence(page);
+  await expect.poll(() => blanks(page)).toEqual(["1"]);
+  const veil = () =>
+    page
+      .locator(`${current} .docwalk-slide`)
+      .evaluate((el) => getComputedStyle(el, "::before").opacity);
+  // Over in 200 ms: nothing is left on the slide.
+  await expect.poll(veil).toBe("0");
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator(current)).not.toHaveAttribute("data-docwalk-id", "evidence");
+  expect(await blanks(page)).toEqual(["1"]);
+});
+
+test("a follow screen fades only when its own browser says so", async ({ context }) => {
+  await fakeRelay(context);
+  const presenter = await context.newPage();
+  await ready(presenter, docLink(DOC));
+  await presenter.getByRole("button", { name: "More actions" }).click();
+  await presenter.getByRole("menuitem", { name: "Remote and followers…" }).click();
+  const dialog = presenter.getByRole("dialog", { name: "Remote control" });
+  await expect(dialog.getByText("Room open")).toBeVisible();
+  const url = await dialog.getByRole("textbox", { name: "Follow along link" }).inputValue();
+  await dialog.getByRole("button", { name: "Close" }).click();
+
+  const follower = await context.newPage();
+  await recordFades(follower);
+  await ready(follower, url);
+  await presenter.locator(".docwalk-outline-item").filter({ hasText: "Evidence" }).click();
+  await expect(follower.locator(current)).toHaveAttribute("data-docwalk-id", "evidence");
+  await expect.poll(() => blanks(follower)).toEqual(["1"]);
 });

@@ -72,14 +72,15 @@ async function present(el: HTMLElement) {
   await expect.poll(() => el.querySelector(".docwalk-app[data-view=present]")).not.toBeNull();
 }
 
-describe("the switch", () => {
-  const item = async (el: HTMLElement) => {
-    await userEvent.click(el.querySelector<HTMLElement>('[aria-label="More actions"]')!);
-    return [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find(
-      (i) => i.textContent === "Dark slides when presenting",
-    )!;
-  };
+/** The switch in More actions, which this opens. */
+async function item(el: HTMLElement) {
+  await userEvent.click(el.querySelector<HTMLElement>('[aria-label="More actions"]')!);
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find(
+    (i) => i.textContent === "Dark slides when presenting",
+  )!;
+}
 
+describe("the switch", () => {
   test("is in More actions, off, and this browser keeps it", async () => {
     const el = await mountApp();
     const before = location.href;

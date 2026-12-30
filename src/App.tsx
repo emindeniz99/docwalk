@@ -23,6 +23,7 @@ import { useCommentsUi } from "./comments/useCommentsUi";
 import type { DeckController, SlideInfo } from "./deck/controller";
 import { Deck, type DeckReport } from "./deck/Deck";
 import { observeFocus } from "./deck/focusEvents";
+import { useSlideFade } from "./deck/slideFade";
 import { COARSE_POINTER, useEditorChoice, useStoredEditorChoice } from "./editor/choice";
 import { EditorSlot } from "./editor/EditorSlot";
 import type { UndoMemory } from "./editor/types";
@@ -69,6 +70,7 @@ import {
   useAgendaSlide,
   useDarkSlides,
   useSectionProgress,
+  useSlideFadeOn,
   useSlideToneOn,
 } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
@@ -401,6 +403,7 @@ export function App() {
   // The slide tone (decision 209): while slides are presented or followed. The presented map
   // plays it for its frames (decision 257).
   const darkSlides = useDarkSlides();
+  const slideFade = useSlideFadeOn();
   const slideTone = useSlideToneOn();
   useSlideTone(controller, slideTone && (view === "present" || (follow && !followMap)));
   // reveal.js lays out on window resize, so nudge it when the deck comes back.
@@ -695,6 +698,10 @@ export function App() {
     setLayerReady,
     setNotice,
   });
+  // The fade between slides (decision 274): while slides are presented or followed. After the
+  // address sync, which puts a rebuilt deck back on its slide, and the marks layer.
+  useSlideFade(controller, slideFade && (view === "present" || (follow && !followMap)));
+
   const onEdit = useCallback(
     (next: string) => {
       markEdit(next);
@@ -768,6 +775,7 @@ export function App() {
     sectionProgress: progressOn,
     slideTone,
     darkSlides,
+    slideFade,
     loop,
     setLoop,
     advance,
