@@ -438,16 +438,25 @@ export function App() {
   // the deck is on the link's section and the deck plan places the frame in it: a presenter
   // reloaded on a ### frame may open the room before the map has drawn, and a state without the
   // frame sends followers to the column's head (decision 159). The plan places a frame there when
-  // it is the anchor of a heading among the section's nodes, which leave out the section's head.
+  // it is the anchor of a heading among the section's nodes, which leave out the section's head,
+  // or of any heading in a section left out after it, the head included (decisions 177 and 259).
   const [linkSection] = useState(readInitialSection);
   const linkFramePlaced = useMemo(() => {
-    const section = selection.plan.sections.find((s) => s.id === linkSection);
-    return (
-      section?.nodes.some(
-        (node) => node.type === "heading" && selection.plan.headingIds.get(node) === linkFrame,
-      ) === true
-    );
-  }, [selection.plan, linkSection, linkFrame]);
+    // A section left out belongs to the chosen section before it, else to the first chosen one.
+    let holder = selection.plan.sections[0]?.id;
+    for (const section of plan.sections) {
+      const chosen = selection.chosen.has(section.id);
+      if (chosen) holder = section.id;
+      const headings = chosen ? section.nodes : [section.heading, ...section.nodes];
+      if (
+        headings.some(
+          (node) => node?.type === "heading" && plan.headingIds.get(node) === linkFrame,
+        )
+      )
+        return holder === linkSection;
+    }
+    return false;
+  }, [plan, selection, linkSection, linkFrame]);
   const linkStandIn = useCallback(
     (section: string | undefined) =>
       linkFramePlaced && section === linkSection ? linkFrame : null,

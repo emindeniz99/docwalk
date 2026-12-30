@@ -1051,15 +1051,22 @@ async function phoneRemote(context: BrowserContext, remoteUrl: string) {
  * and a follower on that frame that records every frame its map makes current from
  * then on, however briefly (`shown`). `more` is Markdown added at the end of the
  * document, with `frameCount` frames on the map in all. Both pages count their sends.
+ * With `sections` the presenter's deck holds those alone (decision 177), and `detail`
+ * lies in a section it left out.
  */
-async function followedOnDetail(context: BrowserContext, more = "", frameCount = 4) {
+async function followedOnDetail(
+  context: BrowserContext,
+  more = "",
+  frameCount = 4,
+  sections = "",
+) {
   const doc =
     "# Round trip\n\n## First point\n\nAlpha.\n\n### Detail\n\nDeep.\n\n## Second point\n\nBeta.\n";
   await fakeRelay(context);
   const presenter = await context.newPage();
   await countSends(presenter);
   // A paste, not a #doc= link: the reload must find the document and a slide address.
-  await ready(presenter);
+  await ready(presenter, sections ? `/?sections=${sections}` : "/");
   await replaceSource(presenter, doc + more);
   await presenter.getByRole("radio", { name: "Map" }).click();
   await expect(frames(presenter)).toHaveCount(frameCount);
@@ -1071,7 +1078,7 @@ async function followedOnDetail(context: BrowserContext, more = "", frameCount =
     await expect(current(presenter)).toHaveAttribute("data-map-frame", id);
   }
   await expect.poll(() => new URL(presenter.url()).searchParams.get("frame")).toBe("detail");
-  await expect.poll(() => hash(presenter)).toBe("#first-point/1");
+  await expect.poll(() => hash(presenter)).toBe(sections ? "#round-trip/1" : "#first-point/1");
 
   const { followUrl, remoteUrl } = await roomLinks(presenter);
   const follower = await context.newPage();
@@ -1335,6 +1342,31 @@ test.describe("a follow screen while the presenter is on the map (decision 150)"
     await expect(current(presenter)).toHaveAttribute("data-map-frame", "second-point");
     await expect(current(follower)).toHaveAttribute("data-map-frame", "second-point");
     expect(await shown(), "frames the follower showed").toEqual(["second-point"]);
+  });
+
+  test("a presenter reloaded on a frame of a section left out keeps the follower there (decision 259)", async ({
+    context,
+  }) => {
+    // The deck holds the cover and "Second point", so the link reads
+    // `frame=detail#round-trip/1`. Without the stand-in the follower showed the cover
+    // until the presenter's map had drawn.
+    const { presenter, follower, shown } = await followedOnDetail(
+      context,
+      "",
+      4,
+      "round-trip,second-point",
+    );
+    const release = await reloadWithMapHeld(presenter, follower);
+    await follower.bringToFront();
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "detail");
+    release();
+
+    await presenter.bringToFront();
+    await expect(frames(presenter)).toHaveCount(4, { timeout: 30_000 });
+    await expect(current(presenter)).toHaveAttribute("data-map-frame", "detail");
+    await follower.bringToFront();
+    await expect(current(follower)).toHaveAttribute("data-map-frame", "detail");
+    expect(await shown(), "frames the follower showed").toEqual([]);
   });
 
   test("a reloaded link whose frame lies in another section sends followers no frame (decision 159)", async ({
