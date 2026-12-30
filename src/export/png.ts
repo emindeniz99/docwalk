@@ -99,6 +99,13 @@ export async function* slidePictures(
         backgroundColor: null,
         font: fonts.css ? { cssText: fonts.css } : false,
         fetchFn: refuseForeignImages,
+        // The library fetches each picture's bytes, and draws a blank where that fails.
+        fetch: {
+          placeholderImage: () => {
+            options.onMissing?.();
+            return REFUSED_IMAGE;
+          },
+        },
         filter: keepNode,
         timeout: 10_000,
       });

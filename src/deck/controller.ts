@@ -5,6 +5,7 @@
  * directly, so the shell could change without touching those modules.
  */
 import { anchorTarget } from "../render/fragments";
+import { isLoadedImage } from "./focusTargets";
 import { slideText } from "./slideText";
 
 export interface SlideInfo {
@@ -52,6 +53,19 @@ export interface ClonedPage {
 }
 
 /**
+ * On a copy's `<img>`: the deck shows this picture. An export that cannot put it in its file says
+ * so (decision 221). The deck's own page is asked, since a copy may not have loaded it yet.
+ */
+export const SHOWN_PICTURE = "data-docwalk-shown";
+
+function markShownPictures(page: HTMLElement, copy: HTMLElement): void {
+  const copies = copy.querySelectorAll("img");
+  page.querySelectorAll("img").forEach((img, i) => {
+    if (isLoadedImage(img)) copies[i]?.setAttribute(SHOWN_PICTURE, "");
+  });
+}
+
+/**
  * Deep copies of the rendered pages, in deck order, for exporters: they work
  * from the paginated slides the audience sees (decision 9) and mutate what
  * they get. Pages are matched by address, not position, and a slide with no
@@ -67,7 +81,9 @@ export function clonePages(controller: DeckController): ClonedPage[] {
   return controller.slides().map((info) => {
     const page = pages.get(info.address);
     if (!page) throw new Error(`Slide ${info.address} is not in the deck.`);
-    return { info, element: page.cloneNode(true) as HTMLElement };
+    const element = page.cloneNode(true) as HTMLElement;
+    markShownPictures(page, element);
+    return { info, element };
   });
 }
 

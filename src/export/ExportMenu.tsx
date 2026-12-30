@@ -130,9 +130,17 @@ export function ExportMenu({
   const run = async (job: Job) => {
     setBusy(true);
     let missing = false;
+    let leftOut = false;
     // What was left out stays on the screen, as a failure does (decision 221).
-    const sayDone = (text: string) =>
-      missing ? say(`${text} ${m.export_missing()}`.trim()) : say(text, true);
+    const sayDone = (text: string) => {
+      // The one that asks to export again comes last: that helps what did not arrive, only.
+      const notes = [
+        ...(leftOut ? [m.export_pictures_left_out()] : []),
+        ...(missing ? [m.export_missing()] : []),
+      ];
+      if (notes.length === 0) say(text, true);
+      else say([text, ...notes].join(" ").trim());
+    };
     const stop = new AbortController();
     try {
       // Inside the try: collecting the slides can throw too, and the viewer must hear about it.
@@ -141,6 +149,7 @@ export function ExportMenu({
         ...collected,
         footer: withFooter,
         onMissing: () => (missing = true),
+        onLeftOut: () => (leftOut = true),
       };
       if (!options || options.slides.length === 0) {
         say(m.export_empty(), true);

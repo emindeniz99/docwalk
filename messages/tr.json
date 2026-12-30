@@ -272,6 +272,7 @@
   "export_pdf_notes": "Konuşmacı notlarıyla yazdır",
   "export_missing": "Bazı yazı tipleri veya görseller gelmedi ve dışarıda bırakıldı. Yeniden denemek için tekrar dışa aktarın.",
   "export_notes_label": "Konuşmacı notları: {title}",
+  "export_pictures_left_out": "Slaytlardaki görseller indirmeye dahil edilmedi. Açıklaması olanların yerinde açıklaması duruyor.",
   "focus_fit": "Sığdır",
   "focus_fit_title": "Ekrana sığdır",
   "focus_clear": "Temizle",
