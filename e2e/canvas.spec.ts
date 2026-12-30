@@ -198,6 +198,40 @@ test("while presenting, the sketch owns its keys and Escape leaves only the sket
   await expect(page.getByRole("radio", { name: "Pen" })).not.toBeChecked();
 });
 
+test("a file dropped on the sketch stays out of the document behind it", async ({ page }) => {
+  // The app took each drop too: a picture for the sketch raised "Choose a .md…" over the talk, and
+  // a Markdown file replaced the document that the sketch came from.
+  await ready(page);
+  const dialog = await openSketch(page, "Current architecture");
+  const title = await page.locator(".docwalk-doc-title > strong").innerText();
+  const drop = (name: string, type: string, body: string) =>
+    dialog.locator("canvas.interactive").evaluate(
+      (canvas, file) => {
+        const dataTransfer = new DataTransfer();
+        const bytes = Uint8Array.from(atob(file.body), (c) => c.charCodeAt(0));
+        dataTransfer.items.add(new File([bytes], file.name, { type: file.type }));
+        const { left, top } = canvas.getBoundingClientRect();
+        const at = { clientX: left + 300, clientY: top + 300 };
+        for (const kind of ["dragover", "drop"])
+          canvas.dispatchEvent(
+            new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer, ...at }),
+          );
+      },
+      { name, type, body },
+    );
+  const pixel =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  await drop("dot.png", "image/png", pixel);
+  // The picture lands in the sketch, as before.
+  await expect
+    .poll(async () => (await storedSketches(page))[0]?.elements.some((e) => e.type === "image"))
+    .toBe(true);
+  await drop("notes.md", "text/markdown", Buffer.from("# Dropped\n").toString("base64"));
+  await page.waitForTimeout(700);
+  await expect(page.locator(".docwalk-notice")).toHaveCount(0);
+  await expect(page.locator(".docwalk-doc-title > strong")).toHaveText(title);
+});
+
 test("the sketch dialog and Excalidraw's controls pass axe", async ({ page }) => {
   // The dialog (header, export menu, close) and all of Excalidraw's UI must pass WCAG 2.2 AA.
   // Excalidraw 0.18.1 left its menu button unnamed and labelled its zoom button "Reset zoom"

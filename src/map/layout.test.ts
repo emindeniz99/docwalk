@@ -12,6 +12,7 @@ import {
   MAX_PLACE,
   MIN_FRAME_HEIGHT,
   nudge,
+  type Place,
   placeFrames,
 } from "./layout";
 import { FIT_MARGIN, fitFrame } from "./camera";
@@ -121,7 +122,7 @@ describe("mapPlan: the map sections one level deeper than the deck (decision 140
     expect(columnIds(p)).toEqual([["a-part-2"]]);
   });
 
-  test("a part that holds only comments opens no frame; its comment joins the frame before (decision 202)", () => {
+  test("a part that holds only comments opens no frame, and its comment changes no other frame (decision 202)", () => {
     // The deck's part and the map's part are different parts, and neither shows.
     const root = parseMarkdown(
       "## A\n\na\n\n### X\n\nx\n\n---\n\n<!-- c -->\n\n---\n\ny\n\n## B\n\nb\n",
@@ -129,12 +130,12 @@ describe("mapPlan: the map sections one level deeper than the deck (decision 140
     expect(sectionize(root, "auto").sections.map((s) => s.id)).toEqual(["a", "a-part-3", "b"]);
     const p = mapPlan(root);
     expect(columnIds(p)).toEqual([["a", "x", "x-part-3"], ["b"]]);
-    expect(p.sections[1]?.nodes.map((n) => n.type)).toEqual(["paragraph", "html"]);
-    // A frame that held its heading alone holds the comment now, so it is no longer heading-only (191).
+    expect(p.sections[1]?.nodes.map((n) => n.type)).toEqual(["paragraph"]);
+    // The frame before still holds its heading alone, so it keeps its own height (191).
     const bare = mapColumns(plan("## A\n\na\n\n### X\n\n---\n\n<!-- c -->\n\n## B\n\nb\n"));
     expect(bare.flat().map((f) => [f.id, f.headingOnly])).toEqual([
       ["a", false],
-      ["x", false],
+      ["x", true],
       ["b", false],
     ]);
   });
@@ -581,30 +582,89 @@ describe("placeFrames with stored places (decision 158)", () => {
     const { frames } = placeFrames(columns, new Map(), places);
     const took = performance.now() - start;
     expect(frames).toHaveLength(2000);
-    expect(took).toBeLessThan(50);
+    // Under mutation testing the counting takes the time (vitest.mutation.config.ts).
+    expect(took).toBeLessThan(process.env["INSTRUMENTED"] ? 20_000 : 50);
   });
 });
 
 describe("nudge: an arrow key's move of a frame (decision 158, Keys)", () => {
+  /** Frames 720 units tall in one group, `f0` at `places[0]` and so on; null keeps the slot. */
+  const framesAt = (...places: (Place | null)[]) =>
+    placeFrames(
+      [places.map((_, i) => ({ id: `f${i}` }))],
+      new Map(),
+      new Map(places.flatMap((p, i) => (p ? [[`f${i}`, p] as const] : []))),
+    ).frames;
+  const nudged = (at: Place, key: string) => nudge(framesAt(at), "f0", key);
+
   test("nudge moves 64 units per arrow and stops at 0 and MAX_PLACE", () => {
     // A frame gap, so a reader who holds an arrow moves a frame by the map's own rhythm.
     expect(FRAME_GAP).toBe(64);
     const from = { x: 640, y: 1280 };
-    expect(nudge(from, "ArrowRight")).toEqual({ x: 704, y: 1280 });
-    expect(nudge(from, "ArrowLeft")).toEqual({ x: 576, y: 1280 });
-    expect(nudge(from, "ArrowDown")).toEqual({ x: 640, y: 1344 });
-    expect(nudge(from, "ArrowUp")).toEqual({ x: 640, y: 1216 });
+    expect(nudged(from, "ArrowRight")).toEqual({ x: 704, y: 1280 });
+    expect(nudged(from, "ArrowLeft")).toEqual({ x: 576, y: 1280 });
+    expect(nudged(from, "ArrowDown")).toEqual({ x: 640, y: 1344 });
+    expect(nudged(from, "ArrowUp")).toEqual({ x: 640, y: 1216 });
     // The map's top and left edges hold (the origin stays), and the stored range's end.
-    expect(nudge({ x: 30, y: 0 }, "ArrowLeft")).toEqual({ x: 0, y: 0 });
-    expect(nudge({ x: 0, y: 63 }, "ArrowUp")).toEqual({ x: 0, y: 0 });
-    expect(nudge({ x: MAX_PLACE - 1, y: 0 }, "ArrowRight")).toEqual({ x: MAX_PLACE, y: 0 });
-    expect(nudge({ x: 0, y: MAX_PLACE }, "ArrowDown")).toEqual({ x: 0, y: MAX_PLACE });
+    expect(nudged({ x: 30, y: 0 }, "ArrowLeft")).toEqual({ x: 0, y: 0 });
+    expect(nudged({ x: 0, y: 63 }, "ArrowUp")).toEqual({ x: 0, y: 0 });
+    expect(nudged({ x: MAX_PLACE - 1, y: 0 }, "ArrowRight")).toEqual({ x: MAX_PLACE, y: 0 });
+    expect(nudged({ x: 0, y: MAX_PLACE }, "ArrowDown")).toEqual({ x: 0, y: MAX_PLACE });
   });
 
-  test("any other key is no move", () => {
+  test("any other key, and a frame the map does not have, is no move", () => {
     for (const key of ["PageDown", "Home", " ", "Enter", "0", "a"])
-      expect(nudge({ x: 64, y: 64 }, key), `${key}`).toBeNull();
+      expect(nudged({ x: 64, y: 64 }, key), `${key}`).toBeNull();
+    expect(nudge(framesAt(null), "gone", "ArrowUp")).toBeNull();
   });
+
+  test("Up under an earlier frame goes past it where there is room above, else the frame stays", () => {
+    // It bounced: drawn over the frame above, `placeFrames` put it back below, a gap lower.
+    const under = framesAt({ x: 0, y: 2000 }, { x: 0, y: 2720 });
+    expect(nudge(under, "f1", "ArrowUp")).toEqual({ x: 0, y: 2000 - 720 - FRAME_GAP });
+    const noRoom = framesAt(null, { x: 0, y: 720 });
+    expect(nudge(noRoom, "f1", "ArrowUp")).toEqual({ x: 0, y: 720 });
+  });
+
+  test("Left beside the column stays, and is never thrown below every frame of it", () => {
+    // Pressed from y 0 it landed under the whole column, 1,696 units down.
+    const beside = framesAt(null, null, { x: 1320, y: 0 });
+    expect(nudge(beside, "f2", "ArrowLeft")).toEqual({ x: 1320, y: 0 });
+    // With room on the far side it goes there.
+    const between = framesAt({ x: 2000, y: 0 }, { x: 3300, y: 0 });
+    expect(nudge(between, "f1", "ArrowLeft")).toEqual({ x: 2000 - 1280 - FRAME_GAP, y: 0 });
+  });
+
+  test("Right and Down past earlier frames land beyond the last one in the way", () => {
+    const right = framesAt({ x: 1300, y: 0 }, { x: 2700, y: 0 }, { x: 0, y: 0 });
+    expect(nudge(right, "f2", "ArrowRight")).toEqual({ x: 2700 + 1280 + FRAME_GAP, y: 0 });
+    const down = framesAt({ x: 0, y: 740 }, { x: 0, y: 1500 }, { x: 0, y: 0 });
+    expect(nudge(down, "f2", "ArrowDown")).toEqual({ x: 0, y: 1500 + 720 + FRAME_GAP });
+  });
+
+  fcTest.prop([
+    fc.array(fc.option(fc.record({ x: fc.nat(4000), y: fc.nat(6000) })), {
+      minLength: 1,
+      maxLength: 8,
+    }),
+    fc.nat(7),
+    fc.constantFrom("ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"),
+  ])(
+    "an arrow moves a frame the way it points or not at all, and it is drawn there",
+    (places, n, key) => {
+      const frames = framesAt(...places);
+      const from = frames[n % frames.length]!;
+      const to = nudge(frames, from.id, key)!;
+      const across = key === "ArrowLeft" || key === "ArrowRight";
+      const forward = key === "ArrowRight" || key === "ArrowDown";
+      expect(across ? to.y : to.x).toBe(across ? from.y : from.x);
+      const moved = across ? to.x - from.x : to.y - from.y;
+      expect(forward ? moved : -moved).toBeGreaterThanOrEqual(0);
+      const next = places.map((p, i) => (`f${i}` === from.id ? to : p));
+      const drawn = framesAt(...next).find((f) => f.id === from.id)!;
+      expect({ x: drawn.x, y: drawn.y }).toEqual(to);
+    },
+  );
 });
 
 describe("the whole map is the column at the pane's width, from its top (decisions 174 and 190)", () => {

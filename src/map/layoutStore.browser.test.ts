@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { OPEN_TIMEOUT_MS } from "../comments/store";
-import { openLayoutStore } from "./layoutStore";
+import { LAYOUT_DB, openLayoutStore, pageLayoutStore } from "./layoutStore";
 import type { LayoutProblem, LayoutStore } from "./savedLayout";
 
 /**
@@ -43,7 +43,6 @@ describe("the IndexedDB layout store", () => {
   test("a layout written by one store is read by a new store on the same database", async () => {
     const db = freshDb();
     const first = await openLayoutStore(vi.fn(), db);
-    expect(first.persistent).toBe(true);
     await first.write(DOC, places, ids);
     const second = await openLayoutStore(vi.fn(), db);
     expect(await second.read(DOC)).toEqual(places);
@@ -94,14 +93,30 @@ describe("the IndexedDB layout store", () => {
     expect(await two.read(DOC)).toEqual(new Map([["intro", { x: 7, y: 7 }]]));
   });
 
-  test("a write past a cap leaves the stored record and reports `full`", async () => {
+  test("the page's store is one store, opened again once its database was closed under it", async () => {
+    // One store for every map of the page; clearing the site's data must not end saving for good.
+    const first = await pageLayoutStore(true);
+    expect(await pageLayoutStore(true)).toBe(first);
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase(LAYOUT_DB);
+      req.addEventListener("success", resolve);
+      req.addEventListener("blocked", resolve);
+    });
+    const next = await pageLayoutStore(true);
+    expect(next).not.toBe(first);
+    await next.write(DOC, places, ids);
+    expect(await (await openLayoutStore(vi.fn())).read(DOC)).toEqual(places);
+    await next.clear(DOC);
+  });
+
+  test("a write past the frame cap stores the first 500 and reports `full`", async () => {
     const db = freshDb();
     const onProblem = vi.fn<(problem: LayoutProblem) => void>();
     const store = await openLayoutStore(onProblem, db);
-    await store.write(DOC, places, ids);
     const many = new Map(Array.from({ length: 501 }, (_, i) => [`f${i}`, { x: i, y: 0 }] as const));
     await store.write(DOC, many, new Set(many.keys()));
-    expect(await store.read(DOC)).toEqual(places);
+    const reloaded = await openLayoutStore(vi.fn(), db);
+    expect([...(await reloaded.read(DOC)).keys()]).toEqual([...many.keys()].slice(0, 500));
     expect(onProblem.mock.calls).toEqual([["full"]]);
   });
 });
@@ -135,7 +150,6 @@ describe("an IndexedDB that never answers", () => {
       expect(store).toBeNull();
       await vi.advanceTimersByTimeAsync(100);
       expect(store).not.toBeNull();
-      expect(store!.persistent).toBe(false);
       await store!.write(DOC, places, ids);
       expect(await store!.read(DOC)).toEqual(places);
       // A database that opens after that is closed, so it holds up no other tab.

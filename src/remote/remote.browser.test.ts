@@ -1312,6 +1312,35 @@ describe("presenter host and agents (decision 59)", () => {
     await vi.waitFor(() => expect(host.current!.lastAgentEdit?.name).toBe("claude-code"));
   });
 
+  test("a read-only document refuses an agent's write even with agent edits on (decision 215)", async () => {
+    const { host, agent, render, onAgentEdit, onAgentEditRefused } = await mountAgentHost({
+      controller: fakeController(),
+      readOnly: true,
+    });
+    await opened(agent);
+    act(() => host.current!.setAllowAgentEdits(true));
+    const write = (request: string) =>
+      agent.conn.send({
+        type: "doc-write",
+        request,
+        from: agent.conn.id,
+        name: "claude-code",
+        markdown: "# Changed\n",
+        base: null,
+      });
+    await write("WriteOneWrit");
+    expect(await agentReply(agent, "WriteOneWrit")).toMatchObject({
+      ok: false,
+      error: "edits-off",
+    });
+    expect(onAgentEditRefused).toHaveBeenCalledWith("claude-code");
+    expect(onAgentEdit).not.toHaveBeenCalled();
+    // The presenter opens one of the files: the switch counts again.
+    render({ readOnly: false });
+    await write("WriteTwoWrit");
+    expect(await agentReply(agent, "WriteTwoWrit")).toMatchObject({ ok: true });
+  });
+
   test("the slide list waits until the deck shows the agent's write, so the agent never reads the old deck", async () => {
     const before = fakeController(2);
     const { host, agent, render } = await mountAgentHost({ controller: before });

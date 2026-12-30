@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "vitest";
 import { purifyHtml } from "../deck/purify";
 import { parseMarkdown } from "../sectioning/sectionize";
 import { highlightCode } from "./highlight";
+import type { ShikiRequest } from "./shikiTokens";
 import { nodesToHtml } from "./toHtml";
 
 /**
@@ -29,17 +30,28 @@ function render(markdown: string): HTMLElement {
   return box;
 }
 
-/** A worker that takes every message and answers none: a regex that never returns. */
+/**
+ * A worker that loads grammars and answers no block: a regex that never returns. A load
+ * runs no document text, so the page waits it out (decision 201) and the block is what
+ * keeps the worker silent.
+ */
 class SilentWorker extends EventTarget {
   static started: SilentWorker[] = [];
-  messages: unknown[] = [];
+  messages: ShikiRequest[] = [];
   terminated = false;
   constructor() {
     super();
     SilentWorker.started.push(this);
   }
-  postMessage(message: unknown): void {
+  postMessage(message: ShikiRequest): void {
     this.messages.push(message);
+    if (message.kind !== "load") return;
+    const languages = message.grammars.flat().map((g) => g.name);
+    setTimeout(() =>
+      this.dispatchEvent(
+        new MessageEvent("message", { data: { kind: "loaded", id: message.id, languages } }),
+      ),
+    );
   }
   terminate(): void {
     this.terminated = true;
@@ -53,9 +65,11 @@ test("blocks are tokenized in a worker; a worker that never answers is stopped a
   // The deck waits its timeout, then measures with the block plain (decision 76).
   await highlightCode(box, { timeoutMs: 100 });
   expect(code.children.length).toBe(0);
-  // The grammar goes to the worker once its chunk has loaded; the page then
-  // stops the silent worker instead of waiting on it.
-  await expect.poll(() => SilentWorker.started[0]?.messages.length).toBeGreaterThan(0);
+  // The grammar goes to the worker once its chunk has loaded, then the block; the page
+  // then stops the worker silent on that block instead of waiting on it.
+  await expect
+    .poll(() => SilentWorker.started[0]?.messages.some((m) => m.kind === "tokenize"))
+    .toBe(true);
   await expect.poll(() => SilentWorker.started[0]?.terminated, { timeout: 10_000 }).toBe(true);
   expect(code.children.length).toBe(0);
 
@@ -66,8 +80,12 @@ test("blocks are tokenized in a worker; a worker that never answers is stopped a
       names.push(options?.name);
     }
   };
-  await highlightCode(box);
+  // The block the silent worker kept is remembered and stays plain (decision 76); a new one
+  // goes to the new worker.
+  const next = render("```ts\nconst b = 2;\n```\n").querySelector("pre > code")!;
+  await highlightCode(document.body);
   expect(names).toEqual(["docwalk-shiki"]);
-  expect(code.querySelector(".dw-code-keyword")?.textContent).toBe("const");
-  expect(code.textContent).toBe("const a = 1;\n");
+  expect(next.querySelector(".dw-code-keyword")?.textContent).toBe("const");
+  expect(next.textContent).toBe("const b = 2;\n");
+  expect(code.children.length).toBe(0);
 }, 20_000);

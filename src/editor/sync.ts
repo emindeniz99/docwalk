@@ -1,5 +1,5 @@
 import { m } from "../paraglide/messages.js";
-import type { EditorDiagnostic } from "./types";
+import type { EditorDiagnostic, UndoMemory } from "./types";
 
 /**
  * Pure helpers for the CodeMirror source editor. They hold no CodeMirror
@@ -36,6 +36,23 @@ export function minimalChange(before: string, after: string): TextChange | null 
 
 const isHighSurrogate = (c: number) => c >= 0xd800 && c <= 0xdbff;
 const isLowSurrogate = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
+/**
+ * The state `editor` left for `documentId`, or null. The memory is empty
+ * afterwards: a state for another document or from the other editor is dropped.
+ */
+export function takeUndo(
+  memory: { current: UndoMemory | null } | undefined,
+  editor: UndoMemory["editor"],
+  documentId: number | undefined,
+): unknown {
+  const kept = memory?.current;
+  if (!memory || !kept) return null;
+  memory.current = null;
+  if (kept.editor === editor && kept.documentId === documentId) return kept.state;
+  kept.drop?.();
+  return null;
+}
 
 /** A 1-based line clamped into the document, or null when it is not a line number at all. */
 export function clampLine(line: number, lineCount: number): number | null {

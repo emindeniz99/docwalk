@@ -11,7 +11,7 @@ import "../styles.css";
 import { chooseLocale, LOCALE_KEY } from "../i18n/locale";
 import { MonacoEditor } from "./monaco/MonacoEditor";
 import { SourceEditor } from "./SourceEditor";
-import type { SourceEditorProps } from "./types";
+import type { SourceEditorProps, UndoMemory } from "./types";
 
 /**
  * The decision 4 contract, run against every editor behind it. The shell
@@ -26,6 +26,8 @@ import type { SourceEditorProps } from "./types";
 interface Driver {
   /** A user edit replacing [from, to) with `text`, optionally leaving the cursor at `cursor`. */
   edit(from: number, to: number, text: string, cursor?: number): void;
+  /** Types at the cursor, as the keyboard does: the editor chooses what one undo takes back. */
+  type(text: string): void;
   select(offset: number): void;
   lineStart(line: number): number;
   /** Undoes one step; false when there was nothing to undo. */
@@ -68,6 +70,7 @@ const codemirror: Candidate = {
           ...(cursor === undefined ? {} : { selection: EditorSelection.cursor(cursor) }),
           userEvent: "input.type",
         }),
+      type: (text) => view.dispatch(view.state.replaceSelection(text), { userEvent: "input.type" }),
       select: (offset) => view.dispatch({ selection: EditorSelection.cursor(offset) }),
       lineStart: (line) => view.state.doc.line(line).from,
       undo: () => undo(view),
@@ -121,6 +124,7 @@ const monacoCandidate: Candidate = {
         // The cursor offset is in the edited text, so it is placed after the edit.
         if (cursor !== undefined) this.select(cursor);
       },
+      type: (text) => editor.trigger("keyboard", "type", { text }),
       select(offset) {
         const p = position(offset);
         editor.setSelection(new Selection(p.lineNumber, p.column, p.lineNumber, p.column));
@@ -264,6 +268,54 @@ describe.each([codemirror, monacoCandidate])("SourceEditor contract: $name", (ca
     expect(editor.text()).toBe("draft\n");
     // The parent hears the undo, so the preview and the saved text follow it.
     expect(seen).toEqual(["draft\n"]);
+  });
+
+  test("undoing an agent's write leaves what was typed just before and after it", () => {
+    // One step for both took the writer's own last words away with the agent's.
+    let value = "Mine: \n";
+    const props = { documentId: 1, onChange: (v: string) => (value = v) };
+    const { editor, render } = mount({ value, ...props });
+    editor.select(6);
+    editor.type("abc");
+    render({ value: value.replace("abc", "abc, agent"), ...props });
+    editor.type("d");
+    expect(editor.text()).toContain("agent");
+    editor.undo();
+    expect(editor.text()).toBe("Mine: abc, agent\n");
+    editor.undo();
+    expect(editor.text()).toBe("Mine: abc\n");
+  });
+
+  test("the undo history outlives the editor: a look at another view does not end it", () => {
+    // Presenting, the document view and the map take the editor down. Ctrl+Z after a paste
+    // over everything then did nothing, and the text was gone.
+    let value = "# Hours of work\n";
+    const undoMemory: { current: UndoMemory | null } = { current: null };
+    const props = { documentId: 1, undoMemory, onChange: (v: string) => (value = v) };
+    const first = mount({ value, ...props });
+    first.editor.edit(0, value.length, "pasted over");
+    root!.unmount();
+    frame!.remove();
+    // An agent wrote to the document meanwhile.
+    value = "pasted over\nby an agent\n";
+    const { editor } = mount({ value, ...props });
+    expect(editor.text()).toBe("pasted over\nby an agent\n");
+    while (editor.text() !== "# Hours of work\n" && editor.undo());
+    expect(editor.text()).toBe("# Hours of work\n");
+    expect(value).toBe("# Hours of work\n");
+  });
+
+  test("another document does not get the undo history of the last one", () => {
+    const undoMemory: { current: UndoMemory | null } = { current: null };
+    const first = mount({ value: "# File A\n", documentId: 1, undoMemory });
+    first.editor.edit(0, 0, "x");
+    root!.unmount();
+    frame!.remove();
+    const { editor } = mount({ value: "# File B\n", documentId: 2, undoMemory });
+    editor.undo();
+    expect(editor.text()).toBe("# File B\n");
+    // The memory holds one document at a time.
+    expect(undoMemory.current).toBeNull();
   });
 
   test("the cursor line is reported 1-based and only when it changes, so the preview follows it", () => {

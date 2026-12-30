@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { describe, expect, test, vi } from "vitest";
 import {
   DAMAGED_FILE,
@@ -15,6 +16,8 @@ import {
   MAX_AUTHOR_CHARS,
   MAX_COMMENT_CHARS,
   MAX_COMMENTS,
+  MAX_CONTEXT_CHARS,
+  MAX_QUOTE_CHARS,
   MAX_TOMBSTONES,
   type DocComment,
   type Tombstone,
@@ -450,9 +453,109 @@ describe("the sidecar format with tombstones, names and diagram signatures", () 
   });
 });
 
+describe("a comment on selected words (decision 208)", () => {
+  const quote = { text: "one table", before: "keep every entry in ", after: ". Writes go to th" };
+  const onWords = (over: Partial<DocComment> = {}) =>
+    comment({ anchor: { kind: "heading", slug: "storage", quote }, ...over });
+  const onHeading = (over: Partial<DocComment> = {}) =>
+    comment({ anchor: { kind: "heading", slug: "storage" }, ...over });
+
+  test("the words travel in a version 1 file and read back unchanged", () => {
+    const text = serializeComments([onWords()]);
+    expect(JSON.parse(text)).toMatchObject({ version: 1 });
+    expect(parseCommentsText(text)).toEqual({ ok: true, comments: [onWords()], deleted: [] });
+  });
+
+  test("words that stood twice say so in the file, so a reader's copy is as careful (decision 208)", () => {
+    const twice = onWords({
+      anchor: { kind: "heading", slug: "storage", quote: { ...quote, repeated: "after" } },
+    });
+    expect(parseCommentsText(serializeComments([twice]))).toMatchObject({ comments: [twice] });
+  });
+
+  test("a build without this decision reads the file as a comment on the heading", () => {
+    // Its schema for a heading anchor, as shipped before 208. A new anchor `kind`
+    // would fail it, and with it every comment of the link or the file.
+    const Old = v.object({
+      kind: v.literal("heading"),
+      slug: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
+    });
+    const [written] = JSON.parse(serializeComments([onWords()])).comments;
+    expect(v.parse(Old, written.anchor)).toEqual({ kind: "heading", slug: "storage" });
+  });
+
+  test("a comment on the heading is written without the field, as before", () => {
+    expect(serializeComments([onHeading()])).not.toContain("quote");
+    const read = parseCommentsText(serializeComments([onHeading()]));
+    expect(read.ok && "quote" in read.comments[0]!.anchor).toBe(false);
+  });
+
+  test.each([
+    ["no words", { ...quote, text: " " }],
+    ["too many words", { ...quote, text: "x".repeat(MAX_QUOTE_CHARS + 1) }],
+    ["too much around them", { ...quote, before: "x".repeat(MAX_CONTEXT_CHARS + 1) }],
+    ["a control character", { ...quote, after: "a\u0000b" }],
+    ["a side missing", { text: "one table", before: "" }],
+    ["a side it does not have", { ...quote, repeated: "both" }],
+    ["not an object", "one table"],
+  ])("a quote with %s refuses the file, like any bad anchor", (_name, bad) => {
+    const anchor = { kind: "heading", slug: "storage", quote: bad };
+    expect(parseCommentsText(file([{ ...comment(), anchor }])).ok).toBe(false);
+  });
+
+  test("an edit made in an older build, which dropped the words, does not lose them here", () => {
+    const edited = onHeading({ updated: onWords().updated + 5, resolved: true });
+    const merged = merge([onWords()], [edited])!;
+    expect(merged.comments).toEqual([onWords({ updated: edited.updated, resolved: true })]);
+  });
+
+  test("a record an older build saved over gets its words back from this tab or the same link", () => {
+    const merged = merge([onHeading()], [onWords()])!;
+    expect(merged.comments).toEqual([onWords()]);
+    // It counts as a change, or the words would show until the next load and never be saved.
+    expect(merged).toMatchObject({ changed: 1, dirty: true });
+    expect(merge([onWords()], [onHeading()])).toMatchObject({ changed: 0, dirty: false });
+  });
+
+  test("a copy that moved to another heading, or has words of its own, keeps its anchor", () => {
+    const moved = onHeading({ updated: 1_700_000_000_005, anchor: { kind: "heading", slug: "x" } });
+    expect(merge([onWords()], [moved])!.comments).toEqual([moved]);
+    const other = onWords({
+      updated: 1_700_000_000_005,
+      anchor: { kind: "heading", slug: "storage", quote: { ...quote, text: "two tables" } },
+    });
+    expect(merge([onWords()], [other])!.comments).toEqual([other]);
+  });
+});
+
 /** A link's or a file's merge into comments this browser has, with no deletions of its own. */
 const keep = (local: DocComment[], comments: DocComment[], deleted: Tombstone[] = []) =>
   mergeKeepingLocal({ comments: local, deleted: [] }, { comments, deleted });
+
+test("a link or a file never says what a comment here is about (decisions 196 and 208)", () => {
+  // "Approved" on the heading must not become "Approved" on a sentence the sender picked.
+  const on = (text?: string) => ({
+    kind: "heading" as const,
+    slug: "terms",
+    ...(text ? { quote: { text, before: "", after: "" } } : {}),
+  });
+  const mine = comment({ anchor: on(), text: "Approved" });
+  for (const over of [{}, { text: "x", updated: 0 }, { updated: mine.updated + 1 }])
+    expect(
+      keep([mine], [{ ...mine, ...over, anchor: on("40%") }]).merged!.comments[0]!.anchor,
+    ).toEqual(on());
+  const words = comment({ anchor: on("4%"), text: "Approved" });
+  const swapped = keep([words], [{ ...words, updated: words.updated + 1, anchor: on("40%") }]);
+  expect(swapped.merged!.comments[0]!.anchor).toEqual(on("4%"));
+});
+
+test("a text the reader takes from a link comes without the link's anchor (decision 208)", () => {
+  // Both anchors would otherwise be asked for by one button that shows the text alone.
+  const mine = comment({ anchor: { kind: "heading", slug: "terms" }, text: "Mine" });
+  const theirs = { ...mine, updated: mine.updated + 1, text: "Theirs" };
+  const { offered } = keep([mine], [{ ...theirs, anchor: { kind: "heading", slug: "fees" } }]);
+  expect(offered).toEqual([theirs]);
+});
 
 describe("a link or a file changes no comment's text here without asking (decision 196)", () => {
   // A link is written by anyone and names any ids it likes. Merged by "last edit

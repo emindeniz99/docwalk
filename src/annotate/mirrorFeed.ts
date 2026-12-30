@@ -9,6 +9,7 @@ import {
   MIRROR_LASER_MS,
   STROKE_FLUSH_MS,
   focusOpenOp,
+  isFreehand,
   markedLines,
   tourPath,
   type FocusEvent,
@@ -121,7 +122,7 @@ export class MirrorFeed {
         break;
       case "stroke":
         if (event.end) this.commit(event);
-        else if (event.tool === "pen") this.progress(event);
+        else if (isFreehand(event.tool)) this.progress(event);
         break;
       case "cancel":
         this.cancel(event.id);

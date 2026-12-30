@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   ancestorsOf,
   isDocumentName,
+  isMarkdownName,
   isWithin,
   safeArchivePath,
   uniqueName,
@@ -61,6 +62,15 @@ describe("helpers", () => {
     expect(isDocumentName("a.txt")).toBe(true);
     expect(isDocumentName("a.png")).toBe(false);
     expect(isDocumentName("md")).toBe(false);
+  });
+
+  test("a folder deck takes Markdown only, so no licence becomes a slide", () => {
+    expect(["a.md", "a.MARKDOWN", "a.txt", "md"].map(isMarkdownName)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
   });
 
   test("a file typed without an extension becomes Markdown, others keep theirs", () => {

@@ -1,8 +1,9 @@
+import { inTime } from "../deck/measure";
 import { m } from "../paraglide/messages.js";
 import { sameOriginRules } from "./css";
 import { escapeStyleText, rewriteCssUrls } from "./cssText";
 import "./export.css";
-import { buildPages, pageCss, settled, writeHead } from "./pages";
+import { buildPages, imagesReady, pageCss, writeHead } from "./pages";
 import type { ExportOptions } from "./types";
 
 const FRAME_MARKER = "data-docwalk-print";
@@ -65,7 +66,11 @@ export async function printDeck(
     writeHead(doc, options.title, escapeStyleText(`${css}\n${pageCss(options.size)}`));
     const main = buildPages(doc, options, deckResources, { withNotes: true });
     doc.body.replaceChildren(main);
-    await settled(main);
+    // Reading layout makes the browser request the fonts the content uses.
+    void main.getBoundingClientRect();
+    const fontsCame =
+      (await inTime(doc.fonts.ready)) && ![...doc.fonts].some((face) => face.status === "error");
+    if (!(await imagesReady(main)) || !fontsCame) options.onMissing?.();
   } catch (error) {
     frame.remove();
     throw error;

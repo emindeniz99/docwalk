@@ -116,6 +116,29 @@ const MESSAGES: RemoteMessage[] = [
   },
   { type: "mirror", op: "board-open", slide: "retries/2" },
   { type: "mirror", op: "board-close" },
+  // The highlighter and the line (decision 205).
+  {
+    type: "mirror",
+    op: "stroke",
+    slide: "retries/2",
+    id: 10,
+    tool: "highlighter",
+    color: "primary",
+    from: 6,
+    points: [100, 200, 300, 400],
+    end: false,
+  },
+  {
+    type: "mirror",
+    op: "stroke",
+    slide: "retries/2",
+    id: 11,
+    tool: "line",
+    color: "ink",
+    from: 0,
+    points: [100, 200, 300, 200],
+    end: true,
+  },
 ];
 
 /** A seal for tests: any sender id, any counter. */
@@ -871,6 +894,8 @@ describe("mirror messages (decision 88)", () => {
       { ...stroke, tool: "ellipse", from: 4, points: [1, 2], end: true },
       { ...stroke, tool: "arrow", points: [1, 2, 3, 4, 5, 6], end: true },
       { ...stroke, tool: "arrow", points: [1, 2, 3, 4], end: false },
+      { ...stroke, tool: "line", points: [1, 2, 3, 4, 5, 6], end: true },
+      { ...stroke, tool: "line", points: [1, 2, 3, 4], end: false },
       { type: "mirror", op: "board-open" },
       { type: "mirror", op: "board-open", slide: "" },
       { type: "mirror", op: "board-open", slide: "x".repeat(2049) },

@@ -1,3 +1,4 @@
+import { m } from "../paraglide/messages.js";
 import { MATH_DISPLAY_CLASS } from "../render/math";
 
 /** Pixels of overflow ignored, so sub-pixel rounding never raises a diagnostic. */
@@ -123,19 +124,164 @@ function withOffscreenBox<T>(
   }
 }
 
+/** How long the slides' fonts may hold a deck back, as for code colours, formulas and emoji. */
+export const FONT_TIMEOUT_MS = 5000;
+
+/** Whether `work` ended, well or badly, before that time was up; past it, a caller goes on without it (decision 221). */
+export function inTime(work: Promise<unknown>): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), FONT_TIMEOUT_MS);
+    const done = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    work.then(done, done);
+  });
+}
+
+/** The DESIGN.md type levels that name every font family a slide's stylesheet uses. */
+export const SLIDE_TYPE = ["slide-title", "slide-body", "mono"];
+
+/** Runs while fonts hold a deck back: later waits share it, so a hanging font costs one timeout. */
+let patience: Promise<boolean> | null = null;
+
+const loadedFaces = () => [...document.fonts].filter((face) => face.status === "loaded").length;
+
+/**
+ * Loads the font files that the text under `root` needs, and waits for them
+ * (decision 211). `document.fonts.ready` alone waits for what a layout has
+ * asked for, and reveal.js hides slides until it starts, so nothing had asked.
+ * A font that fails leaves its text in the fallback; one that is still loading
+ * after `FONT_TIMEOUT_MS` does too, and `onLate` runs when it arrives.
+ */
+export async function slideFonts(root: ParentNode & Node, onLate?: () => void): Promise<void> {
+  const type = getComputedStyle(document.documentElement);
+  const families = SLIDE_TYPE.map((level) => type.getPropertyValue(`--dw-type-${level}-family`));
+  // Temml's stylesheet sets script letters and primes in a font of its own.
+  if (root.querySelector(".mathscr, .tml-prime")) families.push("Temml");
+  // The text picks the files: a face's `unicode-range` says which characters it holds.
+  const text = root.textContent ?? "";
+  const all = Promise.allSettled(
+    families.map((family) => document.fonts.load(`16px ${family}`, text)),
+  );
+  if (!patience) {
+    let timer: ReturnType<typeof setTimeout>;
+    patience = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(false), FONT_TIMEOUT_MS);
+    });
+    void all.then(() => {
+      clearTimeout(timer);
+      patience = null;
+    });
+  }
+  if (await Promise.race([all.then(() => true), patience])) return;
+  const before = loadedFaces();
+  // Only for a file that arrived: a rebuild for each wait that ends would never stop.
+  void all.then(() => {
+    if (loadedFaces() > before) onLate?.();
+  });
+}
+
+/**
+ * Images that a view stopped waiting for, by address (decision 223): the image once one
+ * has come, and `null` until then. A later build waits for none of them again, and one
+ * that has come gives its size, so each can ask for one new build and no more.
+ */
+const lateImages = new Map<string, HTMLImageElement | null>();
+const addressOf = (img: HTMLImageElement) => img.currentSrc || img.src;
+
+/** Each image's wait, so that its time runs from the first call and not once per slide. */
+const imageWaits = new WeakMap<HTMLImageElement, Promise<boolean>>();
+
+/** Waits until every image under `root` is decoded, has failed or has had `FONT_TIMEOUT_MS`. */
+export async function imagesInTime(root: ParentNode): Promise<void> {
+  const waits = [...root.querySelectorAll<HTMLImageElement>("img[src]")].map((img) => {
+    if (lateImages.has(addressOf(img))) return true;
+    const wait = imageWaits.get(img) ?? inTime(img.decode());
+    imageWaits.set(img, wait);
+    return wait;
+  });
+  await Promise.all(waits);
+}
+
+const LOADING_FRAME = "docwalk-loading-frame";
+
+/** Puts a frame round an image that is still loading, which says so; `imageEnded` takes it off. */
+function frameLoading(img: HTMLImageElement): void {
+  const frame = document.createElement("span");
+  frame.className = LOADING_FRAME;
+  frame.dataset["docwalkLabel"] = m.render_image_loading();
+  if (img.alt) frame.dataset["docwalkAlt"] = img.alt;
+  // A <picture> chooses the source for an <img> that is its own child.
+  const picture = img.closest("picture") ?? img;
+  picture.replaceWith(frame);
+  frame.append(picture);
+  // On the document, for the copies too: pages, previews and thumbnails.
+  document.addEventListener("load", imageEnded, true);
+  document.addEventListener("error", imageEnded, true);
+}
+
+function imageEnded(event: Event): void {
+  if (event.target instanceof HTMLImageElement) unframeLoading(event.target);
+}
+
+/** Takes the "loading" frame off an image that has one. */
+export function unframeLoading(img: HTMLImageElement): void {
+  const frame = img.closest(`.${LOADING_FRAME}`);
+  frame?.replaceWith(...frame.childNodes);
+}
+
 /**
  * Wait until measurements mean something (decision 22): fonts loaded, every
  * image under `root` decoded (or failed) and its size pinned for the copies
  * pagination measures, then one animation frame so layout has run. Diagrams
  * must already be rendered by the caller; `releaseImageSizes` follows the
- * last measurement.
+ * last measurement. `onLate` runs when a font or an image arrives after
+ * `FONT_TIMEOUT_MS`: what was measured was in the fallback font, or without
+ * the image (decisions 211 and 223).
  */
-export async function settled(root: ParentNode): Promise<void> {
-  await document.fonts.ready;
-  const images = [...root.querySelectorAll<HTMLImageElement>("img[src]")];
-  await Promise.all(images.map((img) => img.decode().catch(() => undefined)));
-  for (const img of images) pinSize(img);
+export async function settled(root: ParentNode & Node, onLate?: () => void): Promise<void> {
+  await slideFonts(root, onLate);
+  await imagesInTime(root);
+  for (const img of root.querySelectorAll<HTMLImageElement>("img[src]")) {
+    const address = addressOf(img);
+    const arrived = img.complete ? img : lateImages.get(address);
+    if (arrived) {
+      pinSize(img, arrived);
+      continue;
+    }
+    lateImages.set(address, null);
+    frameLoading(img);
+    img.decode().then(
+      () => {
+        lateImages.set(address, img);
+        onLate?.();
+      },
+      () => undefined,
+    );
+  }
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+/**
+ * Whether a loaded image has a shape but no size, as an SVG with only a `viewBox` has: it is as
+ * wide as its container. Its natural size then reads as the largest that fits 300 by 150
+ * (Firefox: 300 wide), and only a layout tells, so the image itself is laid out for a moment.
+ */
+function fillsWidth(img: HTMLImageElement): boolean {
+  const { naturalWidth: width, naturalHeight: height } = img;
+  // Leaving a <picture> would make the browser choose and load the source again.
+  if ((width !== 300 && height !== 150) || img.closest("picture")) return false;
+  // On a slide that shows, it is laid out where it stands, and moving it would take its focus.
+  if (img.offsetWidth > 0) return img.offsetWidth > width;
+  const place = document.createComment("");
+  img.replaceWith(place);
+  const [fills] = withOffscreenBox({ width: 1000, height: 1000 }, (box) => {
+    box.append(img);
+    return [img.offsetWidth > width];
+  });
+  place.replaceWith(img);
+  return fills === true;
 }
 
 /** What `pinSize` set on an image: "ratio", or "size" for the ratio and both attributes. */
@@ -147,18 +293,26 @@ const PINNED = "data-docwalk-pinned";
  * not answer. Until then the copy has no size, so a page could take the
  * blocks that the image pushes off it. A loaded image therefore keeps its size
  * where a copy reads it before loading: its ratio, and its width and height
- * when the author set neither. `releaseImageSizes` takes the pin off again.
+ * (or the whole width, `fillsWidth`) when the author set neither. `releaseImageSizes` takes the pin off again.
+ * `loaded` is the image itself, or an earlier one from the same address while
+ * this one is still loading.
  */
-function pinSize(img: HTMLImageElement): void {
-  const { naturalWidth: width, naturalHeight: height } = img;
-  if (!img.complete || width === 0 || height === 0) return;
+function pinSize(img: HTMLImageElement, loaded: HTMLImageElement): void {
+  const { naturalWidth: width, naturalHeight: height } = loaded;
+  if (width === 0 || height === 0) return;
+  // Before the ratio: one without a shape of its own (no `viewBox` either) would then fill it too.
+  const fills = fillsWidth(loaded);
   img.style.aspectRatio = `auto ${width} / ${height}`;
   if (img.hasAttribute("width") || img.hasAttribute("height")) {
     img.setAttribute(PINNED, "ratio");
     return;
   }
-  img.setAttribute("width", String(width));
-  img.setAttribute("height", String(height));
+  if (fills) {
+    img.setAttribute("width", "100%");
+  } else {
+    img.setAttribute("width", String(width));
+    img.setAttribute("height", String(height));
+  }
   img.setAttribute(PINNED, "size");
 }
 

@@ -12,7 +12,7 @@ import { chooseLocale } from "../i18n/locale";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { FRAME_GAP, type Place } from "./layout";
 import { openLayoutStore } from "./layoutStore";
-import MapView, { LAYOUT_WRITE_DELAY_MS, type MapHandle } from "./MapView";
+import MapView, { type MapHandle } from "./MapView";
 import {
   cameraOf,
   COLUMN_PANE,
@@ -47,12 +47,15 @@ const outside: {
   setArrange: ((on: boolean) => void) | null;
   setResetOpen: ((open: boolean) => void) | null;
   setKey: ((key: string | null) => void) | null;
+  /** A live edit: the map is handed the document parsed again. */
+  setMarkdown: ((markdown: string) => void) | null;
   /** The map's handle, as App holds it for the remote (decision 152). */
   handle: MapHandle | null;
 } = {
   setArrange: null,
   setResetOpen: null,
   setKey: null,
+  setMarkdown: null,
   handle: null,
 };
 let reactRoot: ReactRoot | null = null;
@@ -64,6 +67,7 @@ afterEach(() => {
   outside.setArrange = null;
   outside.setResetOpen = null;
   outside.setKey = null;
+  outside.setMarkdown = null;
   outside.handle = null;
   chooseLocale("en");
   window.getSelection()?.removeAllRanges();
@@ -117,6 +121,7 @@ async function mount({
   key = layoutKey(),
   markdown = DOC,
   keyless = false,
+  unidentified = false,
   deck = false,
 }: {
   size?: { width: number; height: number };
@@ -125,23 +130,27 @@ async function mount({
   markdown?: string;
   /** Opens with no document key yet, as App does while it works the key out. */
   keyless?: boolean;
+  /** The key names the document for this page only (decision 105). */
+  unidentified?: boolean;
   /** Hands the map the deck's sections, as App does, so a remote's goto finds its frame. */
   deck?: boolean;
 } = {}): Promise<Mounted> {
   const container = await mapContainer(size);
-  const root = parseMarkdown(markdown);
-  const deckPlan = deck ? sectionize(root, "auto") : null;
+  const opened = parseMarkdown(markdown);
+  const deckPlan = deck ? sectionize(opened, "auto") : null;
   const asked: boolean[] = [];
   const moved: number[] = [];
   const notices: string[] = [];
   function Harness() {
     const [on, setOn] = useState(false);
     const [resetOpen, setResetOpen] = useState(false);
+    const [root, setRoot] = useState(opened);
     const [docKey, setDocKey] = useState<string | null>(keyless ? null : key);
     useEffect(() => {
       outside.setArrange = setOn;
       outside.setResetOpen = setResetOpen;
       outside.setKey = setDocKey;
+      outside.setMarkdown = (next) => setRoot(parseMarkdown(next));
     }, []);
     return h(MapView, {
       ref: (handle: MapHandle | null) => {
@@ -159,6 +168,7 @@ async function mount({
       onResetOpenChange: setResetOpen,
       presenting: { on: false, start: () => {}, stop: () => {} },
       layoutKey: docKey,
+      layoutUnidentified: unidentified,
       ...(deckPlan ? { deckSections: deckPlan.sections, deckLevels: deckPlan.levels } : {}),
       ...(follow ? { follow: true } : {}),
     });
@@ -305,6 +315,44 @@ describe("the mode (decision 158, Arrange mode)", () => {
     expect(statusOf(m.pane)).toBe("Done arranging frames");
   });
 
+  test("while arranging, text cannot be selected and the context menu is held back", async () => {
+    // A long press is how a finger picks a frame up: the browser's selection or menu
+    // over it would take the press from the drag. The laser's rule (decision 149).
+    const m = await mount();
+    const text = frameEl(m.container, "alpha").querySelector<HTMLElement>(".docwalk-slide-body p")!;
+    const before = getComputedStyle(text).userSelect;
+    expect(before).not.toBe("none");
+    const menu = () => {
+      const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+      text.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(menu()).toBe(false);
+    await arrange(true);
+    expect(menu()).toBe(true);
+    expect(getComputedStyle(text).userSelect).toBe("none");
+    expect(getComputedStyle(m.pane).userSelect).toBe("none");
+    await arrange(false);
+    expect(getComputedStyle(text).userSelect).toBe(before);
+    expect(menu()).toBe(false);
+  });
+
+  test("a middle click on a link opens nothing while arranging", async () => {
+    // A press on a frame does nothing but drag it (decision 158), as under the laser.
+    const m = await mount();
+    const link = frameEl(m.container, "alpha").querySelector<HTMLElement>("a")!;
+    const middle = () => {
+      const event = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
+      link.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(middle()).toBe(false);
+    await arrange(true);
+    expect(middle()).toBe(true);
+    await arrange(false);
+    expect(middle()).toBe(false);
+  });
+
   test("switched on from outside the pane, the pane takes focus so Escape reaches it", async () => {
     const m = await mount();
     const outsideButton = document.createElement("button");
@@ -330,6 +378,31 @@ describe("the mode (decision 158, Arrange mode)", () => {
     expect(m.asked).toEqual([false]);
     expect(reachedWindow, "an Escape that ended the mode does nothing else in the app").toBe(false);
   });
+});
+
+describe("Escape on the bar's own controls (decision 158, Keys)", () => {
+  // The status says Escape ends the mode; focus can be on the bar, one Shift + Tab from the pane.
+  for (const name of ["Arrange frames", "Reset layout"])
+    test(`on "${name}" ends the mode and goes no further`, async () => {
+      const m = await mount();
+      await arrange(true);
+      await press("{ArrowRight}");
+      buttonNamed(m.container, name)!.focus();
+      const heard = vi.fn<() => void>();
+      window.addEventListener("keydown", heard);
+      try {
+        await press("{Escape}");
+        expect(m.asked).toEqual([false]);
+        expect(m.pane.hasAttribute("data-arrange")).toBe(false);
+        expect(heard).not.toHaveBeenCalled();
+        // Another key on it, and Escape with the mode off, still reach the app.
+        buttonNamed(m.container, "Arrange frames")!.focus();
+        await press("{Escape}");
+        expect(heard).toHaveBeenCalledOnce();
+      } finally {
+        window.removeEventListener("keydown", heard);
+      }
+    });
 });
 
 describe("dragging a frame (decision 158, Arrange mode)", () => {
@@ -578,6 +651,138 @@ describe("dragging a frame (decision 158, Arrange mode)", () => {
     }
   });
 
+  /** Where a frame is drawn, in whole CSS pixels of the window. */
+  const drawnBox = (container: HTMLElement, id: string) => {
+    const box = frameEl(container, id).getBoundingClientRect();
+    return { x: Math.round(box.x), y: Math.round(box.y) };
+  };
+  /** Another element's pixels, one off at most: a place is whole map units. */
+  const expectAtPixel = (is: Place, was: Place, why: string) =>
+    expect(near(is, was), `${why}: ${JSON.stringify(is)}, held at ${JSON.stringify(was)}`).toBe(
+      true,
+    );
+
+  test("a frame above that grows during a drag does not move the held frame, and the drop lands where it was held", async () => {
+    // Diagrams and images settle late, so heights change under a drag. The drop used the frame's
+    // old slot and put it a frame's growth away from the pointer.
+    const m = await mount();
+    await arrange(true);
+    await press("{PageDown}---");
+    const p = centreOf(frameEl(m.container, "beta"));
+    const slot = placeOn(m.container, "beta");
+    const dx = 1400 * cameraOf(m.layer).scale;
+    pointer("pointerdown", p.x, p.y);
+    pointer("pointermove", p.x + dx, p.y);
+    await frames(2);
+    const held = drawnBox(m.container, "beta");
+    const extra = document.createElement("div");
+    extra.style.height = "900px";
+    frameEl(m.container, "alpha").querySelector(".docwalk-slide-body")!.append(extra);
+    await expect.poll(() => placeOn(m.container, "beta").y).toBeGreaterThan(slot.y + 500);
+    await frames(2);
+    expectAtPixel(drawnBox(m.container, "beta"), held, "still under the resting pointer");
+    pointer("pointerup", p.x + dx, p.y);
+    await frames(3);
+    expectAtPixel(drawnBox(m.container, "beta"), held, "dropped there");
+    expect(placeOn(m.container, "beta").x).toBeGreaterThan(slot.x + 1300);
+  });
+
+  test("a live edit during a drag puts the frame back; the rest of the press moves nothing", async () => {
+    const m = await mount();
+    await arrange(true);
+    const p = onText(m.container, "alpha");
+    pointer("pointerdown", p.x, p.y);
+    pointer("pointermove", p.x + 100, p.y);
+    await frames(2);
+    flushSync(() => outside.setMarkdown?.(`${DOC}\nNew words.\n`));
+    await frames(3);
+    pointer("pointermove", p.x + 150, p.y);
+    pointer("pointerup", p.x + 150, p.y);
+    await frames(3);
+    const alpha = frameEl(m.container, "alpha");
+    expect(alpha.style.transform).toBe("");
+    expect(alpha.hasAttribute("data-dragging")).toBe(false);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+    expect(await stored(m.key)).toEqual(new Map());
+    // The next drag works on the new frames.
+    await drag(onText(m.container, "alpha"), { x: 100, y: 0 });
+    expect(placeOn(m.container, "alpha").x).toBeGreaterThan(0);
+  });
+
+  test("another pointer on another frame during a pen's drag takes nothing over and moves no camera", async () => {
+    // A palm or a finger beside the pen: the pen's frame stayed drawn where it was left for good.
+    const m = await mount({ size: COLUMN_PANE });
+    await arrange(true);
+    await press("0");
+    const pen = { pointerType: "pen", pointerId: 7 };
+    const p = centreOf(frameEl(m.container, "alpha"));
+    const q = centreOf(frameEl(m.container, "gamma"));
+    const camera = cameraOf(m.layer);
+    pointer("pointerdown", p.x, p.y, pen);
+    pointer("pointermove", p.x + 40, p.y, pen);
+    touch("pointerdown", 9, q.x, q.y);
+    touch("pointermove", 9, q.x + 30, q.y + 30);
+    await frames(2);
+    expect(same(cameraOf(m.layer), camera), "the finger pans nothing").toBe(true);
+    pointer("pointermove", p.x + 60, p.y, pen);
+    pointer("pointerup", p.x + 60, p.y, pen);
+    touch("pointerup", 9, q.x + 30, q.y + 30);
+    await frames(3);
+    const alpha = moved({ x: 0, y: 0 }, { x: 60, y: 0 }, camera.scale);
+    expect(near(placeOn(m.container, "alpha"), alpha)).toBe(true);
+    expect(frameEl(m.container, "alpha").style.transform).toBe("");
+    expect([...(await stored(m.key)).keys()]).toEqual(["alpha"]);
+  });
+
+  test("Safari's pinch during a drag zooms nothing, also after the drop", async () => {
+    const m = await mount();
+    await arrange(true);
+    const gesture = (type: string, scale: number) =>
+      m.pane.dispatchEvent(
+        Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+          scale,
+          clientX: 300,
+          clientY: 300,
+        }),
+      );
+    const p = onText(m.container, "alpha");
+    const camera = cameraOf(m.layer);
+    pointer("pointerdown", p.x, p.y);
+    pointer("pointermove", p.x + 100, p.y);
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 1.5);
+    await frames(2);
+    expect(same(cameraOf(m.layer), camera)).toBe(true);
+    pointer("pointerup", p.x + 100, p.y);
+    gesture("gesturechange", 1.6);
+    await frames(2);
+    expect(same(cameraOf(m.layer), camera), "the rest of the same pinch").toBe(true);
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 0.5);
+    await frames(2);
+    expect(cameraOf(m.layer).scale, "a new pinch zooms").toBeLessThan(camera.scale);
+  });
+
+  test("a mouse that comes back with no button down has lost its release: the frame goes back", async () => {
+    // Released over a system dialog or another window: without this the frame followed the
+    // pointer around the map with no button held, until a click dropped it anywhere.
+    const m = await mount();
+    await arrange(true);
+    const p = onText(m.container, "alpha");
+    pointer("pointerdown", p.x, p.y);
+    pointer("pointermove", p.x + 100, p.y);
+    await frames(2);
+    pointer("pointermove", p.x + 200, p.y, { buttons: 0 });
+    pointer("pointermove", p.x + 250, p.y, { buttons: 0 });
+    await frames(2);
+    const alpha = frameEl(m.container, "alpha");
+    expect(alpha.style.transform).toBe("");
+    expect(alpha.hasAttribute("data-dragging")).toBe(false);
+    expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 0 });
+    expect(await stored(m.key)).toEqual(new Map());
+    expect(m.pane.hasAttribute("data-arrange"), "the mode stays on").toBe(true);
+  });
+
   test("a frame dragged above or left of the origin stops at 0", async () => {
     const key = layoutKey();
     await storeLayout(key, { alpha: { x: 100, y: 50 } });
@@ -660,8 +865,8 @@ describe("the stored layout and this page's moves (decision 158, Storage)", () =
     await expect.poll(() => reads.held.length).toBeGreaterThan(0);
     await arrange(true);
     await press("{ArrowRight}");
-    // Past the arrows' pause: no write may land before the read has.
-    await new Promise((resolve) => setTimeout(resolve, LAYOUT_WRITE_DELAY_MS + 200));
+    // No write may land before the read has.
+    await new Promise((resolve) => setTimeout(resolve, 200));
     reads.release();
     await drawnAt(m.container, "beta", { x: 1500, y: 100 });
     expect(placeOn(m.container, "alpha"), "this page's move stays").toEqual({ x: FRAME_GAP, y: 0 });
@@ -702,7 +907,7 @@ describe("the stored layout and this page's moves (decision 158, Storage)", () =
     const m = await mount({ key, keyless: true });
     await arrange(true);
     await press("{ArrowRight}");
-    await new Promise((resolve) => setTimeout(resolve, LAYOUT_WRITE_DELAY_MS + 200));
+    await new Promise((resolve) => setTimeout(resolve, 200));
     expect(await stored(key), "nothing written with no key").toEqual(
       new Map([["beta", { x: 1500, y: 100 }]]),
     );
@@ -746,24 +951,74 @@ describe("the stored layout and this page's moves (decision 158, Storage)", () =
     );
   });
 
-  test("a reset confirmed while one document gives way to another leaves the next one's unseen record", async () => {
-    const first = layoutKey();
-    const next = layoutKey();
-    await storeLayout(first, { beta: { x: 1500, y: 100 } });
-    await storeLayout(next, { gamma: { x: 1600, y: 0 } });
-    const m = await mount({ key: first });
+  for (const [when, openedFirst] of [
+    ["opened before the switch", true],
+    ["opened during the switch", false],
+  ] as const) {
+    test(`a reset confirmed while one document gives way to another, ${when}, deletes the first one's record and leaves the next one's`, async () => {
+      const first = layoutKey();
+      const next = layoutKey();
+      await storeLayout(first, { beta: { x: 1500, y: 100 } });
+      await storeLayout(next, { gamma: { x: 1600, y: 0 } });
+      const m = await mount({ key: first });
+      await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+      if (openedFirst) flushSync(() => outside.setResetOpen?.(true));
+      flushSync(() => outside.setKey?.(null));
+      if (!openedFirst) flushSync(() => outside.setResetOpen?.(true));
+      await expect.poll(dialog).not.toBeNull();
+      await userEvent.click(dialogButton("Reset layout")!);
+      await expect.poll(dialog).toBeNull();
+      // The reader reset the places they saw: the first document's.
+      await expect.poll(() => stored(first)).toEqual(new Map());
+      flushSync(() => outside.setKey?.(next));
+      // Never a record the next document's read had yet to show.
+      await drawnAt(m.container, "gamma", { x: 1600, y: 0 });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(await stored(next)).toEqual(new Map([["gamma", { x: 1600, y: 0 }]]));
+      expect(placeOn(m.container, "gamma")).toEqual({ x: 1600, y: 0 });
+    });
+  }
+
+  for (const [how, gap] of [
+    ["after a gap in the key", true],
+    ["with no gap", false],
+  ] as const) {
+    test(`another document that arrives under the open reset dialog, ${how}, closes it: nothing is reset`, async () => {
+      // Confirmed now, the dialog would reset a document it was not opened for.
+      const first = layoutKey();
+      const next = layoutKey();
+      await storeLayout(first, { beta: { x: 1500, y: 100 } });
+      await storeLayout(next, { gamma: { x: 1600, y: 0 } });
+      const m = await mount({ key: first });
+      await drawnAt(m.container, "beta", { x: 1500, y: 100 });
+      await arrange(true);
+      await userEvent.click(buttonNamed(m.container, "Reset layout")!);
+      await expect.poll(dialog).not.toBeNull();
+      if (gap) flushSync(() => outside.setKey?.(null));
+      flushSync(() => outside.setKey?.(next));
+      await expect.poll(dialog).toBeNull();
+      await drawnAt(m.container, "gamma", { x: 1600, y: 0 });
+      expect(await stored(first)).toEqual(new Map([["beta", { x: 1500, y: 100 }]]));
+      expect(await stored(next)).toEqual(new Map([["gamma", { x: 1600, y: 0 }]]));
+      // The Reset button that opened the dialog went with the first document's places.
+      expect(m.container.contains(document.activeElement), "focus on the map").toBe(true);
+    });
+  }
+
+  test("the same document's key going away and coming back leaves the reset dialog open", async () => {
+    // A file reloaded from disk is read again: the reader's question still stands.
+    const key = layoutKey();
+    await storeLayout(key, { beta: { x: 1500, y: 100 } });
+    const m = await mount({ key });
     await drawnAt(m.container, "beta", { x: 1500, y: 100 });
-    flushSync(() => outside.setKey?.(null));
     flushSync(() => outside.setResetOpen?.(true));
     await expect.poll(dialog).not.toBeNull();
-    await userEvent.click(dialogButton("Reset layout")!);
-    await expect.poll(dialog).toBeNull();
-    flushSync(() => outside.setKey?.(next));
-    // The reader reset the places they saw, not a record the next document's read had yet to show.
-    await drawnAt(m.container, "gamma", { x: 1600, y: 0 });
+    flushSync(() => outside.setKey?.(null));
+    flushSync(() => outside.setKey?.(key));
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(await stored(next)).toEqual(new Map([["gamma", { x: 1600, y: 0 }]]));
-    expect(placeOn(m.container, "gamma")).toEqual({ x: 1600, y: 0 });
+    await userEvent.click(dialogButton("Reset layout")!);
+    await expect.poll(() => stored(key)).toEqual(new Map());
+    await expect.poll(() => placeOn(m.container, "beta").x).toBe(0);
   });
 
   test("a key that goes away and comes back (K, none, K) before its read lands: drawn and stored agree", async () => {
@@ -795,6 +1050,43 @@ describe("the stored layout and this page's moves (decision 158, Storage)", () =
   });
 });
 
+describe("a layout that cannot be saved lasts for the page (decision 158, as 105)", () => {
+  /** Another view and back to the map: App unmounts it and mounts a new one. */
+  async function leaveAndReturn(m: Mounted, over: Parameters<typeof mount>[0] = {}) {
+    reactRoot?.unmount();
+    m.container.remove();
+    return mount({ key: m.key, ...over });
+  }
+
+  test("in memory, for a document with no lasting identity: the places are back when the map is", async () => {
+    const m = await mount({ unidentified: true });
+    await arrange(true);
+    await press("{ArrowRight}");
+    const back = await leaveAndReturn(m, { unidentified: true });
+    await drawnAt(back.container, "alpha", { x: FRAME_GAP, y: 0 });
+    expect(back.moved.at(-1), "Reset is offered again").toBe(1);
+    expect(await stored(m.key), "nothing reached IndexedDB").toEqual(new Map());
+  });
+
+  test("when the browser refuses the writes: the places are back, and the notice reaches the map shown now", async () => {
+    const m = await mount();
+    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("The database connection is closing.", "InvalidStateError");
+    });
+    await arrange(true);
+    await press("{ArrowRight}");
+    await expect.poll(() => m.notices).toHaveLength(1);
+    const back = await leaveAndReturn(m);
+    await drawnAt(back.container, "alpha", { x: FRAME_GAP, y: 0 });
+    // Another document's first refused write is told to this map's app, not to the first one's.
+    const next = await leaveAndReturn(back, { key: layoutKey() });
+    await arrange(true);
+    await press("{ArrowRight}");
+    await expect.poll(() => next.notices).toHaveLength(1);
+    expect(m.notices).toHaveLength(1);
+  });
+});
+
 /** Where a frame's top-left corner is on screen, in pane pixels. */
 function cornerOf(m: Mounted, id: string) {
   const f = frameEl(m.container, id).getBoundingClientRect();
@@ -822,6 +1114,86 @@ describe("moving a frame with the keys (decision 158, Keys; WCAG 2.5.7)", () => 
     expect(placeOn(m.container, "alpha")).toEqual({ x: 0, y: 2 * FRAME_GAP });
     await press("{ArrowUp}{ArrowUp}{ArrowUp}");
     expect(placeOn(m.container, "alpha"), "the origin holds").toEqual({ x: 0, y: 0 });
+  });
+
+  test("Up and Left with an earlier frame in the way move nothing rather than throw the frame below it", async () => {
+    const m = await mount();
+    await arrange(true);
+    await press("{PageDown}");
+    const slot = placeOn(m.container, "beta");
+    // The gap closes, and then Up has no room: it used to bounce back down.
+    await press("{ArrowUp}{ArrowUp}{ArrowUp}");
+    const up = placeOn(m.container, "beta");
+    expect(up).toEqual({ x: 0, y: slot.y - 3 * FRAME_GAP });
+    await press("{ArrowUp}");
+    expect(placeOn(m.container, "beta")).toEqual(up);
+    // Beside the column at the top, Left stops at its edge.
+    await press("{ArrowRight}".repeat(21) + "{ArrowUp}".repeat(40));
+    expect(placeOn(m.container, "beta")).toEqual({ x: 21 * FRAME_GAP, y: 0 });
+    await press("{ArrowLeft}{ArrowLeft}{ArrowLeft}");
+    expect(placeOn(m.container, "beta")).toEqual({ x: 20 * FRAME_GAP, y: 0 });
+  });
+
+  test("the first arrow brings a current frame that is out of the pane back into it", async () => {
+    const m = await mount();
+    await arrange(true);
+    for (let i = 0; i < 6; i++) {
+      m.pane.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: 300, bubbles: true, cancelable: true }),
+      );
+      await frames(1);
+    }
+    expect(
+      cornerOf(m, "alpha").y + frameEl(m.container, "alpha").offsetHeight,
+      "gone",
+    ).toBeLessThan(0);
+    await press("{ArrowRight}");
+    expect(placeOn(m.container, "alpha")).toEqual({ x: FRAME_GAP, y: 0 });
+    const corner = cornerOf(m, "alpha");
+    expect(inPane(m, corner), `corner at ${JSON.stringify(corner)}`).toBe(true);
+  });
+
+  test("the status says once per burst where the frame is, or that it had no room", async () => {
+    // Each arrow read out would bury the result; none of them left a blind reader guessing.
+    const m = await mount();
+    await arrange(true);
+    const said: string[] = [];
+    const status = m.pane.querySelector('[role="status"]')!;
+    const observer = new MutationObserver(() => said.push(status.textContent ?? ""));
+    observer.observe(status, { childList: true, characterData: true, subtree: true });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const pause = async () => {
+      vi.advanceTimersByTime(500);
+      await frames(1);
+    };
+    try {
+      await press("{ArrowRight}{ArrowRight}{ArrowDown}");
+      expect(said, "not while the keys come").toEqual([]);
+      await pause();
+      await press("{ArrowUp}{ArrowUp}");
+      await pause();
+      await press("{ArrowUp}");
+      await pause();
+      chooseLocale("tr");
+      await press("{ArrowUp}");
+      await pause();
+      await press("{ArrowRight}");
+      await pause();
+      expect(said).toEqual([
+        "Alpha moved: 128 across, 64 down",
+        "Alpha moved: 128 across, 0 down",
+        "No room to move Alpha that way",
+        "Alpha o yöne taşınamıyor, yer yok",
+        "Alpha taşındı: 192 sağa, 0 aşağı",
+      ]);
+      // The next frame's own announcement is newer than the burst before it.
+      await press("{ArrowRight}{PageDown}");
+      await pause();
+      expect(statusOf(m.pane)).toBe("Beta, 2 / 3");
+    } finally {
+      observer.disconnect();
+      vi.useRealTimers();
+    }
   });
 
   test("PageDown makes the next frame current and ArrowDown then moves that one", async () => {
@@ -890,56 +1262,29 @@ describe("moving a frame with the keys (decision 158, Keys; WCAG 2.5.7)", () => 
     expect(same(cameraOf(m.layer), camera)).toBe(true);
   });
 
-  test("ten quick arrows write the layout once, 500 ms after the last", async () => {
+  test("each arrow is written as it is pressed, before the write of the one before it is done", async () => {
+    // A reload can come right after any of them, and a page that goes runs no more events:
+    // a write waiting for a timer or for the last write's `complete` would be lost.
     const m = await mount();
     await arrange(true);
+    await stored(m.key);
     const puts = countPuts();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      for (let i = 0; i < 10; i++) await press("{ArrowRight}");
-      expect(placeOn(m.container, "alpha")).toEqual({ x: 10 * FRAME_GAP, y: 0 });
-      await frames(3);
-      expect(puts, "nothing while the keys come").not.toHaveBeenCalled();
-      vi.advanceTimersByTime(499);
-      await frames(3);
-      expect(puts).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(1);
-      await frames(3);
-      expect(puts).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
+    const written: number[] = [];
+    for (let i = 1; i <= 3; i++) {
+      m.pane.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }),
+      );
+      // Microtasks alone: no event of the transaction before has run.
+      for (let n = 0; n < 5; n++) await Promise.resolve();
+      written.push(puts.mock.calls.length);
     }
+    expect(written).toEqual([1, 2, 3]);
     await expect
       .poll(() => stored(m.key))
-      .toEqual(new Map([["alpha", { x: 10 * FRAME_GAP, y: 0 }]]));
+      .toEqual(new Map([["alpha", { x: 3 * FRAME_GAP, y: 0 }]]));
   });
 
-  test("a move waiting for its pause is written when the map goes", async () => {
-    const m = await mount();
-    await arrange(true);
-    await press("{ArrowRight}");
-    flushSync(() => reactRoot?.unmount());
-    reactRoot = null;
-    await expect.poll(() => stored(m.key)).toEqual(new Map([["alpha", { x: FRAME_GAP, y: 0 }]]));
-  });
-
-  test("a move waiting for its pause is written on pagehide", async () => {
-    const m = await mount();
-    await arrange(true);
-    const puts = countPuts();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      await press("{ArrowRight}");
-      window.dispatchEvent(new PageTransitionEvent("pagehide"));
-      await frames(3);
-      expect(puts).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-    await expect.poll(() => stored(m.key)).toEqual(new Map([["alpha", { x: FRAME_GAP, y: 0 }]]));
-  });
-
-  test("a store that refuses every write says so once, not on every drop and arrow pause", async () => {
+  test("a store that refuses every write says so once, not on every drop and arrow", async () => {
     // A closed connection after `versionchange` makes every write throw (decision 158, as 105).
     const m = await mount();
     vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
@@ -949,7 +1294,6 @@ describe("moving a frame with the keys (decision 158, Keys; WCAG 2.5.7)", () => 
     await drag(onText(m.container, "alpha"), { x: 60, y: 0 });
     await drag(onText(m.container, "alpha"), { x: 60, y: 0 });
     await press("{ArrowRight}");
-    await new Promise((resolve) => setTimeout(resolve, LAYOUT_WRITE_DELAY_MS + 200));
     await expect.poll(() => m.notices.length).toBeGreaterThan(0);
     expect(m.notices).toEqual([
       "This map layout could not be saved in this browser. The frames stay where you put them until the page closes.",

@@ -25,6 +25,7 @@ export async function exportHtml(options: ExportOptions): Promise<Blob> {
   const rules = sameOriginRules(document);
   const text = options.slides.map((s) => s.element.textContent ?? "").join("\n");
   const fonts = await inlineFonts(rules, text, FONT_BUDGET_BYTES);
+  if (fonts.missing) options.onMissing?.();
   const appCss = rules
     .filter((r) => !r.fontFace)
     .map((r) => rewriteCssUrls(r.cssText, r.base, offline))

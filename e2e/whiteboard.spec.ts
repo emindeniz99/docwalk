@@ -225,10 +225,15 @@ test("the page under an open board is out of the keyboard's reach and axe finds 
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("the toolbar with the whiteboard toggle does not widen the page", async ({ page }) => {
+  test("the toolbar does not widen the page, and the whiteboard is in its More tools menu (205)", async ({
+    page,
+  }) => {
     await ready(page);
     await page.getByRole("radio", { name: "Preview" }).click();
-    await expect(page.getByRole("button", { name: "Whiteboard" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "More tools" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await page.getByRole("button", { name: "More tools" }).click();
+    await page.getByRole("menuitemcheckbox", { name: /^Whiteboard/ }).click();
+    await expect(page.locator(".docwalk-annotate[data-board]")).toHaveCount(1);
   });
 });

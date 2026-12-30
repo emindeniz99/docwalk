@@ -31,3 +31,8 @@ overrides:
   # keeps the same `parseMermaidToExcalidraw` API, so Excalidraw's own copy
   # follows the one canvas mode uses (decision 54).
   "@excalidraw/excalidraw>@excalidraw/mermaid-to-excalidraw": "3.6.0"
+
+# reveal.js never clears its scroll guard, which held every replaced deck in
+# memory (decision 227).
+patchedDependencies:
+  reveal.js@6.0.2: patches/reveal.js@6.0.2.patch

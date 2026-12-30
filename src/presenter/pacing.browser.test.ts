@@ -97,8 +97,17 @@ const flush = async () => {
   await macrotask();
   await macrotask();
 };
+/**
+ * Moves the clock `ms` on, firing every timer due on the way in order, then
+ * lets React commit. Not `advanceTimersByTimeAsync(ms)`: that waits for a real
+ * timer turn after each fake timer it fires, at least 4 ms and far more on a
+ * busy machine, and the window has one timer a second (the elapsed clock) and
+ * one every two (the heartbeat), so eight minutes cost 720 turns: 3.8 s alone
+ * and past the 15 s test limit beside two other test files on two busy cores.
+ * Those timers await nothing, so firing them back to back ends in the same state.
+ */
 const tick = async (ms: number) => {
-  await vi.advanceTimersByTimeAsync(ms);
+  vi.advanceTimersByTime(ms);
   await flush();
 };
 

@@ -46,8 +46,9 @@ export const MAX_SCALE = 2;
 
 /**
  * The smallest scale whatever the map's size. A map too big to fit above it
- * stops here, so dividing by the scale never overflows. A map 1000 panes
- * across is far beyond any document.
+ * stops here, so dividing by the scale never overflows. The map is one column
+ * (decision 174), so only its height gets there: about 1000 panes, some 1000
+ * frames, and at this scale a frame is a pixel high.
  */
 export const SCALE_FLOOR = 1e-3;
 

@@ -175,3 +175,24 @@ describe("a document of rejected spans", () => {
     expect(plain("It $ a\nb$ here.")).toBe("It $ a\nb$ here.");
   });
 });
+
+test("what a span turns into says where it stands in the source", () => {
+  // The join of a folder's files (decision 215) edits links at these offsets.
+  const md = "# T\n\n- from $5 [a](b) and\n  **c** to $10 and $6 or $7\n";
+  const root = parseMarkdown(md);
+  const lines = md.split("\n");
+  const seen: string[] = [];
+  visit(root, ["link", "strong", "text"], (node) => {
+    const { start, end } = node.position!;
+    seen.push(md.slice(start.offset, end.offset));
+    expect(
+      lines.slice(0, start.line - 1).join("\n").length +
+        (start.line > 1 ? 1 : 0) +
+        start.column -
+        1,
+    ).toBe(start.offset);
+  });
+  expect(seen).toContain("[a](b)");
+  expect(seen).toContain("**c**");
+  expect(seen).toContain("$6 or $");
+});

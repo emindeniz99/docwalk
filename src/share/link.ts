@@ -108,6 +108,8 @@ export async function buildShareLink({
     const { url, warning } = sourceLink(root, source);
     return { ok: true, link: { kind: "source", warning, ...withComments(url, "#") } };
   }
+  // Slides of a folder deck start at a level its text alone does not give (decision 215).
+  if (source.kind === "folder-deck") root.searchParams.set("level", source.levels.join(","));
   const docUrl = `${root.href}${DOC_HASH_PREFIX}${await encodeDoc(markdown)}`;
   if (docUrl.length > FRAGMENT_MAX_CHARS) return { ok: false, message: TOO_LONG_MESSAGE() };
   const { url, commentsDropped } = withComments(docUrl, "&");

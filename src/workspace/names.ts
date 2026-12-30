@@ -30,6 +30,11 @@ export function isDocumentName(name: string): boolean {
   return /\.(md|markdown|txt)$/i.test(name);
 }
 
+/** Files a folder deck takes (decision 215): Markdown, and no plain text such as a licence. */
+export function isMarkdownName(name: string): boolean {
+  return /\.(md|markdown)$/i.test(name);
+}
+
 /** `plan` becomes `plan.md`; a name that already has an extension keeps it. */
 export function withMarkdownExtension(name: string): string {
   return /\.[^.]+$/.test(name) ? name : `${name}.md`;

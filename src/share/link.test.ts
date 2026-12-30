@@ -187,6 +187,26 @@ describe("tokens never reach a link", () => {
     },
   );
 
+  test("a folder deck's link says at which level its slides start, since its text would say another", async () => {
+    const source: DocumentSource = {
+      kind: "folder-deck",
+      root: "folder",
+      folder: "5b0f7c1e-private-id",
+      path: "docs/adr",
+      name: "adr",
+      files: [{ path: "docs/adr/0001-x.md", line: 1 }],
+      leftOut: [],
+      levels: [1, 2],
+    };
+    const deeper = { ...source, levels: [1, 3] as const };
+    const other = link(await buildShareLink({ source: deeper, markdown: "# X", base: BASE }));
+    expect(new URL(other.url).searchParams.get("level")).toBe("1,3");
+    const result = link(await buildShareLink({ source, markdown: "# X", base: BASE }));
+    const url = new URL(result.url);
+    expect([...url.searchParams]).toEqual([["level", "1,2"]]);
+    expect(await readFragment(url.hash)).toBe("# X");
+  });
+
   test("an app opened from a file:// page still builds a link, because its origin is opaque", async () => {
     // `new URL(origin + pathname)` throws for the opaque origin "null"; the
     // dialog would then say no link can be built in a static, offline copy.

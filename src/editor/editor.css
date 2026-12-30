@@ -141,6 +141,14 @@
   color: var(--muted);
 }
 
+/* Front matter is no Markdown (decision 217), whatever the grammar made of its lines. */
+.docwalk-editor .dw-front-matter,
+.docwalk-editor .dw-front-matter [class^="dw-tok-"] {
+  color: var(--muted);
+  font-style: normal;
+  font-weight: 400;
+}
+
 /* ---- Diagnostics: yellow, never red (DESIGN.md "note-*") ---------------- */
 
 .docwalk-editor .cm-editor .dw-note-line {

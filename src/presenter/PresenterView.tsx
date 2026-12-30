@@ -3,7 +3,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, ListBox, ListBoxItem } from "react-aria-components";
 import { MirrorStore } from "../annotate/mirrorStore";
 import { attachMirror } from "../annotate/mirrorView";
-import { fitDiagrams, releaseImageSizes, settled, slideBodySize } from "../deck/measure";
+import { lateBuild } from "../deck/lateBuild";
+import {
+  fitDiagrams,
+  imagesInTime,
+  releaseImageSizes,
+  settled,
+  slideBodySize,
+} from "../deck/measure";
 import { renderDiagrams } from "../deck/mermaid";
 import { paginateSlide } from "../deck/paginate";
 import { flagPages, SLIDE_SIZE, slideAddress } from "../deck/pages";
@@ -101,7 +108,9 @@ export function PresenterView({ channel }: PresenterViewProps) {
 
   const addresses = state?.addresses ?? NO_ADDRESSES;
   const index = state ? addresses.indexOf(state.current) : -1;
-  const nextAddress = index >= 0 ? addresses[index + 1] : undefined;
+  // After the last slide comes the first when the deck loops (decision 241).
+  const after = index + 1 === addresses.length && index > 0 && state?.loop ? 0 : index + 1;
+  const nextAddress = index >= 0 ? addresses[after] : undefined;
 
   // The build reads which slides to do first as it goes, so a slide change
   // during a long build brings that slide's preview forward.
@@ -110,24 +119,31 @@ export function PresenterView({ channel }: PresenterViewProps) {
     wanted.current = [state?.current, nextAddress].filter((a): a is string => Boolean(a));
   });
 
+  // Counts the builds for fonts and images that came after one had stopped waiting (211, 223).
+  const [lateFonts, setLateFonts] = useState(0);
   // Rebuild only when the document or level changes, not on every slide change or heartbeat.
   useEffect(() => {
     if (markdown === undefined || levelKey === null || key === null) return;
     let cancelled = false;
+    const { late, stop } = lateBuild(lateFonts, () => setLateFonts((n) => n + 1));
     const agenda = agendaKey === null ? null : agendaKey.split("\n");
     buildPreviews(markdown, JSON.parse(levelKey) as LevelOption, agenda, {
       wanted: () => wanted.current,
       stopped: () => cancelled,
       // Only between slides, after `stopped` said no: a replaced build never gets here.
       onProgress: (pages) => setPreviews({ key, pages: new Map(pages), done: false, error: false }),
+      onLateFonts: late,
     }).then(
       (pages) => !cancelled && pages && setPreviews({ key, pages, done: true, error: false }),
       () => !cancelled && setPreviews({ key, pages: new Map(), done: true, error: true }),
     );
     return () => {
       cancelled = true;
+      stop();
     };
-  }, [key, markdown, levelKey, agendaKey]);
+    // `lateFonts` is only here to build again.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [key, markdown, levelKey, agendaKey, lateFonts]);
 
   const ready = previews !== null && previews.key === key && previews.done;
   const pages = previews !== null && previews.key === key ? previews.pages : null;
@@ -229,7 +245,7 @@ export function PresenterView({ channel }: PresenterViewProps) {
           <Button
             className="docwalk-presenter-control"
             aria-label={m.presenter_next()}
-            isDisabled={!state || (index >= 0 && index >= addresses.length - 1)}
+            isDisabled={!state || (index >= 0 && nextAddress === undefined)}
             onPress={() => step(1)}
           >
             <ChevronRight size={22} aria-hidden="true" />
@@ -451,6 +467,8 @@ interface BuildOptions {
    * wanted slides are among them.
    */
   onProgress: (pages: ReadonlyMap<string, HTMLElement>) => void;
+  /** Called when a font or an image arrives after the build measured without it. */
+  onLateFonts: () => void;
 }
 
 /** The section id in a `<section-id>/<n>` address. */
@@ -482,13 +500,15 @@ async function buildPreviews(
   markdown: string,
   level: LevelOption,
   agenda: readonly string[] | null,
-  { wanted, stopped, onProgress }: BuildOptions,
+  { wanted, stopped, onProgress, onLateFonts }: BuildOptions,
 ): Promise<Map<string, HTMLElement> | null> {
   const plan = sectionize(parseMarkdown(markdown), level);
   const remaining = buildSlides(plan);
   // The agenda of the sections the audience presents, built as its deck builds it.
   const agendaSlide = agenda ? buildAgenda(applySelection(plan, agenda).plan) : null;
   if (agendaSlide) remaining.push(agendaSlide);
+  // All images load from now on, so their time runs once and not slide by slide.
+  for (const slide of remaining) void imagesInTime(slide);
   const body = slideBodySize(SLIDE_SIZE);
   const seen = new Set<string>();
   const pages = new Map<string, HTMLElement>();
@@ -512,7 +532,7 @@ async function buildPreviews(
     ]);
     fitDiagrams(slide, body);
     // Also a turn of the event loop: it waits for an animation frame.
-    await settled(slide);
+    await settled(slide, onLateFonts);
     if (stopped()) return null;
     const built = paginateSlide(slide, { size: SLIDE_SIZE });
     // The presenter must see the same notes the audience deck shows, or a

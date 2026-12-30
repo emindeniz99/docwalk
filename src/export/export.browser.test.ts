@@ -129,6 +129,15 @@ describe("exportHtml", () => {
     }
   });
 
+  test("an image the deck still waits for says nothing about loading in a file, where nothing loads (decision 223)", async () => {
+    const frame = `<span class="docwalk-loading-frame" data-docwalk-label="Loading image…" data-docwalk-alt="Queue"><img alt="Queue" src="/queue.png"></span>`;
+    const { doc } = await parseExport(deck(slide("a", "Image", `<p>${frame}</p>`)));
+    expect(doc.querySelector(".docwalk-loading-frame")).toBeNull();
+    expect(doc.querySelector("p > img")?.outerHTML).toBe(
+      '<img alt="Queue" class="docwalk-blocked-image">',
+    );
+  });
+
   test("diagrams stay inline SVG with their markers, but lose the button role nothing can press", async () => {
     const { doc } = await parseExport(deck(slide("a", "Diagram", DIAGRAM)));
     const figure = doc.querySelector(".docwalk-diagram");
@@ -309,6 +318,65 @@ describe("exportPng", () => {
     fetchSpy.mockRestore();
   });
 
+  test("an image that never arrives leaves its alt text in the picture, and the export says so", async () => {
+    // The fetch filter's own time limit starts only after the wait for the page's images.
+    const decode = HTMLImageElement.prototype.decode;
+    vi.spyOn(HTMLImageElement.prototype, "decode").mockImplementation(function (
+      this: HTMLImageElement,
+    ) {
+      return this.alt === "Queue" ? new Promise<void>(() => undefined) : decode.call(this);
+    });
+    const onMissing = vi.fn<() => void>();
+    let shown = "";
+    await exportPng(
+      {
+        title: "T",
+        slides: [slide("a", "Image", `<img alt="Queue" src="/favicon.svg">`)],
+        size: SIZE,
+        onMissing,
+      },
+      {
+        save: () => {
+          shown = document.querySelector(
+            ".docwalk-export-capture .docwalk-blocked-image",
+          )!.outerHTML;
+        },
+      },
+    );
+    vi.restoreAllMocks();
+    expect(shown).toBe('<span class="docwalk-blocked-image">Queue</span>');
+    expect(onMissing).toHaveBeenCalled();
+  });
+
+  test("the words of an image that is not shown can be read in the picture", async () => {
+    // The browser draws an image's alt text itself, and the capture has no way to copy that: a
+    // remote image left an empty box in the PNG and in PowerPoint, a broken one left nothing.
+    const ink = async (img: string) => {
+      const [file] = await exportPng(
+        { title: "T", slides: [slide("a", "Image", `<p>${img}</p>`)], size: SIZE },
+        { save: () => undefined },
+      );
+      const picture = await createImageBitmap(file!.blob);
+      const canvas = new OffscreenCanvas(picture.width, picture.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(picture, 0, 0);
+      const { data } = context.getImageData(0, 0, picture.width, picture.height);
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 128 && data[i]! < 100) dark += 1;
+      return dark;
+    };
+    for (const rest of [
+      'class="docwalk-blocked-image" data-docwalk-src="https://images.example/chart.png"',
+      `src="${location.origin}/no-such-image.png"`,
+      "",
+    ])
+      expect(
+        (await ink(`<img alt="Queue length by hour" ${rest}>`)) -
+          (await ink(`<img alt="" ${rest}>`)),
+        `words of <img ${rest}>`,
+      ).toBeGreaterThan(500);
+  });
+
   test("while a slide is captured, its links cannot take keyboard focus from the off-screen copy", async () => {
     let focusedHiddenLink = true;
     await exportPng(
@@ -392,7 +460,7 @@ describe("ExportMenu", () => {
     expect(asked).toHaveBeenLastCalledWith(false, false);
   });
 
-  test("the trigger is a named 44px button and the menu offers the three exports by name", async () => {
+  test("the trigger is a named 44px button and the menu offers the exports by name", async () => {
     const el = render(() => null);
     const trigger = el.querySelector<HTMLElement>(".docwalk-export-trigger")!;
     expect(trigger.textContent).toBe("Export");
@@ -402,6 +470,7 @@ describe("ExportMenu", () => {
     expect(items.map((i) => i.textContent)).toEqual([
       "Print or save as PDF",
       "Download HTML",
+      "Download PowerPoint",
       "Download PNG images",
     ]);
     for (const item of items)
@@ -497,6 +566,38 @@ describe("saved marks in exports (decision 105)", () => {
     ]);
     expect(near(edge!, token("--dw-color-primary"))).toBe(true);
     expect(near(inside!, token("--dw-color-slide"))).toBe(true);
+  });
+
+  test("a highlighter stroke in the PNG tints the slide once, also where it crosses itself, and a line shows in its colour (decision 205)", async () => {
+    const strokes: SavedStroke[] = [
+      // A loop: right along y = 540, up, and back down across the first leg at x = 640.
+      {
+        tool: "highlighter",
+        color: "primary",
+        points: [640, 3072, 3200, 3072, 3200, 2400, 2048, 2400, 2048, 3700],
+      },
+      { tool: "line", color: "ink", points: [320, 2048, 3776, 2048] },
+    ];
+    const files = await exportPng(
+      { title: "T", slides: [{ ...slide("a", "Marked"), marks: strokes }], size: SIZE },
+      { save: () => undefined },
+    );
+    const at = (x: number, y: number) => pixel(files[0]!.blob, 2 * x, 2 * y);
+    const [leg, crossing, edge, outside, line] = await Promise.all([
+      at(400, 540),
+      at(640, 540),
+      // 12 px off the centre line: inside a 28 px stroke.
+      at(400, 552),
+      at(400, 560),
+      at(640, 360),
+    ]);
+    const [pen, paper] = [token("--dw-color-primary"), token("--dw-color-slide")];
+    const tint = pen.map((n, i) => (i === 3 ? 255 : n * 0.2 + paper[i]! * 0.8));
+    expect(near(leg!, tint), `${leg}`).toBe(true);
+    expect(near(crossing!, tint), `${crossing}`).toBe(true);
+    expect(near(edge!, tint), `${edge}`).toBe(true);
+    expect(near(outside!, paper), `${outside}`).toBe(true);
+    expect(near(line!, token("--dw-color-ink")), `${line}`).toBe(true);
   });
 
   test("a saved stroke shows in the PNG in its colour, where it was drawn", async () => {

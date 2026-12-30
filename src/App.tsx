@@ -16,16 +16,7 @@ import { AnnotationToolbar } from "./annotate/AnnotationToolbar";
 import { useAnnotationLayer } from "./annotate/useAnnotationLayer";
 import { useSavedMarksLayer } from "./annotate/useSavedMarksLayer";
 import { MirrorFeed } from "./annotate/mirrorFeed";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent,
-} from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Button, ToggleButton, ToggleButtonGroup, Tooltip } from "react-aria-components";
 import { useSketchRequest } from "./canvas/request";
 import { useCommentsUi } from "./comments/useCommentsUi";
@@ -34,9 +25,11 @@ import { Deck, type DeckReport } from "./deck/Deck";
 import { observeFocus } from "./deck/focusEvents";
 import { COARSE_POINTER, useEditorChoice, useStoredEditorChoice } from "./editor/choice";
 import { EditorSlot } from "./editor/EditorSlot";
+import type { UndoMemory } from "./editor/types";
 import { useEditorSync } from "./editor/useEditorSync";
 import { getAppLocale, useLocale } from "./i18n/locale";
 import { useExportOptions } from "./export/useExportOptions";
+import { dropRefusal, readDrop } from "./inputs/drop";
 import { OpenFileButton } from "./inputs/OpenFileButton";
 import type { HealthResponse } from "./api/types";
 import { SourceBanner } from "./inputs/SourceBanner";
@@ -58,6 +51,7 @@ import {
 import { documentTitle } from "./shell/documentTitle";
 import { IconButton } from "./shell/IconButton";
 import { LevelSelect } from "./shell/LevelSelect";
+import { lazyPart, onPartFailure, reloadPage } from "./shell/lazyPart";
 import { ModShortcut } from "./shell/ModShortcut";
 import { MoreMenu } from "./shell/MoreMenu";
 import { Outline, OutlineSheet } from "./shell/Outline";
@@ -69,12 +63,21 @@ import { useDocument } from "./shell/useDocument";
 import { useExitEscape } from "./shell/useExitEscape";
 import { useLazyDialog } from "./shell/useLazyDialog";
 import { useMediaQuery } from "./shell/useMediaQuery";
+import { usePaneFocus } from "./shell/usePaneFocus";
 import { usePhonePane } from "./shell/usePhonePane";
-import { useAgendaSlide, useSectionProgress } from "./shell/presentChrome";
+import { useAgendaSlide, useSectionProgress, useSlideToneOn } from "./shell/presentChrome";
 import { usePresenting } from "./shell/usePresenting";
+import { useSlideTone } from "./shell/slideTone";
 import type { View } from "./shell/view";
-import { readInitialSection, readInitialSections, useUrlSync } from "./url/useUrlSync";
+import {
+  readInitialLoop,
+  readInitialSection,
+  readInitialSections,
+  useUrlSync,
+} from "./url/useUrlSync";
 import { m } from "./paraglide/messages.js";
+import { DeckBanner, DeckFiles } from "./workspace/DeckFiles";
+import { DraftsPanel } from "./workspace/DraftsPanel";
 import { FilesPanel } from "./workspace/FilesPanel";
 import { useWorkspace } from "./workspace/useWorkspace";
 import type { MapHandle, MapRequest } from "./map/MapView";
@@ -83,51 +86,51 @@ import { WorkspaceBanner } from "./workspace/WorkspaceBanner";
 import { WorkspaceDialogs } from "./workspace/WorkspaceDialogs";
 
 // CodeMirror is the largest single dependency; load it after the deck is up.
-const SourceEditor = lazy(() =>
+const SourceEditor = lazyPart(() =>
   import("./editor/SourceEditor").then((mod) => ({ default: mod.SourceEditor })),
 );
 // Monaco (decision 53) is larger still and loads only for viewers who pick it.
 // Its own text (find panel, context menu) comes from a table that its modules
 // read as they run, so a Turkish viewer's table loads first (decision 102).
-const MonacoEditor = lazy(async () => {
+const MonacoEditor = lazyPart(async () => {
   if (getAppLocale() === "tr") await import("monaco-editor/nls/lang/tr");
   const mod = await import("./editor/monaco/MonacoEditor");
   return { default: mod.MonacoEditor };
 });
 // Dialogs and the exporters (modern-screenshot, the HTML sanitizer, the QR
 // encoder) stay out of the first-load bundle (decision 43).
-const ShareDialog = lazy(() =>
+const ShareDialog = lazyPart(() =>
   import("./share/ShareDialog").then((mod) => ({ default: mod.ShareDialog })),
 );
-const TokenDialog = lazy(() =>
+const TokenDialog = lazyPart(() =>
   import("./inputs/TokenDialog").then((mod) => ({ default: mod.TokenDialog })),
 );
 // Remote control (decision 8) loads only once a presenter turns it on, or on a follower page.
-const RemotePresenter = lazy(() =>
+const RemotePresenter = lazyPart(() =>
   import("./shell/RemotePresenter").then((mod) => ({ default: mod.RemotePresenter })),
 );
-const RemoteFollower = lazy(() =>
+const RemoteFollower = lazyPart(() =>
   import("./shell/RemoteFollower").then((mod) => ({ default: mod.RemoteFollower })),
 );
-const ExportMenu = lazy(() =>
+const ExportMenu = lazyPart(() =>
   import("./export/ExportMenu").then((mod) => ({ default: mod.ExportMenu })),
 );
-const SlideOverview = lazy(() =>
+const SlideOverview = lazyPart(() =>
   import("./deck/SlideOverview").then((mod) => ({ default: mod.SlideOverview })),
 );
-const SectionPicker = lazy(() =>
+const SectionPicker = lazyPart(() =>
   import("./shell/SectionPicker").then((mod) => ({ default: mod.SectionPicker })),
 );
 // Asks before deleting a document's saved marks (decision 105).
-const ClearMarksDialog = lazy(() =>
+const ClearMarksDialog = lazyPart(() =>
   import("./annotate/ClearMarksDialog").then((mod) => ({ default: mod.ClearMarksDialog })),
 );
 // Canvas mode pulls in Excalidraw (several MB); it loads when a diagram is opened as a sketch.
-const SketchDialog = lazy(() =>
+const SketchDialog = lazyPart(() =>
   import("./canvas/SketchDialog").then((mod) => ({ default: mod.SketchDialog })),
 );
 // The map view is a chunk of its own that the default view never requests (decisions 124, 142).
-const MapView = lazy(() => import("./map/MapView"));
+const MapView = lazyPart(() => import("./map/MapView"), m.map_load_failed);
 
 const FOLLOW_STATUS: Record<RemoteStatus, () => string> = {
   connecting: m.follow_connecting,
@@ -188,11 +191,27 @@ export function App() {
   const locale = useLocale();
   const inputs = useDocument({ follow });
   const { doc, notice, setNotice } = inputs;
+  // A part whose code did not load says so here (decision 206).
+  useEffect(
+    () =>
+      onPartFailure((message) =>
+        setNotice({
+          message,
+          tone: "error",
+          action: { label: m.part_reload(), run: () => void reloadPage() },
+        }),
+      ),
+    [setNotice],
+  );
   // Files in OPFS or a local folder (decisions 57, 58); an empty workspace changes nothing else.
   const workspace = useWorkspace({ inputs, enabled: !follow });
   const markdown = doc?.markdown ?? "";
+  // The files of a folder as one read-only deck (decision 215).
+  const folderDeck = doc?.source.kind === "folder-deck" ? doc.source : null;
 
   const [level, setLevel] = useState<LevelOption>("auto");
+  // `auto` in a folder deck is the level its files use, which the joined text no longer tells.
+  const slideLevel = level === "auto" && folderDeck ? folderDeck.levels : level;
   const [view, setView] = useState<View>("edit");
   const [theme, setTheme] = useTheme();
   const [report, setReport] = useState<DeckReport | null>(null);
@@ -200,6 +219,8 @@ export function App() {
   const [current, setCurrent] = useState<SlideInfo | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [revealLine, setRevealLine] = useState<number | null>(null);
+  /** The undo history while the editor is off screen (decision 231). */
+  const undoMemory = useRef<UndoMemory | null>(null);
   const share = useLazyDialog();
   const overview = useLazyDialog();
   const sectionPicker = useLazyDialog();
@@ -226,6 +247,7 @@ export function App() {
     };
   }, []);
   const deckRef = useRef<HTMLDivElement>(null);
+  const sourceRef = useRef<HTMLElement>(null);
   // What this tab mirrors: the laser, pen marks and diagram focus view. Followers (through
   // RemotePresenter) and the presenter window (through the bridge) subscribe (decision 88).
   const [mirrorFeed] = useState(() => new MirrorFeed());
@@ -239,12 +261,14 @@ export function App() {
 
   const root = useMemo(() => parseMarkdown(markdown), [markdown]);
   // Every section of the document: document mode, the editor and the comments keep all of them.
-  const plan = useMemo(() => sectionize(root, level), [root, level]);
+  const plan = useMemo(() => sectionize(root, slideLevel), [root, slideLevel]);
   // The sections to present, from the link (decision 100). A follower ignores it, so it counts
   // every slide and always has the presenter's current address.
   const [sections, setSections] = useState<string[] | null>(() =>
     follow ? null : readInitialSections(),
   );
+  // Forward from the last slide shows the first (decision 241). A follower shows its presenter's slide.
+  const [loop, setLoop] = useState(() => !follow && readInitialLoop());
   // Another document than the page's first one starts without a choice: ids such as `summary` repeat.
   const [shownDocument, setShownDocument] = useState({ id: inputs.openedId, loaded: doc !== null });
   if (shownDocument.id !== inputs.openedId) {
@@ -264,8 +288,19 @@ export function App() {
     [plan, locale],
   );
   const resolved = plan.levels.length > 0 ? `H${plan.levels.join(", H")}` : m.app_breaks_only();
-  const docTitle = !doc ? m.app_loading_document() : documentTitle(root, plan) || m.app_untitled();
+  const docTitle = !doc
+    ? m.app_loading_document()
+    : folderDeck
+      ? folderDeck.name || m.ws_workspace()
+      : documentTitle(root, plan) || m.app_untitled();
   const slides = useMemo(() => controller?.slides() ?? [], [controller]);
+  // The outline keeps the last deck's sections while the next is built: it stood empty then,
+  // and a click on a section hit nothing.
+  const [lastDeck, setLastDeck] = useState({ slides, current, openedId: inputs.openedId });
+  if (current && (lastDeck.current !== current || lastDeck.slides !== slides))
+    setLastDeck({ slides, current, openedId: inputs.openedId });
+  const outlined =
+    !controller && lastDeck.openedId === inputs.openedId ? lastDeck : { slides, current };
 
   // Document mode reads the whole file: the outline scrolls it to a section,
   // and entering it opens at the section the outline marks as current. A
@@ -289,8 +324,11 @@ export function App() {
   }
 
   const onReport = useCallback((r: DeckReport) => setReport(r), []);
-  const onReady = useCallback((c: DeckController | null) => {
+  /** The plan behind the slides on screen: it trails `plan` until the deck is rebuilt. */
+  const [deckPlan, setDeckPlan] = useState<typeof plan>();
+  const onReady = useCallback((c: DeckController | null, whole?: typeof plan) => {
     setController(c);
+    if (whole) setDeckPlan(whole);
     // While the deck rebuilds, the old slide position and counts describe a deck that is gone.
     if (!c) {
       setCurrent(null);
@@ -338,6 +376,9 @@ export function App() {
     view === "present" && progressOn && current
       ? progress.numbers.get(current.sectionId)
       : undefined;
+  // The slide tone (decision 209): while slides are presented or followed, never for the map.
+  const slideTone = useSlideToneOn();
+  useSlideTone(controller, slideTone && (view === "present" || (follow && !followMap)));
   // reveal.js lays out on window resize, so nudge it when the deck comes back.
   useEffect(() => {
     if (!follow) return;
@@ -408,6 +449,7 @@ export function App() {
     level,
     view,
     sections: follow ? undefined : sections,
+    loop: follow ? undefined : loop,
     // Written only for a frame the address alone would not open; left alone until the map reports one.
     frame: follow || mapFrame === null ? undefined : mapFrame.head ? null : mapFrame.frame,
     onFrame: setLinkFrame,
@@ -421,7 +463,8 @@ export function App() {
   const { presenterCountdown, openPresenter } = usePresenterWindow({
     controller,
     markdown,
-    level,
+    level: slideLevel,
+    loop,
     mirrorFeed,
     setNotice,
   });
@@ -469,24 +512,35 @@ export function App() {
   const [mapResetOpen, setMapResetOpen] = useState(false);
   // The map's handle: the phone remote's steps (decision 152) and focus for presenting (154).
   const mapRef = useRef<MapHandle>(null);
-  const { frame, staged, fill, chrome, present, mapPresented, presentMap, exitMap, leaveMap } =
-    usePresenting({
-      view,
-      follow,
-      // The bar above the map stays up: the idle chrome is the slide's (decision 150). It stays
-      // up too while it carries the newer-view note (decision 172), or the note would hide itself.
-      followOpen: followOpen && !followMap && !followNewerView,
-      mode,
-      deckRef,
-      layerRef,
-      mapRef,
-      mapLaser,
-      setMapLaser,
-      show,
-    });
+  const {
+    frame,
+    staged,
+    fill,
+    chrome,
+    cursorIdle,
+    present,
+    mapPresented,
+    presentMap,
+    exitMap,
+    leaveMap,
+  } = usePresenting({
+    view,
+    follow,
+    // The bar above the map stays up: the idle chrome is the slide's (decision 150). It stays
+    // up too while it carries the newer-view note (decision 172), or the note would hide itself.
+    followOpen: followOpen && !followMap && !followNewerView,
+    mode,
+    deckRef,
+    layerRef,
+    mapRef,
+    mapLaser,
+    setMapLaser,
+    show,
+  });
 
-  const { diagnostics, onCursorLine } = useEditorSync({
+  const { diagnostics, onCursorLine, onBrowse } = useEditorSync({
     controller,
+    documentId: inputs.openedId,
     plan,
     slides,
     sectionLines,
@@ -512,9 +566,19 @@ export function App() {
   if (mapArrange && (view !== "map" || follow || mapPresented)) setMapArrange(false);
   if (mapMoved > 0 && view !== "map") setMapMoved(0);
   if (mapResetOpen && view !== "map") setMapResetOpen(false);
+  // A section chosen while the deck is rebuilt: the next deck goes there.
+  const chosen = useRef<{ address: string; openedId: number } | null>(null);
+  useEffect(() => {
+    if (!controller || !chosen.current) return;
+    const { address, openedId } = chosen.current;
+    chosen.current = null;
+    if (openedId === inputs.openedId) controller.goTo(address);
+  }, [controller, inputs.openedId]);
   const goToAddress = useCallback(
     (address: string, fromMap: boolean) => {
-      controller?.goTo(address);
+      onBrowse();
+      if (controller) controller.goTo(address);
+      else chosen.current = { address, openedId: inputs.openedId };
       if (view === "document" || view === "map") {
         // A reader stays in the reading view, which scrolls to the section. The map
         // moves to the chosen section's frame, unless the choice was its own.
@@ -530,7 +594,7 @@ export function App() {
       setRevealLine(null);
       if (line) requestAnimationFrame(() => setRevealLine(line));
     },
-    [controller, view, plan, sectionLines, setOutlineOpen],
+    [controller, inputs.openedId, onBrowse, view, plan, sectionLines, setOutlineOpen],
   );
   const goTo = useCallback((address: string) => goToAddress(address, false), [goToAddress]);
 
@@ -556,7 +620,8 @@ export function App() {
     plan,
     controller,
     current,
-    enabled: !follow && view !== "present",
+    enabled: !follow && view !== "present" && !folderDeck,
+    picking: mode === "off" && boardPage === null,
     phone,
     setNotice,
     goTo,
@@ -567,6 +632,7 @@ export function App() {
   // Saved marks (decision 105) and the annotation layer that draws them.
   const { saved, savedMarks, clearMarks, deleteSavedMarks } = useSavedMarksLayer({
     comments,
+    documentId: inputs.openedId,
     follow,
     controller,
     mirrorFeed,
@@ -583,9 +649,9 @@ export function App() {
     [markEdit, edit],
   );
 
-  const { chosenNotes, getExportOptions } = useExportOptions({
+  const { chosenNotes, getExportOptions, exportMenu, exportDeck } = useExportOptions({
     controller,
-    plan,
+    plan: deckPlan ?? plan,
     chosen: selection.chosen,
     docTitle,
     savedMarks,
@@ -598,6 +664,16 @@ export function App() {
       .then((mod) => mod.startLogin(oauthClientId))
       .catch(() => setNotice({ message: m.app_sign_in_storage(), tone: "error" }));
   }, [oauthClientId, setNotice]);
+
+  // A view chosen in the palette takes the keys; the view tabs keep them.
+  const focusPane = usePaneFocus(view, paletteOpen);
+  const showFromPalette = useCallback(
+    (next: View) => {
+      show(next);
+      focusPane(next);
+    },
+    [show, focusPane],
+  );
 
   const commands = appCommands({
     present,
@@ -616,10 +692,13 @@ export function App() {
     switchMapArrange,
     mapMoved,
     resetMapLayout: () => setMapResetOpen(true),
-    show,
+    show: showFromPalette,
     coarse,
     storedEditor,
     share,
+    // The menu that shows an export's progress is in the header, which presenting hides.
+    exportDeck: controller && view !== "present" && !mapPresented ? exportDeck : null,
+    hasNotes: chosenNotes,
     comments,
     saved,
     clearMarks,
@@ -633,6 +712,9 @@ export function App() {
     frame,
     agenda: agendaOn,
     sectionProgress: progressOn,
+    slideTone,
+    loop,
+    setLoop,
     resolved,
     setLevel,
     locale,
@@ -660,8 +742,23 @@ export function App() {
 
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
-    const file = event.dataTransfer.files[0];
-    if (file && !follow) workspace.guard(() => void inputs.openFile(file));
+    const dropped = follow ? null : readDrop(event.dataTransfer);
+    if (!dropped) return;
+    const { file, kind, others } = dropped;
+    // A zip or a folder is not imported by a drop. The notice names the Files menu's own item
+    // for it, where this browser has one, and nothing is asked about the open document.
+    const refusal = kind === "file" ? null : dropRefusal(kind, workspace);
+    if (refusal) {
+      setNotice({ message: refusal, tone: "error" });
+      return;
+    }
+    workspace.guard(
+      () =>
+        void inputs.openFile(file).then((opened) => {
+          if (opened && others)
+            setNotice({ message: m.drop_one_only({ name: file.name }), tone: "info" });
+        }),
+    );
   };
 
   const subline = follow ? (
@@ -677,13 +774,15 @@ export function App() {
     </>
   ) : !doc ? null : doc.source.kind === "workspace" ? (
     <WorkspaceBanner workspace={workspace} />
+  ) : folderDeck ? (
+    <DeckBanner deck={folderDeck} />
   ) : doc.source.kind === "sample" ? (
     <p className="docwalk-source-banner">
       {/* Truncated like every other source line, so a longer translation never wraps the header. */}
       <span className="docwalk-source-label">{m.app_sample_banner()}</span>
     </p>
   ) : (
-    <SourceBanner source={doc.source} />
+    <SourceBanner source={doc.source} draftSave={inputs.draftSave} />
   );
 
   const followTheme = (
@@ -706,10 +805,11 @@ export function App() {
       </Button>
       <span className="docwalk-document-bar-section">{current?.title ?? ""}</span>
       <OutlineSheet isOpen={outlineOpen} onOpenChange={setOutlineOpen}>
+        <DraftsPanel workspace={workspace} />
         {workspace.available && <FilesPanel workspace={workspace} />}
         <Outline
-          slides={slides}
-          current={current}
+          slides={outlined.slides}
+          current={outlined.current}
           onSelect={goTo}
           commentCounts={comments.outlineCounts}
         />
@@ -724,6 +824,7 @@ export function App() {
       data-map-presented={mapPresented ? "" : undefined}
       data-pane={phone && view === "edit" && !follow ? phonePane : undefined}
       data-chrome={chrome.hidden ? "hidden" : chrome.hides ? "shown" : undefined}
+      data-cursor={cursorIdle ? "hidden" : undefined}
       data-frame={staged ? frame : undefined}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
@@ -738,80 +839,81 @@ export function App() {
         </div>
         {!follow && !phone && (
           <Button className="docwalk-palette-trigger" onPress={() => setPaletteOpen(true)}>
-            {m.cmd_palette_trigger()}
+            <span className="docwalk-palette-label">{m.cmd_palette_trigger()}</span>
             <kbd>
               <ModShortcut keyName="K" />
             </kbd>
           </Button>
         )}
         {!follow && (
-          <div className="docwalk-toolbar-actions">
-            <ToggleButtonGroup
-              aria-label={m.app_view_group()}
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={[view === "present" ? "edit" : view]}
-              onSelectionChange={(keys) => {
-                const [k] = [...keys];
-                if (k === "edit" || k === "document" || k === "map") show(k);
-              }}
-              className="docwalk-segmented"
-            >
-              {/* A phone shows the icons; the words stay the names (decision 143, styles.css). */}
-              <ToggleButton id="edit">
-                <Pencil size={18} aria-hidden="true" className="docwalk-view-icon" />
-                <span className="docwalk-view-label">{m.app_view_edit()}</span>
-              </ToggleButton>
-              <ToggleButton id="document">
-                <FileText size={18} aria-hidden="true" className="docwalk-view-icon" />
-                <span className="docwalk-view-label">{m.app_document()}</span>
-              </ToggleButton>
-              <ToggleButton id="map">
-                <MapIcon size={18} aria-hidden="true" className="docwalk-view-icon" />
-                <span className="docwalk-view-label">{m.app_view_map()}</span>
-              </ToggleButton>
-            </ToggleButtonGroup>
-            <OpenFileButton onLoad={(r) => workspace.guard(() => inputs.apply(r))} />
-            <Button className="docwalk-button" isDisabled={!doc} onPress={share.open}>
-              <Share2 size={16} aria-hidden="true" />
-              <span className="docwalk-button-label">{m.app_share()}</span>
-            </Button>
-            <Suspense
-              fallback={
-                <Button className="docwalk-button docwalk-export-trigger" isDisabled>
-                  <Download size={16} aria-hidden="true" />
-                  <span className="docwalk-button-label">{m.app_export()}</span>
-                </Button>
-              }
-            >
-              <ExportMenu
-                getOptions={getExportOptions}
-                hasMarks={saved.count > 0}
-                hasNotes={chosenNotes}
-                isDisabled={!controller}
-              />
-            </Suspense>
-            {comments.toggle}
-            <MoreMenu actions={moreActions} />
-            {!phone && (
-              <IconButton
-                label={m.theme_button({ theme, next: NEXT_THEME[theme] })}
-                onPress={() => setTheme(NEXT_THEME[theme])}
+          <div className="docwalk-toolbar-end">
+            <div className="docwalk-toolbar-actions">
+              <ToggleButtonGroup
+                aria-label={m.app_view_group()}
+                selectionMode="single"
+                disallowEmptySelection
+                selectedKeys={[view === "present" ? "edit" : view]}
+                onSelectionChange={(keys) => {
+                  const [k] = [...keys];
+                  if (k === "edit" || k === "document" || k === "map") show(k);
+                }}
+                className="docwalk-segmented"
               >
-                <ThemeIcon size={18} aria-hidden="true" />
-              </IconButton>
-            )}
+                {/* A phone shows the icons; the words stay the names (decision 143, styles.css). */}
+                <ToggleButton id="edit">
+                  <Pencil size={18} aria-hidden="true" className="docwalk-view-icon" />
+                  <span className="docwalk-view-label">{m.app_view_edit()}</span>
+                </ToggleButton>
+                <ToggleButton id="document">
+                  <FileText size={18} aria-hidden="true" className="docwalk-view-icon" />
+                  <span className="docwalk-view-label">{m.app_document()}</span>
+                </ToggleButton>
+                <ToggleButton id="map">
+                  <MapIcon size={18} aria-hidden="true" className="docwalk-view-icon" />
+                  <span className="docwalk-view-label">{m.app_view_map()}</span>
+                </ToggleButton>
+              </ToggleButtonGroup>
+              <OpenFileButton onLoad={(r) => workspace.guard(() => inputs.apply(r))} />
+              <Button className="docwalk-button" isDisabled={!doc} onPress={share.open}>
+                <Share2 size={16} aria-hidden="true" />
+                <span className="docwalk-button-label">{m.app_share()}</span>
+              </Button>
+              <Suspense
+                fallback={
+                  <Button className="docwalk-button docwalk-export-trigger" isDisabled>
+                    <Download size={16} aria-hidden="true" />
+                    <span className="docwalk-button-label">{m.app_export()}</span>
+                  </Button>
+                }
+              >
+                <ExportMenu
+                  ref={exportMenu}
+                  getOptions={getExportOptions}
+                  hasMarks={saved.count > 0}
+                  hasNotes={chosenNotes}
+                  isDisabled={!controller}
+                />
+              </Suspense>
+              {comments.toggle}
+              <MoreMenu actions={moreActions} loop={loop} onLoopChange={setLoop} />
+              {!phone && (
+                <IconButton
+                  label={m.theme_button({ theme, next: NEXT_THEME[theme] })}
+                  onPress={() => setTheme(NEXT_THEME[theme])}
+                >
+                  <ThemeIcon size={18} aria-hidden="true" />
+                </IconButton>
+              )}
+            </div>
+            <Button
+              className="docwalk-button docwalk-present"
+              data-variant="primary"
+              isDisabled={!doc}
+              onPress={() => void present()}
+            >
+              <Play size={16} aria-hidden="true" /> {m.app_present()}
+            </Button>
           </div>
-        )}
-        {!follow && (
-          <Button
-            className="docwalk-button docwalk-present"
-            data-variant="primary"
-            isDisabled={!doc}
-            onPress={() => void present()}
-          >
-            <Play size={16} aria-hidden="true" /> {m.app_present()}
-          </Button>
         )}
       </header>
 
@@ -820,7 +922,7 @@ export function App() {
           <SourceBanner
             source={null}
             confirm={inputs.confirm}
-            onLoad={() => void inputs.confirmLoad()}
+            onLoad={() => workspace.guard(() => void inputs.confirmLoad())}
             onCancel={inputs.cancelConfirm}
           />
         )}
@@ -846,10 +948,11 @@ export function App() {
         {/* Presenting the map shows its pane alone (decision 154): no outline, no sheet. */}
         {view !== "present" && !follow && !outlineSheet && !mapPresented && (
           <aside className="docwalk-sidebar">
+            <DraftsPanel workspace={workspace} />
             {workspace.available && <FilesPanel workspace={workspace} />}
             <Outline
-              slides={slides}
-              current={current}
+              slides={outlined.slides}
+              current={outlined.current}
               onSelect={goTo}
               commentCounts={comments.outlineCounts}
             />
@@ -900,13 +1003,30 @@ export function App() {
           </div>
         )}
         {view === "edit" && !follow && (
-          <section className="docwalk-source" aria-label={m.app_markdown_source()}>
-            {doc ? (
+          <section
+            ref={sourceRef}
+            // Takes focus when the file button that had it is replaced by the editor.
+            tabIndex={-1}
+            className="docwalk-source"
+            aria-label={folderDeck ? m.ws_deck_files() : m.app_markdown_source()}
+          >
+            {folderDeck ? (
+              <DeckFiles
+                deck={folderDeck}
+                line={current ? sectionLines.get(current.sectionId) : undefined}
+                onOpen={(path) =>
+                  void workspace.openDeckFile(path).then((opened) => {
+                    if (opened) requestAnimationFrame(() => sourceRef.current?.focus());
+                  })
+                }
+              />
+            ) : doc ? (
               <Suspense fallback={<p className="docwalk-loading">{m.app_loading_editor()}</p>}>
                 <EditorSlot
                   Editor={Editor}
                   value={markdown}
                   documentId={inputs.docId}
+                  undoMemory={undoMemory}
                   onChange={onEdit}
                   onCursorLine={onCursorLine}
                   revealLine={revealLine}
@@ -920,7 +1040,12 @@ export function App() {
           </section>
         )}
         {view === "document" && !follow && (
-          <section className="docwalk-document-pane" aria-label={m.app_document()}>
+          <section
+            // Takes focus when the palette opens this view, so the arrow keys scroll it.
+            tabIndex={-1}
+            className="docwalk-document-pane"
+            aria-label={m.app_document()}
+          >
             <DocumentView
               root={root}
               onRendered={comments.onDocumentRendered}
@@ -975,7 +1100,10 @@ export function App() {
               onResetOpenChange={setMapResetOpen}
               presenting={{ on: mapPresented, start: () => void presentMap(), stop: exitMap }}
               barStart={outlineBar}
-              layoutKey={comments.documentKey}
+              // With no identity the document opened now stands in, for as long as the page.
+              layoutKey={
+                comments.documentUnidentified ? `page:${inputs.openedId}` : comments.documentKey
+              }
               layoutUnidentified={comments.documentUnidentified}
             />
           </Suspense>
@@ -1055,11 +1183,14 @@ export function App() {
           {doc ? (
             <Deck
               plan={selection.plan}
+              whole={plan}
               locale={locale}
               onReport={onReport}
               onReady={onReady}
               fill={fill}
               agenda={follow ? followAgenda : agendaOn}
+              loop={loop}
+              follow={follow}
             />
           ) : (
             <p className="docwalk-stage-wait">
@@ -1082,6 +1213,7 @@ export function App() {
         </div>
         {comments.panel}
       </main>
+      {comments.selection}
 
       <footer ref={statusbarRef} className="docwalk-statusbar" aria-label={m.app_status()}>
         <span>
@@ -1101,7 +1233,7 @@ export function App() {
         <CommandPalette
           isOpen={paletteOpen}
           onOpenChange={setPaletteOpen}
-          slides={slides}
+          slides={outlined.slides}
           commands={commands}
           onGoTo={goTo}
         />
@@ -1146,7 +1278,7 @@ export function App() {
           <RemotePresenter
             controller={controller}
             doc={doc}
-            level={level}
+            level={slideLevel}
             mirror={mirrorFeed}
             countdown={presenterCountdown}
             mapView={view === "map"}

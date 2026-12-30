@@ -1,6 +1,6 @@
 /**
  * Comment storage in IndexedDB (decision 55): one record per document
- * identity, plus aliases (the draft slot). Nothing leaves the browser.
+ * identity, plus aliases (the drafts). Nothing leaves the browser.
  *
  * IndexedDB can be missing (some private modes), blocked, full or silent (an
  * open that never answers, decision 186). Then the store keeps comments in

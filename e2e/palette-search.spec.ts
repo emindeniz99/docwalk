@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { docLink, ready, replaceSource } from "./helpers";
+import { docLink, opfsTest, ready, replaceSource } from "./helpers";
 
 /**
  * Full-text slide search in the command palette (decision 81). These tests
@@ -270,4 +270,62 @@ test.describe("typing in a large document", () => {
       expect(gap).toBeLessThan(FRAME_LIMIT_MS);
     },
   );
+});
+
+opfsTest(
+  "Enter still opens the first result after the deck was rebuilt behind the palette",
+  async ({ page, context }) => {
+    // Another tab, an agent or a program on disk changes the open file. The palette's list stood
+    // empty while the deck was built, which dropped the highlight: Enter did nothing until an
+    // arrow key picked a result again. The diagram makes the build long enough to see it.
+    const text = (word: string) =>
+      `# Talk\n\n## One\n\nAlpha ${word}.\n\n\`\`\`mermaid\nflowchart LR\n A[aa] --> B[bb ${word}]\n\`\`\`\n\n## Two\n\nBeta.\n\n## Three\n\nGamma.\n`;
+    await ready(page);
+    await page.getByRole("button", { name: "New file" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "New file" });
+    await dialog.getByRole("textbox").fill("talk.md");
+    await dialog.getByRole("button", { name: "Create file" }).click();
+    await expect(page.locator(".docwalk-ws-banner")).toContainText("talk.md");
+    await replaceSource(page, text("before"));
+    await expect(page.locator(".docwalk-outline-item")).toHaveCount(4);
+    await expect(page.locator(".docwalk-ws-banner")).toContainText("Saved in this browser");
+    const other = await context.newPage();
+    await ready(other);
+    await expect(other.locator(".cm-content")).toContainText("Alpha before");
+
+    await page.bringToFront();
+    await openPalette(page);
+    await page.keyboard.type("Three");
+    await expect(results(page)).toHaveCount(1);
+    const deck = await page.locator(".reveal").elementHandle();
+    await replaceSource(other, text("after"));
+    await expect(page.locator(".cm-content")).toContainText("Alpha after");
+    await expect.poll(() => deck!.evaluate((el) => el.isConnected)).toBe(false);
+    await expect(page.locator(".docwalk-statusbar")).toContainText("4 slides");
+
+    await page.bringToFront();
+    await page.keyboard.press("Enter");
+    await expect(palette(page)).toBeHidden();
+    await expect.poll(() => hash(page)).toBe("#three/1");
+  },
+);
+
+test("Enter runs the marked command when the mouse rests where the list opens", async ({
+  page,
+}) => {
+  // The item under the mouse is marked as the list opens. If the query kept that same item, the
+  // list drew it anew and Enter went to the old one: the palette stayed open and did nothing.
+  await ready(page, docLink("# T\n\n## One\n\nAlpha.\n"));
+  const item = palette(page).getByRole("menuitem", { name: "Show map" });
+  await openPalette(page);
+  const at = (await item.boundingBox())!;
+  await page.keyboard.press("Escape");
+  await expect(palette(page)).toBeHidden();
+  await page.mouse.move(at.x + 40, at.y + at.height / 2);
+  await openPalette(page);
+  await page.keyboard.type("map", { delay: 60 });
+  await expect(results(page)).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(palette(page)).toBeHidden();
+  await expect(page.locator(".docwalk-app")).toHaveAttribute("data-view", "map");
 });

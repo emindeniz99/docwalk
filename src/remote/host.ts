@@ -86,6 +86,8 @@ interface RemoteHostOptions {
   base?: string;
   /** The document agents read and write; null while it loads. */
   markdown?: string | null;
+  /** True for a document nothing may write (decision 215): an agent's write is refused as with edits off. */
+  readOnly?: boolean;
   /** An agent's write was applied: replace the document and say who changed it. */
   onAgentEdit?: (markdown: string, name: string) => void;
   /** An agent tried to write while agent edits are off. */
@@ -255,6 +257,7 @@ export function useRemoteHost({
   socketFactory,
   base,
   markdown = null,
+  readOnly = false,
   onAgentEdit,
   onAgentEditRefused,
   mirror = null,
@@ -300,7 +303,7 @@ export function useRemoteHost({
   /** The document the current deck was built from; the slide list is stale while it differs. */
   const builtForRef = useRef<string | null>(null);
   const deckWaiters = useRef(new Set<() => void>());
-  const allowRef = useRef(allowAgentEdits);
+  const allowRef = useRef(allowAgentEdits && !readOnly);
   const countdownRef = useRef(countdown);
   /** What the phones were last sent: null for nothing or a cleared clock, undefined when a send did not go out. */
   const sentCountdownRef = useRef<Countdown | null | undefined>(null);
@@ -311,7 +314,7 @@ export function useRemoteHost({
     levelRef.current = level;
     // An applied write sets the ref at once; the prop catches up a render later.
     markdownRef.current = markdown;
-    allowRef.current = allowAgentEdits;
+    allowRef.current = allowAgentEdits && !readOnly;
     countdownRef.current = countdown;
     callbacks.current = { onAgentEdit, onAgentEditRefused, onMapStep, onMapGoTo, mapNow };
   });

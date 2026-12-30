@@ -45,7 +45,13 @@ interface EmojiOptions {
   load?: () => Promise<EmojiNames>;
 }
 
-const loadNames = async (): Promise<EmojiNames> => (await import("./emojiMap")).emojiByName;
+let loaded: EmojiNames | null = null;
+
+/** The list, once a page that shows an emoji has loaded it. */
+export const loadedEmoji = (): EmojiNames | null => loaded;
+
+const loadNames = async (): Promise<EmojiNames> =>
+  (loaded = (await import("./emojiMap")).emojiByName);
 
 /** The text nodes under `root` that hold a shortcode candidate and are not code. */
 function candidates(root: ParentNode): Text[] {
@@ -69,7 +75,16 @@ export async function renderEmoji(
   if (found.length === 0) return;
   const names = await loadWithin(load, timeoutMs);
   if (!names || stop()) return;
+  replaceEmoji(found, names);
+}
+
+function replaceEmoji(found: readonly Text[], names: EmojiNames): void {
   for (const text of found) {
     text.data = text.data.replace(SHORTCODE, (whole, name: string) => names.get(name) ?? whole);
   }
+}
+
+/** `renderEmoji` at once, with a list that is already loaded (`loadedEmoji`). */
+export function renderEmojiWith(root: ParentNode, names: EmojiNames): void {
+  replaceEmoji(candidates(root), names);
 }

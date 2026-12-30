@@ -2,10 +2,12 @@ import {
   Circle,
   Ellipsis,
   Eraser,
+  Highlighter,
   LocateFixed,
   MoveUpRight,
   Pen,
   Presentation,
+  Slash,
   Square,
   Trash,
   Undo2,
@@ -65,11 +67,13 @@ interface Tool {
   Icon: LucideIcon;
 }
 
-// Shortcut keys stay the same in every language (P, L, A, R, C, E).
+// Shortcut keys stay the same in every language.
 const TOOLS: Tool[] = [
   { mode: "pen", label: m.tool_pen, shortcut: "P", Icon: Pen },
+  { mode: "highlighter", label: m.tool_highlighter, shortcut: "H", Icon: Highlighter },
   { mode: "laser", label: m.tool_laser, shortcut: "L", Icon: LocateFixed },
   { mode: "arrow", label: m.tool_arrow, shortcut: "A", Icon: MoveUpRight },
+  { mode: "line", label: m.tool_line, shortcut: "S", Icon: Slash },
   { mode: "rect", label: m.tool_rect, shortcut: "R", Icon: Square },
   { mode: "ellipse", label: m.tool_ellipse, shortcut: "C", Icon: Circle },
   { mode: "eraser", label: m.tool_eraser, shortcut: "E", Icon: Eraser },
@@ -77,11 +81,12 @@ const TOOLS: Tool[] = [
 
 /**
  * The tools that move into the More tools menu, with Whiteboard and Clear
- * marks, when the stage head is too narrow for twelve controls (decision 110).
+ * marks, when the stage head is too narrow for fourteen controls (decisions 110 and 205).
  * styles.css hides the `docwalk-annotate-overflow` controls and shows the
  * menu button at those widths.
  */
-const SHAPES = TOOLS.filter((t) => t.mode === "rect" || t.mode === "ellipse");
+const EXTRA_MODES: ToolMode[] = ["highlighter", "line", "rect", "ellipse"];
+const EXTRA_TOOLS = TOOLS.filter((t) => EXTRA_MODES.includes(t.mode));
 const OVERFLOW = " docwalk-annotate-overflow";
 const BOARD = "board";
 
@@ -170,21 +175,21 @@ interface AnnotationToolbarProps {
 }
 
 /**
- * Rectangle, Ellipse, Whiteboard and Clear marks in one menu, for a stage head
- * too narrow for their buttons. The button takes the active shape's icon and
- * name, since that shape's own button is out of sight.
+ * Highlighter, Line, Rectangle, Ellipse, Whiteboard and Clear marks in one
+ * menu, for a stage head too narrow for their buttons. The button takes the
+ * active tool's icon and name, since that tool's own button is out of sight.
  */
 function MoreTools({ mode, onModeChange, board, onBoardToggle, onClear }: AnnotationToolbarProps) {
-  const shape = SHAPES.find((t) => t.mode === mode);
-  const Icon = shape?.Icon ?? Ellipsis;
-  const name = shape ? m.annotate_more_active({ tool: shape.label() }) : m.annotate_more();
+  const tool = EXTRA_TOOLS.find((t) => t.mode === mode);
+  const Icon = tool?.Icon ?? Ellipsis;
+  const name = tool ? m.annotate_more_active({ tool: tool.label() }) : m.annotate_more();
   return (
     <MenuTrigger>
       <Tip label={name}>
         <Button
           aria-label={name}
           className="docwalk-annotate-button docwalk-annotate-more"
-          data-active={shape ? "" : undefined}
+          data-active={tool ? "" : undefined}
         >
           <Icon size={18} aria-hidden="true" />
         </Button>
@@ -194,16 +199,16 @@ function MoreTools({ mode, onModeChange, board, onBoardToggle, onClear }: Annota
           <MenuSection
             aria-label={m.annotate_tool()}
             selectionMode="single"
-            selectedKeys={shape ? [shape.mode] : []}
+            selectedKeys={tool ? [tool.mode] : []}
             onSelectionChange={(keys) => {
-              // Picking the active shape again turns annotation off, as its button does.
+              // Picking the active tool again turns annotation off, as its button does.
               const [k] = [...keys];
               onModeChange(isTool(k) ? k : "off");
             }}
           >
-            {SHAPES.map(({ mode: id, label, shortcut, Icon: ShapeIcon }) => (
+            {EXTRA_TOOLS.map(({ mode: id, label, shortcut, Icon: ToolIcon }) => (
               <MenuItem key={id} id={id} textValue={label()} className="docwalk-menu-item">
-                <ShapeIcon size={16} aria-hidden="true" />
+                <ToolIcon size={16} aria-hidden="true" />
                 <Text slot="label">{label()}</Text>
                 <Keyboard>{shortcut}</Keyboard>
               </MenuItem>
@@ -260,7 +265,7 @@ export function AnnotationToolbar(props: AnnotationToolbarProps) {
               id={id}
               aria-label={label()}
               ref={keyShortcut(shortcut)}
-              className={`docwalk-annotate-button${SHAPES.some((t) => t.mode === id) ? OVERFLOW : ""}`}
+              className={`docwalk-annotate-button${EXTRA_TOOLS.some((t) => t.mode === id) ? OVERFLOW : ""}`}
             >
               <Icon size={18} aria-hidden="true" />
             </ToggleButton>

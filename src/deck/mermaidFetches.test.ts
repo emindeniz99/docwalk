@@ -4,9 +4,9 @@ import { dirname, join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 /**
- * `remoteImages` in `mermaid.ts` refuses a diagram that names a remote image,
- * because Mermaid fetches it while rendering, before DOMPurify ever sees the
- * SVG. It knows the two places Mermaid 12.2 does that. This test lists every
+ * `renderDiagram` refuses a diagram in which `diagramImages` (`mermaid.ts`)
+ * finds an image, because Mermaid fetches it while rendering, before DOMPurify
+ * ever sees the SVG. It knows the two places Mermaid 12.2 does that. This test lists every
  * image fetch in the Mermaid build we ship, by source module, so an upgrade
  * that adds one fails here instead of quietly leaking viewers' addresses.
  */
@@ -46,7 +46,7 @@ function fetchSites(): Record<string, number> {
   return sites;
 }
 
-describe("Mermaid's image fetches are the ones remoteImages guards", () => {
+describe("Mermaid's image fetches are the ones diagramImages finds", () => {
   test("only image shapes and sequence actor icons load images", () => {
     expect(fetchSites()).toEqual({
       // A node's `img`: preloaded with new Image(), then drawn as <image>.

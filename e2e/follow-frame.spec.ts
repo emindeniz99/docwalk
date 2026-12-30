@@ -22,11 +22,11 @@ const slide = (page: Page) => page.locator(".reveal .slides > section.present");
 test.use({ viewport: { width: 1440, height: 900 } });
 
 /** A presenter with a room open; returns the follow link and the relay. */
-async function openRoom(context: BrowserContext) {
+async function openRoom(context: BrowserContext, markdown = SHORT_DOC) {
   const relay = await fakeRelay(context);
   const presenter = await context.newPage();
   // A short document: its #doc= link fits the relay's frame for followers.
-  await ready(presenter, docLink(SHORT_DOC));
+  await ready(presenter, docLink(markdown));
   await expect(presenter.locator(".docwalk-outline-item")).toHaveCount(3);
   await presenter.getByRole("button", { name: "More actions" }).click();
   await presenter.getByRole("menuitem", { name: "Remote and followers…" }).click();
@@ -38,8 +38,8 @@ async function openRoom(context: BrowserContext) {
 }
 
 /** A follower that has loaded the presenter's document and shows its first slide. */
-async function follow(context: BrowserContext) {
-  const room = await openRoom(context);
+async function follow(context: BrowserContext, markdown?: string) {
+  const room = await openRoom(context, markdown);
   const follower = await context.newPage();
   await ready(follower, room.followUrl);
   await expect(bar(follower).locator("strong")).toHaveText(/^\d+ \/ 3$/);
@@ -136,4 +136,45 @@ test("with the card chosen in this browser, a follow screen shows the card", asy
   await expect(card).not.toHaveCSS("border-radius", "0px");
   // reveal.js keeps its 10% margin: the card never reaches the screen's edges.
   expect((await box(follower)).width).toBeLessThanOrEqual(1440 * 0.9 + 1);
+});
+
+/** Three slides, the first with a link to the last and a diagram to open. */
+const LINKED_DOC =
+  "# Talk\n\nSee [the end](#second-point).\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n" +
+  "## First point\n\nAlpha.\n\n## Second point\n\nBeta.\n";
+
+test("nothing on a follow screen takes it off the presenter's slide", async ({ context }) => {
+  // Its viewers see the wrong slide until the presenter moves, and the bar still says "Following".
+  const { presenter, follower } = await follow(context, LINKED_DOC);
+  const counter = bar(follower).locator("strong");
+  await expect(counter).toHaveText("1 / 3");
+  await follower.locator(".reveal").focus();
+  for (const key of ["ArrowRight", "ArrowDown", "PageDown", "Space", "End", "n", "l"]) {
+    await follower.keyboard.press(key);
+    await expect(counter, key).toHaveText("1 / 3");
+  }
+  // No tool either: B would blacken this screen alone.
+  await follower.keyboard.press("b");
+  await expect(follower.locator(".reveal")).not.toHaveClass(/paused/);
+  await expect(follower.locator(".reveal .controls")).toBeHidden();
+  // reveal.js's progress line along the bottom edge turns the slides on a click.
+  await follower.mouse.click(1300, 898);
+  await slide(follower).getByRole("link", { name: "the end" }).click();
+  await follower.waitForTimeout(300);
+  await expect(counter).toHaveText("1 / 3");
+
+  await presenter.bringToFront();
+  await presenter.locator(".docwalk-outline-item").nth(2).click();
+  await follower.bringToFront();
+  await expect(counter).toHaveText("3 / 3");
+});
+
+test("a diagram opened on a follow screen offers no sketch, which it could not open", async ({
+  context,
+}) => {
+  const { follower } = await follow(context, LINKED_DOC);
+  await slide(follower).locator(".docwalk-diagram").click();
+  const view = follower.getByRole("dialog");
+  await expect(view.getByRole("button", { name: "Close" })).toBeVisible();
+  await expect(view.getByRole("button", { name: "Open as sketch" })).toHaveCount(0);
 });

@@ -184,6 +184,57 @@ test("a pick made in one tab switches the other open tab", async ({ context, pag
   await expect(page.locator(".cm-content")).toHaveCount(0);
 });
 
+test("Ctrl/Cmd+K opens the command palette from Monaco too", async ({ page }) => {
+  // Monaco waited for the second key of a shortcut of its own: no palette, and the next letter gone.
+  await ready(page, docLink(SHORT_DOC));
+  await pickEditor(page, "Monaco");
+  await page.locator(".monaco-editor .view-line", { hasText: "Alpha." }).click();
+  await page.keyboard.press((await findKey(page)).replace("+f", "+k"));
+  const search = page.getByRole("searchbox");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("Second");
+  await expect(search).toHaveValue("Second");
+  await page.keyboard.press("Escape");
+  await expect(monacoLines(page)).toContainText("Alpha.");
+  await expect(monacoLines(page)).not.toContainText("econd point.");
+});
+
+test("Monaco's right-click menu can be read, in the light and in the dark theme", async ({
+  page,
+}) => {
+  // Its colours were undefined where it hangs: black words with nothing behind them.
+  await ready(page, docLink(SHORT_DOC));
+  await pickEditor(page, "Monaco");
+  for (const [scheme, back] of [
+    ["light", "--dw-color-surface"],
+    ["dark", "--dw-color-surface-dark"],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page
+      .locator(".monaco-editor .view-line", { hasText: "Alpha." })
+      .click({ button: "right" });
+    const item = page.getByRole("menuitem", { name: "Copy" });
+    await expect(item).toBeVisible();
+    const seen = await item.evaluate((el, token) => {
+      const probe = document.createElement("i");
+      probe.style.color = `var(${token})`;
+      document.body.append(probe);
+      const surface = getComputedStyle(probe).color;
+      probe.remove();
+      let behind = "nothing";
+      for (let box: Element | null = el; box && behind === "nothing"; box = box.parentElement) {
+        const { backgroundColor } = getComputedStyle(box);
+        if (backgroundColor !== "rgba(0, 0, 0, 0)") behind = backgroundColor;
+      }
+      return { behind, surface, ink: getComputedStyle(el).color };
+    }, back);
+    expect(seen.behind, scheme).toBe(seen.surface);
+    expect(seen.ink, scheme).not.toBe(seen.surface);
+    await page.keyboard.press("Escape");
+    await expect(item).toBeHidden();
+  }
+});
+
 test("the command palette offers the other editor and switches to it", async ({ page }) => {
   await ready(page);
   const palette = page.getByRole("dialog", { name: "Command palette" });
@@ -242,3 +293,40 @@ test.describe("a browser that prefers Turkish", () => {
     ).toBeVisible();
   });
 });
+
+for (const name of ["CodeMirror", "Monaco"] as const) {
+  test(`undo in ${name} still works after a look at the document, the map and the slides`, async ({
+    page,
+  }) => {
+    // Decision 231: each of these views takes the editor down, and its undo history went with
+    // it. A paste over everything, a look at the slides, and the old text could not come back.
+    await ready(page, docLink(SHORT_DOC));
+    if (name === "Monaco") await pickEditor(page, "Monaco");
+    const text = name === "Monaco" ? monacoLines(page) : page.locator(".cm-content");
+    await expect(text).toContainText("Second point");
+    await text.click();
+    const mod = name === "Monaco" ? (await findKey(page)).replace("+f", "") : "ControlOrMeta";
+    await page.keyboard.press(`${mod}+a`);
+    await page.keyboard.press("Delete");
+    await page.keyboard.insertText("Overwritten");
+    await expect(text).toContainText("Overwritten");
+
+    for (const view of ["Document", "Map"]) {
+      await page.getByRole("radio", { name: view }).click();
+      await expect(text).toHaveCount(0);
+      await page.getByRole("radio", { name: "Edit" }).click();
+      await expect(text).toContainText("Overwritten");
+    }
+    await page.getByRole("button", { name: "Present", exact: true }).click();
+    await expect(text).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(text).toContainText("Overwritten");
+
+    await text.click();
+    // Two steps: the word, then the deletion. (Monaco makes a step of every typed word.)
+    await page.keyboard.press(`${mod}+z`);
+    await page.keyboard.press(`${mod}+z`);
+    await expect(text).toContainText("Second point");
+    await expect(page.locator(".docwalk-outline-item")).toHaveCount(3);
+  });
+}
