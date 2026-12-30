@@ -1349,9 +1349,10 @@ function mountMap(
   const onMouseDown = (event: MouseEvent) => {
     if (laser) event.preventDefault();
   };
-  // No long-press menu and no middle click on a link while pointing.
-  const onLaserHold = (event: MouseEvent) => {
-    if (laser) event.preventDefault();
+  // No long-press menu and no middle click on a link while pointing, nor while a press
+  // on a frame picks it up (decisions 149 and 158).
+  const onHold = (event: MouseEvent) => {
+    if (laser || arranging) event.preventDefault();
   };
 
   /**
@@ -1531,8 +1532,8 @@ function mountMap(
   pane.addEventListener("pointermove", onLaserMove);
   pane.addEventListener("pointerleave", onPointerLeave);
   pane.addEventListener("mousedown", onMouseDown);
-  pane.addEventListener("contextmenu", onLaserHold);
-  pane.addEventListener("auxclick", onLaserHold, { capture: true });
+  pane.addEventListener("contextmenu", onHold);
+  pane.addEventListener("auxclick", onHold, { capture: true });
   // Back online: a diagram whose code did not load may load now (decision 148).
   const onOnline = () => {
     handle?.retryFailed();
@@ -1774,8 +1775,8 @@ function mountMap(
       pane.removeEventListener("pointermove", onLaserMove);
       pane.removeEventListener("pointerleave", onPointerLeave);
       pane.removeEventListener("mousedown", onMouseDown);
-      pane.removeEventListener("contextmenu", onLaserHold);
-      pane.removeEventListener("auxclick", onLaserHold, { capture: true });
+      pane.removeEventListener("contextmenu", onHold);
+      pane.removeEventListener("auxclick", onHold, { capture: true });
       window.removeEventListener("online", onOnline);
       laser?.dispose();
       laser = null;

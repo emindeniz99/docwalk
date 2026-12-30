@@ -315,6 +315,44 @@ describe("the mode (decision 158, Arrange mode)", () => {
     expect(statusOf(m.pane)).toBe("Done arranging frames");
   });
 
+  test("while arranging, text cannot be selected and the context menu is held back", async () => {
+    // A long press is how a finger picks a frame up: the browser's selection or menu
+    // over it would take the press from the drag. The laser's rule (decision 149).
+    const m = await mount();
+    const text = frameEl(m.container, "alpha").querySelector<HTMLElement>(".docwalk-slide-body p")!;
+    const before = getComputedStyle(text).userSelect;
+    expect(before).not.toBe("none");
+    const menu = () => {
+      const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+      text.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(menu()).toBe(false);
+    await arrange(true);
+    expect(menu()).toBe(true);
+    expect(getComputedStyle(text).userSelect).toBe("none");
+    expect(getComputedStyle(m.pane).userSelect).toBe("none");
+    await arrange(false);
+    expect(getComputedStyle(text).userSelect).toBe(before);
+    expect(menu()).toBe(false);
+  });
+
+  test("a middle click on a link opens nothing while arranging", async () => {
+    // A press on a frame does nothing but drag it (decision 158), as under the laser.
+    const m = await mount();
+    const link = frameEl(m.container, "alpha").querySelector<HTMLElement>("a")!;
+    const middle = () => {
+      const event = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
+      link.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(middle()).toBe(false);
+    await arrange(true);
+    expect(middle()).toBe(true);
+    await arrange(false);
+    expect(middle()).toBe(false);
+  });
+
   test("switched on from outside the pane, the pane takes focus so Escape reaches it", async () => {
     const m = await mount();
     const outsideButton = document.createElement("button");
