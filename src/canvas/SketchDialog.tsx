@@ -34,6 +34,7 @@ import {
   Popover,
   type Key,
 } from "react-aria-components";
+import { inTime } from "../deck/measure";
 import { prepareDiagramSource } from "../deck/mermaid";
 import { downloadBlob } from "../export/download";
 import { getAppLocale, useLocale } from "../i18n/locale";
@@ -642,16 +643,15 @@ const excalifontRegistered = () => [...document.fonts].some((face) => face.famil
  * Resolves once Excalifont, Excalidraw's hand-drawn font, is usable for
  * measuring. Excalidraw registers its font faces as it mounts; give it a
  * second, then measure with whatever is there rather than never converting.
+ * The font gets the time a deck gives its own (decision 221): one that fails
+ * or has not come by then leaves boxes measured in the fallback font, a
+ * little off and still usable.
  */
 async function excalifontReady(): Promise<void> {
   for (let frame = 0; frame < 60 && !excalifontRegistered(); frame++) {
     await new Promise((resolve) => requestAnimationFrame(resolve));
   }
-  try {
-    await document.fonts.load("20px Excalifont");
-  } catch {
-    // A font that fails to load leaves the fallback font's widths: boxes a little off, still usable.
-  }
+  await inTime(document.fonts.load("20px Excalifont"));
 }
 
 /** The app's resolved theme: the viewer's choice on `<html data-theme>`, else the system's. */
