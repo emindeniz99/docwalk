@@ -557,13 +557,6 @@ Later rounds:
   - `![x](data:image/png;base64,…)` shows its alt text and a broken picture:
     GitHub's schema drops the address. GitHub shows none either, but rows 222
     and 223 speak of `data:` pictures as if they loaded.
-  - "Show map" and "Show document" from the command palette leave the focus on
-    the page, so arrow keys do nothing until a click or many Tabs: Ctrl+K,
-    "Show map", Enter, Arrow Down. The pane should take the focus, once the
-    map's code is there and the palette has given its own focus back.
-  - Several files dropped at once open the first and say nothing about the
-    rest. A dropped zip or folder gets "Choose a .md, .markdown or .txt file",
-    though the Files menu imports a zip.
   - Ctrl+P on the slides, the editor and the map prints the window
     (decision 235).
   - Right-to-left text (decision 234): table cells, the outline, the
