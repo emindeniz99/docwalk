@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
-import { ready } from "./helpers";
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { docLink, ready } from "./helpers";
 
 /**
  * Canvas mode (decision 54) in the built app, under its meta CSP. Unit and
@@ -256,4 +256,108 @@ test("the Library sidebar offers no link to another site", async ({ page }) => {
   await expect(dialog.locator(".layer-ui__library")).toBeVisible();
   await expect(dialog.locator(".library-menu-browse-button")).toBeHidden();
   await expect(dialog.locator('a[href*="excalidraw.com"]:visible')).toHaveCount(0);
+});
+
+/** Long labels, so the fallback font's widths and Excalifont's differ by far more than a pixel. */
+const LABELS =
+  "## Flow\n\n```mermaid\nflowchart LR\n" +
+  "  A[Reconciliation service writes the journal] --> B[Outbox publisher retries]\n```\n";
+
+/** Where every element of the one stored sketch sits, and how big it is, to the pixel. */
+async function geometry(page: Page) {
+  const [sketch] = (await storedSketches(page)) as unknown as {
+    elements: { type: string; x: number; y: number; width: number; height: number }[];
+  }[];
+  return (sketch?.elements ?? []).map((e) =>
+    [e.type, e.x, e.y, e.width, e.height]
+      .map((n) => (typeof n === "number" ? Math.round(n) : n))
+      .join(" "),
+  );
+}
+
+/** What a conversion with Excalifont in from the start draws, in a browser of its own. */
+async function withTheFont(browser: Browser, baseURL: string | undefined) {
+  const context = await browser.newContext({
+    ...(baseURL ? { baseURL } : {}),
+    serviceWorkers: "block",
+  });
+  const page = await context.newPage();
+  await ready(page, docLink(LABELS));
+  await openSketch(page, "Flow");
+  await expect.poll(async () => (await geometry(page)).length).toBeGreaterThan(0);
+  const shapes = await geometry(page);
+  await context.close();
+  return shapes;
+}
+
+/**
+ * Opens the sketch with Excalifont's files held back past the deck's wait, so the diagram is
+ * converted in the fallback font. `release` lets the font arrive.
+ */
+async function openBeforeTheFont(page: Page) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/excalidraw-assets/fonts/Excalifont/**", async (route) => {
+    await released;
+    await route.continue();
+  });
+  await page.clock.install();
+  await ready(page, docLink(LABELS));
+  await page.locator(".reveal .present .docwalk-diagram").first().click();
+  await page.getByRole("button", { name: "Open as sketch" }).click();
+  const dialog = page.getByRole("dialog", { name: "Sketch" });
+  await expect(dialog.locator("canvas.interactive")).toBeVisible({ timeout: 30_000 });
+  // The wait for the font starts once Excalidraw has registered it; the clock moves on until
+  // the diagram is on the canvas.
+  await expect(async () => {
+    await page.clock.fastForward(1000);
+    await expect(dialog.getByRole("button", { name: "Export" })).toBeEnabled({ timeout: 100 });
+  }).toPass({ timeout: 30_000 });
+  await expect.poll(async () => (await geometry(page)).length).toBeGreaterThan(0);
+  return { dialog, release };
+}
+
+test("a sketch converted before Excalifont came is measured again when it arrives", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  // Boxes sized for the fallback font's widths clip the labels once Excalifont draws them.
+  const expected = await withTheFont(browser, baseURL);
+  const { dialog, release } = await openBeforeTheFont(page);
+  expect(await geometry(page)).not.toEqual(expected);
+  // Looking around is no edit: the zoom stays as the reader set it, and nothing is selected.
+  await dialog.getByRole("button", { name: "Zoom in" }).click();
+  const zoom = dialog.locator(".reset-zoom-button");
+  const zoomed = await zoom.textContent();
+
+  release();
+  await expect.poll(() => geometry(page), { timeout: 15_000 }).toEqual(expected);
+  await expect(zoom).toHaveText(zoomed ?? "");
+  // Not a step the reader made: undo must not bring the clipped boxes back.
+  await expect(dialog.getByRole("button", { name: "Undo" })).toBeDisabled();
+});
+
+test("a sketch the reader has edited is not measured again", async ({ page }) => {
+  // A new measurement draws the diagram anew, which would throw the reader's work away.
+  const { dialog, release } = await openBeforeTheFont(page);
+  const before = await geometry(page);
+  const box = (await dialog.locator("canvas.interactive").boundingBox())!;
+  await page.keyboard.press("r");
+  await page.mouse.move(box.x + box.width - 200, box.y + box.height - 160);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 80, box.y + box.height - 80);
+  await page.mouse.up();
+  await expect.poll(async () => (await geometry(page)).length).toBe(before.length + 1);
+  const edited = await geometry(page);
+
+  const arrived = page.waitForResponse("**/excalidraw-assets/fonts/Excalifont/**");
+  release();
+  await arrived;
+  await expect.poll(() => page.evaluate(() => document.fonts.check("20px Excalifont"))).toBe(true);
+  // Time for a new conversion to have been made and saved, had one started.
+  await page.clock.runFor(2000);
+  await page.waitForTimeout(1000);
+  expect(await geometry(page)).toEqual(edited);
+  await expect(dialog.getByRole("button", { name: "Undo" })).toBeEnabled();
 });
