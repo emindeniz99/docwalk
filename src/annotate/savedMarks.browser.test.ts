@@ -428,13 +428,34 @@ describe("the open document's marks", () => {
   });
 
   // Another tab that deletes the database closes this page's connection to it.
-  test("the page opens its store again after the database was deleted under it", async () => {
-    await (await pageMarksStore()).load("none");
+  test("the open document and the next one save marks after the database was deleted", async () => {
+    const root = createRoot(document.createElement("div"));
+    let api: ReturnType<typeof useSavedMarks> | null = null;
+    const setNotice = vi.fn<() => void>();
+    function Harness(props: { documentKey: string; documentId: number }) {
+      api = useSavedMarks({ ...props, unidentified: false, enabled: true, setNotice });
+      return null;
+    }
+    const mark = async (documentKey: string, documentId: number) => {
+      act(() => root.render(h(Harness, { documentKey, documentId })));
+      await vi.waitFor(() => expect(api!.marks?.doc).toBe(documentKey));
+      act(
+        () =>
+          void api!.marks!.put("a/1", "aa", [{ tool: "pen", color: "primary", points: [1, 1] }]),
+      );
+      await api!.marks!.settled();
+      expect(await (await openMarksStore()).load(documentKey)).toHaveLength(1);
+    };
+    const [open, next] = [crypto.randomUUID(), crypto.randomUUID()];
+    await mark(open, 1);
     await new Promise((resolve, reject) => {
       const gone = indexedDB.deleteDatabase(MARKS_DB);
       gone.addEventListener("success", resolve);
       gone.addEventListener("error", reject);
     });
-    expect(await (await pageMarksStore()).load("none")).toEqual([]);
+    await mark(open, 1);
+    await mark(next, 2);
+    expect(setNotice).not.toHaveBeenCalled();
+    act(() => root.unmount());
   });
 });

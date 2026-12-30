@@ -69,15 +69,16 @@ function openDb(name: string, onClosed: () => void): Promise<IDBDatabase> {
  */
 const documentRange = (doc: string) => IDBKeyRange.bound([doc], [doc, []]);
 
-function idbStore(db: IDBDatabase): MarksStore {
+function idbStore(connection: () => Promise<IDBDatabase>): MarksStore {
   /**
    * A write counts once its transaction commits: a full disk aborts the
    * transaction after the request itself has succeeded. A request that
    * throws (a record IndexedDB refuses) aborts it too, so the requests
    * before it are undone instead of committed.
    */
-  const write = (act: (slides: IDBObjectStore) => void) =>
-    new Promise<void>((resolve, reject) => {
+  const write = async (act: (slides: IDBObjectStore) => void) => {
+    const db = await connection();
+    return new Promise<void>((resolve, reject) => {
       const tx = db.transaction(SLIDES, "readwrite");
       try {
         act(tx.objectStore(SLIDES));
@@ -89,12 +90,13 @@ function idbStore(db: IDBDatabase): MarksStore {
       tx.addEventListener("error", () => reject(tx.error ?? new Error("IndexedDB write failed")));
       tx.addEventListener("abort", () => reject(tx.error ?? new Error("IndexedDB write aborted")));
     });
+  };
   return {
     persistent: true,
     // More than the cap would be skipped anyway; reading them costs memory for nothing.
-    load: (doc) =>
+    load: async (doc) =>
       request(
-        db
+        (await connection())
           .transaction(SLIDES, "readonly")
           .objectStore(SLIDES)
           .getAll(documentRange(doc), MAX_SAVED_SLIDES),
@@ -109,17 +111,25 @@ function idbStore(db: IDBDatabase): MarksStore {
   };
 }
 
-/**
- * Opens the IndexedDB store, or a memory store when IndexedDB is unavailable. `onClosed` runs when
- * another tab's upgrade or delete has closed the store, which answers nothing from then on.
- */
-export async function openMarksStore(
-  name = MARKS_DB,
-  onClosed: () => void = () => {},
-): Promise<MarksStore> {
+/** Opens the IndexedDB store, or a memory store when IndexedDB is unavailable. */
+export async function openMarksStore(name = MARKS_DB): Promise<MarksStore> {
+  // Another tab that upgrades or deletes the database closes the connection for good, so the next
+  // read or write opens a new one.
+  let db: Promise<IDBDatabase> | null = null;
+  const forget = () => {
+    db = null;
+  };
+  const connection = () => {
+    if (!db) {
+      db = openDb(name, forget);
+      db.catch(forget);
+    }
+    return db;
+  };
   try {
     if (typeof indexedDB === "undefined") return memoryMarksStore();
-    return idbStore(await openDb(name, onClosed));
+    await connection();
+    return idbStore(connection);
   } catch {
     return memoryMarksStore();
   }
@@ -128,11 +138,7 @@ export async function openMarksStore(
 let page: Promise<MarksStore> | null = null;
 
 /**
- * The page's marks store, opened once, and again after it was closed. A workspace rename or
- * delete moves marks in the store the open document saves into (decision 277), so marks kept in
- * memory alone follow it too.
+ * The page's marks store, opened once. A workspace rename or delete moves marks in the store the
+ * open document saves into (decision 277), so marks kept in memory alone follow it too.
  */
-export const pageMarksStore = (): Promise<MarksStore> =>
-  (page ??= openMarksStore(MARKS_DB, () => {
-    page = null;
-  }));
+export const pageMarksStore = (): Promise<MarksStore> => (page ??= openMarksStore());
