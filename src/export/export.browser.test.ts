@@ -288,6 +288,17 @@ describe("printDeck", () => {
   });
 });
 
+/** Records the downloads the exporter starts, without starting any. */
+function downloads() {
+  const names: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    names.push(this.download);
+  });
+  return names;
+}
+
 describe("exportPng", () => {
   test("renders a slide to a 2x PNG named after its address, without any request off this origin", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -391,17 +402,6 @@ describe("exportPng", () => {
     );
     expect(focusedHiddenLink).toBe(false);
   });
-
-  /** Counts the downloads the exporter starts, without starting any. */
-  const downloads = () => {
-    const names: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
-      this: HTMLAnchorElement,
-    ) {
-      names.push(this.download);
-    });
-    return names;
-  };
 
   test("a cancel stops after the slide being drawn and saves none of the images", async () => {
     // A half set of images is no export, so none is saved until the last one is drawn.
@@ -1138,34 +1138,35 @@ async function capturedFooters(options: ExportOptions) {
   return { seen, files };
 }
 
+async function pixels(blob: Blob): Promise<ImageData> {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(bitmap, 0, 0);
+  return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+}
+
 /** How many pixels of a PNG differ from another in its bottom padding (64 px at 2x), and above it. */
 async function changed(a: Blob, b: Blob) {
-  const read = async (blob: Blob) => {
-    const bitmap = await createImageBitmap(blob);
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-    const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(bitmap, 0, 0);
-    return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
-  };
-  const [first, second] = [await read(a), await read(b)];
+  const [one, other] = [await pixels(a), await pixels(b)];
   const count = { padding: 0, above: 0 };
-  for (let i = 0; i < first.data.length; i += 4) {
-    if (first.data[i] === second.data[i]) continue;
-    const y = Math.floor(i / 4 / first.width);
-    count[y >= first.height - 64 ? "padding" : "above"]++;
+  for (let i = 0; i < one.data.length; i += 4) {
+    if (one.data[i] === other.data[i]) continue;
+    const y = Math.floor(i / 4 / one.width);
+    count[y >= one.height - 64 ? "padding" : "above"]++;
   }
   return count;
 }
 
-describe("slide numbers on PNG images (decision 250)", () => {
-  /** A cover, a slide and a section's whiteboard. */
-  function talk(): ExportOptions {
-    const cover = slide("talk", "Talk");
-    cover.element.dataset["kind"] = "cover";
-    const board: SavedStroke[] = [{ tool: "rect", color: "primary", points: [320, 512, 800, 900] }];
-    return deck(...withBoardPages([cover, slide("a", "One")], (id) => (id === "a" ? board : [])));
-  }
+/** A cover, a slide and that slide's section's whiteboard. */
+function talk(): ExportOptions {
+  const cover = slide("talk", "Talk");
+  cover.element.dataset["kind"] = "cover";
+  const board: SavedStroke[] = [{ tool: "rect", color: "primary", points: [320, 512, 800, 900] }];
+  return deck(...withBoardPages([cover, slide("a", "One")], (id) => (id === "a" ? board : [])));
+}
 
+describe("slide numbers on PNG images (decision 250)", () => {
   test("asked for, each image carries n / total as the print view writes it, and never the title", async () => {
     // The cover has none and still counts; a whiteboard is no slide (181, 188). "Title in footer"
     // is for paper and the HTML file.
@@ -1211,10 +1212,10 @@ describe("slide numbers on PNG images (decision 250)", () => {
   });
 
   test("PowerPoint pictures carry none, since PowerPoint numbers its own slides (207)", async () => {
-    const footers: number[] = [];
+    const counts: number[] = [];
     for await (const _ of slidePictures({ ...deck(slide("a", "One")), numbers: true }))
-      footers.push(document.querySelectorAll(".docwalk-export-capture footer").length);
-    expect(footers).toEqual([0]);
+      counts.push(document.querySelectorAll(".docwalk-export-capture footer").length);
+    expect(counts).toEqual([0]);
   });
 });
 

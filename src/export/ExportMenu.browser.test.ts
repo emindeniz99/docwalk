@@ -283,6 +283,12 @@ describe("Title in footer (decision 181)", () => {
   });
 });
 
+/** The numbers option an exporter received; the menu hands every job the same settings. */
+async function askedForNumbers() {
+  await download();
+  return vi.mocked(buildHtml).mock.lastCall?.[0].numbers;
+}
+
 const numbers = () => page.getByRole("menuitemcheckbox", { name: /^Slide numbers on PNG images/ });
 const NUMBERS_KEY = "docwalk.exportPngNumbers";
 
@@ -290,24 +296,18 @@ describe("Slide numbers on PNG images (decision 250)", () => {
   beforeEach(() => localStorage.removeItem(NUMBERS_KEY));
   afterEach(() => localStorage.removeItem(NUMBERS_KEY));
 
-  /** The numbers option the exporter received; the menu hands every job the same settings. */
-  const asked = async () => {
-    await download();
-    return vi.mocked(buildHtml).mock.lastCall?.[0].numbers;
-  };
-
   test("off until asked for, then this browser's choice, apart from the footer's", async () => {
     let el = mountWith(options);
     await userEvent.click(trigger(el));
     await expect.element(numbers()).toHaveAttribute("aria-checked", "false");
-    expect(await asked()).toBe(false);
+    expect(await askedForNumbers()).toBe(false);
     await userEvent.click(trigger(el));
     await userEvent.click(numbers());
     await expect.element(numbers()).toHaveAttribute("aria-checked", "true");
     await expect.element(footer()).toHaveAttribute("aria-checked", "false");
     expect(localStorage.getItem(NUMBERS_KEY)).toBe("true");
     expect(localStorage.getItem(FOOTER_KEY)).toBeNull();
-    expect(await asked()).toBe(true);
+    expect(await askedForNumbers()).toBe(true);
     act(() => root?.unmount());
     document.body.replaceChildren();
 
@@ -414,8 +414,8 @@ describe("cancelling Download PNG images", () => {
   });
 
   test("once the images are being saved there is no Cancel: some would be saved already", async () => {
-    let save = () => {};
-    let done = () => {};
+    let save: (() => void) | undefined;
+    let done: (() => void) | undefined;
     vi.mocked(exportPng).mockImplementationOnce(async (_options, { onSaving } = {}) => {
       save = () => onSaving?.();
       await new Promise<void>((resolve) => (done = resolve));
@@ -424,12 +424,12 @@ describe("cancelling Download PNG images", () => {
     const el = mount();
     await downloadPng(el);
     await focusCancel(el);
-    act(() => save());
+    act(() => save!());
     await expect.element(cancel()).not.toBeInTheDocument();
     expect(said(el)).toBe("Saving the images…");
     // The button that had the focus is gone, so it would fall to the page.
     expect(document.activeElement).toBe(trigger(el));
-    act(() => done());
+    act(() => done!());
     await expect.poll(() => said(el)).toBe("Downloaded 0 PNG images.");
   });
 });
