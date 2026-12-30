@@ -53,6 +53,7 @@ import { IconButton } from "./shell/IconButton";
 import { LevelSelect } from "./shell/LevelSelect";
 import { lazyPart, onPartFailure, reloadPage } from "./shell/lazyPart";
 import { ModShortcut } from "./shell/ModShortcut";
+import { PrintWhenReady } from "./shell/PrintWhenReady";
 import { MoreMenu } from "./shell/MoreMenu";
 import { Outline, OutlineSheet } from "./shell/Outline";
 import { QuietTooltipTrigger } from "./shell/QuietTooltipTrigger";
@@ -221,6 +222,9 @@ export function App() {
   const [controller, setController] = useState<DeckController | null>(null);
   const [current, setCurrent] = useState<SlideInfo | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  /** Ctrl+P (decision 270): the reader asked to print, and it has not run yet. */
+  const [printAsked, setPrintAsked] = useState(false);
+  const askPrint = useCallback(() => setPrintAsked(true), []);
   const [revealLine, setRevealLine] = useState<number | null>(null);
   /** The undo history while the editor is off screen (decision 231). */
   const undoMemory = useRef<UndoMemory | null>(null);
@@ -295,6 +299,11 @@ export function App() {
     if (shownDocument.loaded) setSections(null);
   }
   const selection = useMemo(() => applySelection(plan, sections), [plan, sections]);
+  // What a share link may carry (decision 271): only a choice that leaves some section out.
+  const sharedSections = useMemo(
+    () => (selection.status === "some" ? selection.plan.sections.map((sec) => sec.id) : null),
+    [selection],
+  );
   const pickerSections = useMemo(
     () =>
       plan.sections.map((sec) => ({
@@ -604,6 +613,7 @@ export function App() {
     setPaletteOpen,
     show,
     leaveMap,
+    printSlides: askPrint,
   });
 
   if (mapLaser && (view !== "map" || follow)) setMapLaser(false);
@@ -704,6 +714,11 @@ export function App() {
     docTitle,
     savedMarks,
   });
+
+  const printSlides = useCallback(() => {
+    setPrintAsked(false);
+    exportDeck("pdf");
+  }, [exportDeck]);
 
   const oauthClientId = health?.features.includes("oauth") ? health.githubClientId : undefined;
   const signIn = useCallback(() => {
@@ -952,6 +967,11 @@ export function App() {
                   hasNotes={chosenNotes}
                   isDisabled={!controller}
                 />
+                {/* Beside the menu, so it mounts only once the menu has; `deckPlan` is behind
+                    `plan` while an edit waits for its rebuild. */}
+                {printAsked && controller && deckPlan === plan && (
+                  <PrintWhenReady print={printSlides} />
+                )}
               </Suspense>
               {comments.toggle}
               <MoreMenu
@@ -1319,6 +1339,8 @@ export function App() {
             source={doc.source}
             markdown={doc.markdown}
             comments={comments.share}
+            sections={sharedSections}
+            level={level}
           />
         )}
         {inputs.tokenOpen && (

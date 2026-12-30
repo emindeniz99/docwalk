@@ -458,3 +458,78 @@ describe("the whiteboard in the app (decision 110)", () => {
     expect(activeMarks(el)).toBe(0);
   });
 });
+
+// The editor follows the cursor with the preview, and after an edit the deck is rebuilt 250 ms
+// later. A link followed in between was undone by the rebuild: the new deck went to the cursor.
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+/** Types a new section at the end, with the cursor left in it, and waits for no rebuild. */
+async function addSection(el: HTMLElement) {
+  await expect.poll(() => el.querySelector(".cm-editor"), { timeout: 20_000 }).not.toBeNull();
+  const view = EditorView.findFromDOM(el.querySelector<HTMLElement>(".cm-editor")!)!;
+  // On "Beta.", so the cursor has a section before the edit.
+  view.dispatch({ selection: { anchor: view.state.doc.length - 1 } });
+  await expect.poll(() => address(el)).toBe("second-point/1");
+  const added = "\n## Third point\n\nGamma.";
+  const end = view.state.doc.length;
+  view.dispatch({
+    changes: { from: end, insert: added },
+    selection: { anchor: end + added.length },
+  });
+  // One frame for React to take the edit in; the deck is rebuilt only after its delay.
+  await frame();
+  await frame();
+  expect(option(el, "Third point")).toBeUndefined();
+  return view;
+}
+
+/** The new deck is on screen, and what follows its arrival has run. */
+async function rebuilt(el: HTMLElement) {
+  await expect.poll(() => option(el, "Third point"), { timeout: 20_000 }).toBeDefined();
+  await frame();
+  await frame();
+}
+
+describe("an address asked for while the deck is rebuilt (decision 272)", () => {
+  const LINKED =
+    "# Shell checks\n\n## First point\n\nAlpha.\n\n## Second point\n\n[to the first](#first-point)\n\nBeta.\n";
+
+  beforeEach(() => {
+    localStorage.setItem(
+      DRAFT_STORAGE_KEY,
+      JSON.stringify({ markdown: LINKED, source: { kind: "paste" } }),
+    );
+    history.replaceState(history.state, "", location.pathname + location.search);
+  });
+
+  afterEach(() => history.replaceState(history.state, "", location.pathname + location.search));
+
+  const asked: [string, (el: HTMLElement) => void][] = [
+    [
+      "a link on a slide",
+      (el) => el.querySelector<HTMLAnchorElement>('.reveal a[href="#first-point"]')!.click(),
+    ],
+    ["a typed hash", () => (location.hash = "#first-point")],
+    ["an outline entry", (el) => act(() => option(el, "First point").click())],
+  ];
+
+  test.each(asked)("%s is where the new deck opens", async (_name, ask) => {
+    const el = await mountApp();
+    const view = await addSection(el);
+    ask(el);
+    await rebuilt(el);
+    expect(address(el)).toBe("first-point/1");
+
+    // The next cursor move follows the cursor again.
+    const beta = view.state.doc.toString().indexOf("Beta.");
+    view.dispatch({ selection: { anchor: beta } });
+    await expect.poll(() => address(el)).toBe("second-point/1");
+  });
+
+  test("typing alone still follows the cursor into the new section", async () => {
+    const el = await mountApp();
+    await addSection(el);
+    await rebuilt(el);
+    await expect.poll(() => address(el)).toBe("third-point/1");
+  });
+});

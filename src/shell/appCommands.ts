@@ -16,6 +16,7 @@ import { workspaceCommands } from "../workspace/commands";
 import type { Workspace } from "../workspace/useWorkspace";
 import type { Command } from "./CommandPalette";
 import type { MoreAction } from "./MoreMenu";
+import { isApplePlatform } from "./platform";
 import {
   setAgendaSlide,
   setPresentFrame,
@@ -111,7 +112,7 @@ export function appCommands({
   coarse: boolean;
   storedEditor: EditorKind;
   share: Opener;
-  exportDeck: ((job: "pptx" | "pptx-notes") => void) | null;
+  exportDeck: ((job: "pdf" | "pptx" | "pptx-notes") => void) | null;
   hasNotes: boolean;
   comments: { command: Command | null; selectionCommand: Command | null };
   saved: { count: number };
@@ -196,9 +197,18 @@ export function appCommands({
               },
         ]),
     { id: "share", label: m.cmd_share(), run: share.open },
-    // The Export menu's two PowerPoint jobs (decision 207), with the menu's settings.
+    // The Export menu's print (decision 270) and two PowerPoint jobs (207), with its settings.
+    // In the document view the key prints the document, so the command shows no key there.
     ...(exportDeck
-      ? [{ id: "export-pptx", label: m.export_pptx(), run: () => exportDeck("pptx") }]
+      ? [
+          {
+            id: "export-pdf",
+            label: m.export_pdf(),
+            ...(view === "document" ? {} : { hint: isApplePlatform() ? "⌘P" : "Ctrl+P" }),
+            run: () => exportDeck("pdf"),
+          },
+          { id: "export-pptx", label: m.export_pptx(), run: () => exportDeck("pptx") },
+        ]
       : []),
     ...(exportDeck && hasNotes
       ? [

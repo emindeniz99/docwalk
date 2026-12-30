@@ -231,3 +231,46 @@ describe("tokens never reach a link", () => {
     expect(result.url).toBe(`${BASE}${DOC_HASH_PREFIX}${await encodeDoc(markdown)}`);
   });
 });
+
+describe("a choice of sections travels with the link (decision 271)", () => {
+  const paste: DocumentSource = { kind: "paste" };
+
+  test("a source link carries ?sections= beside the file, and keeps the comments fragment", async () => {
+    const source: DocumentSource = { kind: "repo", repo: "acme/docs", path: "a.md", ref: null };
+    const result = link(
+      await buildShareLink({
+        source,
+        markdown: "",
+        base: BASE,
+        comments: "abc",
+        sections: ["summary", "rollout"],
+      }),
+    );
+    expect(result.url).toBe(`${BASE}?repo=acme%2Fdocs&path=a.md&sections=summary%2Crollout#c=abc`);
+  });
+
+  test("a #doc= link carries it before the fragment, which still holds the whole text", async () => {
+    const markdown = "# Deck\n\n## One\n\n## Two\n";
+    const result = link(
+      await buildShareLink({ source: paste, markdown, base: BASE, sections: ["one"] }),
+    );
+    const url = new URL(result.url);
+    expect(url.search).toBe("?sections=one");
+    expect(await readFragment(url.hash)).toBe(markdown);
+  });
+
+  // Section ids come from the headings the level splits on: without the level the recipient
+  // would look for ids its own split does not have.
+  test("the reader's slide level goes with the choice, and only with it", async () => {
+    const input = { source: paste, markdown: "# Deck", base: BASE };
+    const chosen = link(await buildShareLink({ ...input, sections: ["a"], level: 3 }));
+    expect(Object.fromEntries(new URL(chosen.url).searchParams)).toEqual({
+      sections: "a",
+      level: "3",
+    });
+    const auto = link(await buildShareLink({ ...input, sections: ["a"], level: "auto" }));
+    expect(new URL(auto.url).search).toBe("?sections=a");
+    const all = link(await buildShareLink({ ...input, level: 3 }));
+    expect(new URL(all.url).search).toBe("");
+  });
+});

@@ -354,3 +354,22 @@ test("a choice too long for a link says so in the dialog and is not written to t
   // The choice works for this visit; the button still says so.
   await expect(sectionsButton(page)).toHaveText("Sections: 22 of 23");
 });
+
+test("the share link carries the choice, and opens on those sections alone (decision 271)", async ({
+  page,
+  context,
+}) => {
+  await ready(page, docLink("# Deck\n\n## One\n\nalpha\n\n## Two\n\nbeta\n\n## Three\n\ngamma\n"));
+  await choose(page, ["One", "Three"]);
+  await expect.poll(() => queryParam(page, "sections")).toBe("one,three");
+
+  await page.getByRole("button", { name: "Share" }).click();
+  const dialog = page.getByRole("dialog", { name: "Share this document" });
+  await expect(dialog.getByRole("checkbox", { name: "Only the chosen sections" })).toBeChecked();
+  const link = dialog.getByRole("textbox", { name: "Link" });
+  await expect(link).toHaveValue(/\?sections=one%2Cthree#doc=/);
+
+  const other = await context.newPage();
+  await ready(other, await link.inputValue());
+  await expect(outlineTitles(other)).toHaveText(["One", "Three"]);
+});
