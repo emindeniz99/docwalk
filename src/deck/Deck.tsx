@@ -10,6 +10,7 @@ import type { Locale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
 import type { SectionPlan } from "../sectioning/sectionize";
 import { createDeckController, type DeckController } from "./controller";
+import { closeFocusOffSlide } from "./focus";
 import { markFocusTargets } from "./focusTargets";
 import { wireFocusTargets } from "./focusWiring";
 import { lateBuild } from "./lateBuild";
@@ -317,8 +318,11 @@ export function Deck({
       await deck.initialize();
       if (cancelled) return;
       reveal.current = { deck, el: revealEl };
-      // The copy in a code, table or image view belongs to one slide.
-      deck.on("slidechanged", focusWiring.closeContent);
+      // The copy in a focus view belongs to one slide (decisions 87 and 254).
+      deck.on("slidechanged", () => {
+        const page = deck?.getCurrentSlide();
+        if (page) closeFocusOffSlide(root, [slideAddress(page)]);
+      });
       // reveal's `loop` also goes from the first slide back to the last, so it is on only while
       // the last slide shows (decision 241). reveal updates its arrows after this event.
       deck.on("slidechanged", () => {
@@ -342,6 +346,8 @@ export function Deck({
         diagramErrors: diagramResults.filter((r) => !r.ok).length,
       };
       onReport?.(report);
+      // A diagram view outlives a rebuild, but not one that lost its slide (decision 254).
+      closeFocusOffSlide(root, pages.map(slideAddress));
       controller = createDeckController(deck, pages, slidesEl);
       onReady?.(controller, built.whole);
     })();
@@ -355,7 +361,7 @@ export function Deck({
       focusWiring.closeContent();
       revealEl.removeEventListener("click", onClick);
       revealEl.removeEventListener("load", onLoad, true);
-      // A diagram view stays open over a rebuild (decision 87), so only the listeners go.
+      // A diagram view stays open over a rebuild (decision 254), so only the listeners go.
       focusWiring.stop();
       stopClickToLoad();
       onReady?.(null);
