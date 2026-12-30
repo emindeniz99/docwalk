@@ -58,7 +58,16 @@ const BAR = ".docwalk-preview-head";
 /** The chrome that hides: the bar (with the tools) and reveal.js's arrows. */
 const CHROME = `${BAR}, .reveal .controls`;
 /** Open layers that keep the chrome up: the overview, the palette, a menu, diagram focus. */
-export const OPEN_LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+const OPEN_LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+/**
+ * Whether one of them, or an element of `more`, is open. The update prompt (decision 11) is an
+ * alertdialog too, but it covers no slide and waits until answered, which on an unattended
+ * screen is never.
+ */
+export const layerOpen = (more?: string) =>
+  [...document.querySelectorAll(more ? `${OPEN_LAYER}, ${more}` : OPEN_LAYER)].some(
+    (el) => !el.closest(".docwalk-toast-region"),
+  );
 /** The first-time hint (App.tsx): an empty live region until it shows. */
 const HINT = ".docwalk-chrome-hint";
 /** The slide the room is looking at. */
@@ -381,8 +390,7 @@ export function usePresentChrome({
       const el = document.activeElement;
       return inChrome(el) && el instanceof Element && el.matches(":focus-visible");
     };
-    const held = () =>
-      drawing || overBar || keyboardFocusInChrome() || document.querySelector(OPEN_LAYER) !== null;
+    const held = () => drawing || overBar || keyboardFocusInChrome() || layerOpen();
 
     const set = (next: boolean) => {
       if (next === isHidden) return;
@@ -424,7 +432,7 @@ export function usePresentChrome({
 
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Tab") {
-        if (!isHidden || inChrome(event.target) || document.querySelector(OPEN_LAYER)) {
+        if (!isHidden || inChrome(event.target) || layerOpen()) {
           schedule();
           return;
         }
@@ -490,7 +498,7 @@ export function usePresentChrome({
         return;
       }
       if (!(target instanceof Node) || !root.contains(target)) return;
-      if (document.querySelector(OPEN_LAYER)) return;
+      if (layerOpen()) return;
       if (overSlide(event.clientX, event.clientY)) {
         if (owner.current(event.pointerType) || within(target, SLIDE_TARGET)) return;
       }

@@ -120,6 +120,19 @@ test("the first hide says how to get the controls back, and only the first", asy
   await expect(page.locator(".docwalk-chrome-hint")).toBeEmpty();
 });
 
+test("a waiting update prompt does not keep the bar over the slide", async ({ page }) => {
+  // The prompt stays until answered (decision 11), which on a lobby screen is never. The preview
+  // build has no newer version to offer, so its region stands in for it.
+  await present(page);
+  await page.evaluate(() => {
+    const region = document.createElement("div");
+    region.className = "docwalk-toast-region";
+    region.innerHTML = '<div role="alertdialog">A new version is ready</div>';
+    document.body.append(region);
+  });
+  await waitHidden(page);
+});
+
 test("ArrowRight while hidden moves the deck and leaves the slide big", async ({ page }) => {
   await present(page);
   await waitHidden(page);

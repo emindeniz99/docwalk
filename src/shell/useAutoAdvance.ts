@@ -1,7 +1,7 @@
 import { useEffect, type RefObject } from "react";
 import type { DeckController } from "../deck/controller";
 import { FOCUS_VIEW_CLASS } from "../deck/focusView";
-import { OPEN_LAYER } from "./presentChrome";
+import { layerOpen } from "./presentChrome";
 
 /** The times offered in More actions and the palette; a link may carry any from 5 to 600 s. */
 export const ADVANCE_CHOICES = [10, 20, 30, 60] as const;
@@ -10,19 +10,10 @@ export const ADVANCE_CHOICES = [10, 20, 30, 60] as const;
 const TICK_MS = 250;
 
 /**
- * What stands between the room and the slide: a dialog or a menu, the focus view (its diagram
- * tour with it) and the whiteboard.
+ * What stands between the room and the slide beside a dialog or a menu: the focus view (its
+ * diagram tour with it) and the whiteboard.
  */
-const IN_THE_WAY = `${OPEN_LAYER}, .${FOCUS_VIEW_CLASS}, .docwalk-annotate[data-board]`;
-
-/**
- * The update prompt (decision 11) is an alertdialog too, but it covers no slide and waits
- * until answered, which on an unattended screen is never: it must not stop the slides.
- */
-const inTheWay = () =>
-  Array.from(document.querySelectorAll(IN_THE_WAY)).some(
-    (el) => !el.closest(".docwalk-toast-region"),
-  );
+const IN_THE_WAY = `.${FOCUS_VIEW_CLASS}, .docwalk-annotate[data-board]`;
 
 /**
  * Advance on a timer (decision 251): the next slide after `seconds`, by the same `next()` the
@@ -56,7 +47,7 @@ export function useAutoAdvance({
     const held = () =>
       drawing !== null ||
       document.visibilityState === "hidden" ||
-      inTheWay() ||
+      layerOpen(IN_THE_WAY) ||
       pane.current?.querySelector(".reveal.paused") != null;
     const tick = setInterval(() => {
       if (held()) return restart();
