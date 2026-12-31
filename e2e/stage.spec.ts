@@ -10,9 +10,10 @@ import { docLink, fakeRelay, ready } from "./helpers";
  * src/shell/slideFade.browser.test.ts.
  */
 
-// A trace takes its pictures from the same screencast: `screen` then got frames of 800 px, and
-// old ones, and a point on them was not the point on the page.
-test.use({ trace: "off" });
+// The colours are read from frames of the screen (`screen` below). A trace shares them and shrinks
+// them to 800 px. A window larger than the screen is cut to it, and a headless Firefox has 768 px of
+// height. Still taller than 16:9, so the fill frame paints ground above and below the slide.
+test.use({ trace: "off", viewport: { width: 1024, height: 640 } });
 
 const DOC =
   "# Dim room\n\n## Evidence\n\n```js\nconst lights = false;\n```\n\n```mermaid\nflowchart LR\n  A[Dim] --> B[Room]\n```\n\n![Chart](/stage-e2e.svg)\n";
@@ -28,10 +29,13 @@ async function prepare(context: BrowserContext) {
 }
 
 /**
- * What the page puts on the screen now. Not a screenshot: Firefox paints one apart from the screen
- * and leaves `backdrop-filter` out (Mozilla bug 2024121), and WebKit's did not show it either.
+ * What the page puts on the screen now. Firefox paints a screenshot apart from the screen and leaves
+ * `backdrop-filter` out (Mozilla bug 2024121), and WebKit's did not show it either, so there it is a
+ * frame of the screencast. Chromium's screenshot has it, and its headless shell's screencast shows a
+ * window of 800 by 600 whatever the viewport is.
  */
 async function screen(page: Page): Promise<Buffer> {
+  if (page.context().browser()!.browserType().name() === "chromium") return page.screenshot();
   const { promise, resolve } = Promise.withResolvers<Buffer>();
   await page.screencast.start({
     size: page.viewportSize()!,
@@ -51,7 +55,7 @@ async function look(page: Page, x: number, y: number) {
   return page.evaluate(
     async ([base64, left, top]) => {
       const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-      const image = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+      const image = await createImageBitmap(new Blob([bytes]));
       const canvas = new OffscreenCanvas(1, 1).getContext("2d")!;
       const [across, down] = [image.width / window.innerWidth, image.height / window.innerHeight];
       canvas.drawImage(image, -Math.round(left * across), -Math.round(top * down));
@@ -122,12 +126,13 @@ test("the room sees light on black, and pictures in their own colours", async ({
   page,
 }) => {
   await prepare(context);
-  // Taller than 16:9, so the fill frame paints ground above and below the slide.
-  await page.setViewportSize({ width: 1280, height: 960 });
   await presentEvidence(page);
   const inSlide = await ground(page);
   await shows(page, inSlide.x, inSlide.y, BLACK);
-  await shows(page, 3, 950, BLACK);
+  // Below the slide, clear of the focus ring at the screen's edge and the progress bar.
+  const slide = (await page.locator(`${current} .docwalk-slide`).boundingBox())!;
+  const below = (slide.y + slide.height + page.viewportSize()!.height) / 2;
+  await shows(page, 250, below, BLACK);
   await pictureShowsItsOwnColours(page, `${current} img`);
 
   // The ink pen, which would be black on black.
