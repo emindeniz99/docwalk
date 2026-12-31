@@ -10,11 +10,13 @@ import type { Locale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
 import type { SectionPlan } from "../sectioning/sectionize";
 import { createDeckController, type DeckController } from "./controller";
+import { closeFocusOffSlide } from "./focus";
 import { markFocusTargets } from "./focusTargets";
 import { wireFocusTargets } from "./focusWiring";
 import { lateBuild } from "./lateBuild";
 import {
   fitDiagrams,
+  imageArrived,
   imagesInTime,
   releaseImageSizes,
   settled,
@@ -42,6 +44,8 @@ export interface DeckReport {
 
 interface DeckProps {
   plan: SectionPlan;
+  /** The whole document's plan, of which `plan` keeps the chosen sections. */
+  whole?: SectionPlan;
   /**
    * The UI language. Slide chrome (breadcrumb label, "continued", overflow
    * notes) is built into the deck's DOM, so a switch rebuilds the deck; URL
@@ -50,8 +54,11 @@ interface DeckProps {
    */
   locale?: Locale;
   onReport?: (report: DeckReport) => void;
-  /** Receives the controller once the deck is ready, and `null` when it is torn down. */
-  onReady?: (controller: DeckController | null) => void;
+  /**
+   * Receives the controller once the deck is ready, with the `whole` it was built from, and
+   * `null` when it is torn down.
+   */
+  onReady?: (controller: DeckController | null, whole?: SectionPlan) => void;
   /**
    * Present in the fill frame (decision 77): reveal.js scales the slide to
    * the whole stage, with no margin. Only the scale changes; the slide stays
@@ -115,6 +122,7 @@ function localizeRevealChrome(revealEl: HTMLElement): void {
  */
 export function Deck({
   plan,
+  whole,
   locale,
   onReport,
   onReady,
@@ -131,7 +139,7 @@ export function Deck({
   const loadRemoteImages = useLoadRemoteImages();
   // The first plan builds at once; later plans (keystrokes) wait for a pause,
   // and the last finished deck stays up meanwhile.
-  const [built, setBuilt] = useState(plan);
+  const [built, setBuilt] = useState({ plan, whole });
   // Counts the builds for fonts and images that came after the deck had stopped waiting: its
   // pages were cut without them, so it builds again (decisions 211 and 223).
   const [lateFonts, setLateFonts] = useState(0);
@@ -139,11 +147,13 @@ export function Deck({
   const hadFocus = useRef(false);
   // Set when a rebuild tears down a deck whose screen was black (B or .), so the new one's is too.
   const wasBlack = useRef(false);
+  // The address of the picture the keyboard was on when a rebuild tore its deck down.
+  const focusedPicture = useRef<string | null>(null);
   useEffect(() => {
-    if (plan === built) return;
-    const timer = setTimeout(() => setBuilt(plan), REBUILD_DELAY_MS);
+    if (plan === built.plan) return;
+    const timer = setTimeout(() => setBuilt({ plan, whole }), REBUILD_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [plan, built]);
+  }, [plan, whole, built]);
 
   useEffect(() => {
     const root = host.current;
@@ -161,7 +171,7 @@ export function Deck({
     revealEl.setAttribute("aria-label", m.deck_label());
     const slidesEl = document.createElement("div");
     slidesEl.className = "slides";
-    const slides = buildSlides(built, { loadRemoteImages, agenda });
+    const slides = buildSlides(built.plan, { loadRemoteImages, agenda });
     slidesEl.append(...slides);
     revealEl.append(slidesEl);
     root.replaceChildren(revealEl);
@@ -170,6 +180,8 @@ export function Deck({
     // the focused element and left focus on <body>: the clicker went dead.
     if (hadFocus.current) revealEl.focus({ preventScroll: true });
     hadFocus.current = false;
+    const picture = focusedPicture.current;
+    focusedPicture.current = null;
     // reveal.js reads this class as "paused" and makes the cover itself once it starts.
     const cover = document.createElement("div");
     if (wasBlack.current) {
@@ -200,11 +212,19 @@ export function Deck({
       if (deck) Object.assign(deck.getConfig(), frameOptions(revealEl, fillRef.current));
     };
     revealEl.addEventListener("click", onClick);
-    const stopClickToLoad = enableClickToLoad(revealEl);
+    // Pictures the reader asked for on this build's slides that have not come yet (decision 268).
+    const asked = new Set<string>();
+    const stopClickToLoad = enableClickToLoad(revealEl, (img) => asked.add(img.src));
     // An image that the reader loads is taller than its placeholder, which the page was cut for:
-    // what it pushes off the slide gets the note (rule 3).
+    // what it pushes off the slide gets the note (rule 3), and the deck is built again around it.
     const onLoad = (event: Event) => {
-      if (!controller || !(event.target instanceof HTMLImageElement)) return;
+      if (!(event.target instanceof HTMLImageElement)) return;
+      // Also during a build, before there is a controller: its pages may be cut already.
+      if (asked.delete(event.target.src)) {
+        imageArrived(event.target);
+        late();
+      }
+      if (!controller) return;
       const page = event.target.closest<HTMLElement>("section[data-docwalk-id]");
       if (!page) return;
       void settled(page).then(() => {
@@ -311,8 +331,11 @@ export function Deck({
       await deck.initialize();
       if (cancelled) return;
       reveal.current = { deck, el: revealEl };
-      // The copy in a code, table or image view belongs to one slide.
-      deck.on("slidechanged", focusWiring.closeContent);
+      // The copy in a focus view belongs to one slide (decisions 87 and 254).
+      deck.on("slidechanged", () => {
+        const page = deck?.getCurrentSlide();
+        if (page) closeFocusOffSlide(root, [slideAddress(page)]);
+      });
       // reveal's `loop` also goes from the first slide back to the last, so it is on only while
       // the last slide shows (decision 241). reveal updates its arrows after this event.
       deck.on("slidechanged", () => {
@@ -336,8 +359,24 @@ export function Deck({
         diagramErrors: diagramResults.filter((r) => !r.ok).length,
       };
       onReport?.(report);
+      // A diagram view outlives a rebuild, but not one that lost its slide (decision 254).
+      closeFocusOffSlide(root, pages.map(slideAddress));
       controller = createDeckController(deck, pages, slidesEl);
-      onReady?.(controller);
+      onReady?.(controller, built.whole);
+      if (picture) {
+        // The app goes back to the slide after this task, so the picture shows in two frames.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            if (cancelled || document.activeElement !== revealEl) return;
+            const img = [...(deck?.getCurrentSlide()?.querySelectorAll("img") ?? [])].find(
+              (i) => i.getAttribute("src") === picture,
+            );
+            if (!img) return;
+            if (!img.hasAttribute("tabindex")) img.tabIndex = -1;
+            img.focus({ preventScroll: true });
+          }),
+        );
+      }
     })();
 
     return () => {
@@ -349,11 +388,19 @@ export function Deck({
       focusWiring.closeContent();
       revealEl.removeEventListener("click", onClick);
       revealEl.removeEventListener("load", onLoad, true);
-      // A diagram view stays open over a rebuild (decision 87), so only the listeners go.
+      // A diagram view stays open over a rebuild (decision 254), so only the listeners go.
       focusWiring.stop();
       stopClickToLoad();
       onReady?.(null);
-      hadFocus.current = revealEl.contains(document.activeElement);
+      const active = document.activeElement;
+      hadFocus.current = revealEl.contains(active);
+      // A deck replaced before it could give the focus back hands the picture on.
+      focusedPicture.current =
+        active instanceof HTMLImageElement && revealEl.contains(active)
+          ? active.getAttribute("src")
+          : active === revealEl
+            ? picture
+            : null;
       wasBlack.current = revealEl.classList.contains("paused");
       window.removeEventListener("resize", onResize);
       if (reveal.current?.deck === deck) reveal.current = null;

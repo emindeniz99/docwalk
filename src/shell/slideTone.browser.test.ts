@@ -284,6 +284,99 @@ describe("while presenting", () => {
   });
 });
 
+describe("while the map is presented (decision 257)", () => {
+  // Four frames on the map and three slides: a pitch that follows the deck would not match.
+  const MAP_DOC =
+    "# Tone checks\n\n## First point\n\nAlpha.\n\n### Detail\n\nDeep.\n\n## Second point\n\nBeta.\n";
+
+  /** The app on its map view, once a frame is current. */
+  async function mountMap() {
+    localStorage.setItem(
+      DRAFT_STORAGE_KEY,
+      JSON.stringify({ markdown: MAP_DOC, source: { kind: "paste" } }),
+    );
+    history.replaceState(null, "", "?view=map");
+    const container = document.createElement("div");
+    container.style.height = "800px";
+    document.body.append(container);
+    root = createRoot(container);
+    act(() => root!.render(h(App)));
+    await onFrame(container, "tone-checks");
+    return container;
+  }
+  const onFrame = (el: HTMLElement, id: string) =>
+    expect
+      .poll(
+        () =>
+          el.querySelector('[data-map-frame][aria-current="true"]')?.getAttribute("data-map-frame"),
+        { timeout: 30_000 },
+      )
+      .toBe(id);
+  const presentMapButton = (el: HTMLElement) =>
+    el.querySelector<HTMLElement>(".docwalk-map-present")!;
+  async function walk(el: HTMLElement, key: string, lands: string) {
+    await userEvent.keyboard(`{${key}}`);
+    await onFrame(el, lands);
+  }
+
+  test("each new frame plays the pitch of its place among the frames", async () => {
+    setSlideTone(true);
+    const audio = stubAudio();
+    const el = await mountMap();
+    await userEvent.click(presentMapButton(el));
+    await expect.poll(() => audio.contexts.length).toBe(1);
+    // The presenter pressed the button; the map has not moved.
+    expect(audio.heard).toEqual([]);
+    await walk(el, "ArrowRight", "first-point");
+    await walk(el, "ArrowRight", "detail");
+    await walk(el, "End", "second-point");
+    // The last frame stays: nothing moved, nothing sounds.
+    await walk(el, "ArrowRight", "second-point");
+    await walk(el, "Home", "tone-checks");
+    expect(audio.heard).toEqual([hz(1), hz(2), hz(3), hz(0)]);
+    expect(audio.contexts).toHaveLength(1);
+  });
+
+  test("the map that is not presented is silent, and leaving closes the audio", async () => {
+    setSlideTone(true);
+    const audio = stubAudio();
+    const el = await mountMap();
+    el.querySelector<HTMLElement>(".docwalk-map-pane")!.focus();
+    await walk(el, "ArrowRight", "first-point");
+    expect(audio.contexts).toHaveLength(0);
+    await userEvent.click(presentMapButton(el));
+    await walk(el, "ArrowRight", "detail");
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => audio.contexts[0]?.state).toBe("closed");
+    el.querySelector<HTMLElement>(".docwalk-map-pane")!.focus();
+    await walk(el, "ArrowRight", "second-point");
+    expect(audio.heard).toEqual([hz(2)]);
+  });
+
+  test("a rebuild that keeps the frame is silent", async () => {
+    setSlideTone(true);
+    const audio = stubAudio();
+    const el = await mountMap();
+    await userEvent.click(presentMapButton(el));
+    await walk(el, "ArrowRight", "first-point");
+    const before = el.querySelector("[data-map-frame]");
+    act(() => chooseLocale("tr"));
+    await expect.poll(() => el.querySelector("[data-map-frame]")).not.toBe(before);
+    await onFrame(el, "first-point");
+    el.querySelector<HTMLElement>(".docwalk-map-pane")!.focus();
+    await walk(el, "ArrowRight", "detail");
+    expect(audio.heard).toEqual([hz(1), hz(2)]);
+  });
+
+  test("with the switch off no audio is opened", async () => {
+    const audio = stubAudio();
+    const el = await mountMap();
+    await userEvent.click(presentMapButton(el));
+    await walk(el, "ArrowRight", "first-point");
+    expect(audio.contexts).toHaveLength(0);
+  });
+});
+
 describe("the switch", () => {
   test("is in More actions, off, and this browser keeps it", async () => {
     stubAudio();

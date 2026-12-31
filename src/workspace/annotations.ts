@@ -1,18 +1,22 @@
 /**
- * Comments (decision 65) and sketches (decision 64) of a workspace file are
- * keyed by its root (and folder) and path, so they follow the file through a rename or
- * move and go with it on delete. Without this a renamed file lost both, and
- * a new file created later at a deleted file's path showed the old file's
- * comments and sketches.
+ * Comments (decision 65), sketches (decision 64), the map layout (decisions 158
+ * and 260) and saved marks (decisions 105 and 277) of a workspace file are keyed
+ * by its root (and folder) and path, so they follow the file through a rename or
+ * move and go with it on delete.
+ * Without this a renamed file lost them, and a new file created later at a
+ * deleted file's path showed the old file's.
  *
- * Both stores are this browser's IndexedDB. A store that cannot be opened
+ * The stores are this browser's IndexedDB. A store that cannot be opened
  * (blocked, private mode) has nothing to move, so failures are ignored: the
  * file operation the user asked for has already happened.
  */
+import { pageMarksStore } from "../annotate/marksStore";
+import { moveMarks, readSlides } from "../annotate/savedMarks";
 import { documentKey } from "../canvas/identity";
 import { moveSketches } from "../canvas/store";
 import { sourceKey } from "../comments/identity";
 import { openCommentStore, type CommentStore } from "../comments/store";
+import { pageLayoutStore } from "../map/layoutStore";
 import type { WorkspaceNode, WorkspaceSource } from "./types";
 
 /** The node's own path when it is a file, else every file path listed under it. */
@@ -26,14 +30,14 @@ const keysOf = (source: WorkspaceSource) => ({
   sketches: documentKey(source),
 });
 
-/** Moves comments and sketches from each old file to its new one. */
+/** Moves comments, sketches, saved marks and map layouts from each old file to its new one. */
 export async function moveAnnotations(
   moves: readonly (readonly [from: WorkspaceSource, to: WorkspaceSource])[],
 ): Promise<void> {
   await rekey(moves);
 }
 
-/** Deletes the comments and sketches of these files. */
+/** Deletes the comments, sketches, saved marks and map layouts of these files. */
 export async function dropAnnotations(files: readonly WorkspaceSource[]): Promise<void> {
   await rekey(files.map((file) => [file, null] as const));
 }
@@ -58,6 +62,9 @@ async function rekey(
 ): Promise<void> {
   if (moves.length === 0) return;
   const store = await sharedCommentStore();
+  // The page's own store, so places it could not save move too.
+  const layouts = await pageLayoutStore(true);
+  const marks = await pageMarksStore();
   for (const [from, to] of moves) {
     const old = keysOf(from);
     const next = to === null ? null : keysOf(to);
@@ -76,5 +83,17 @@ async function rekey(
       commentStore = null;
     }
     await moveSketches(old.sketches, next?.sketches ?? null).catch(() => undefined);
+    // Marks are filed under the comments' key too (105); where the new path has some, 137 rules.
+    try {
+      if (next === null) await marks.clear(old.comments);
+      else if (next.comments !== old.comments) {
+        const there = readSlides(next.comments, await marks.load(next.comments));
+        await moveMarks(marks, old.comments, next.comments, there);
+      }
+    } catch {
+      // They stay under the old path.
+    }
+    // A layout is filed under the comments' key (158).
+    await layouts.move(old.comments, next?.comments ?? null);
   }
 }

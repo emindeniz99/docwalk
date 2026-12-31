@@ -3,11 +3,14 @@ import type { FocusViewKind } from "../annotate/mirrorTypes";
 import { requestSketch } from "../canvas/request";
 import { nodesInDiagram } from "../comments/diagramNodes";
 import { m } from "../paraglide/messages.js";
+import { openElsewhere } from "../render/externalLinks";
+import { copyColours, onCodeColoured } from "../render/highlight";
 import { BLOCKED_IMAGE_CLASS } from "../render/toHtml";
 import type { DiagramTour } from "./diagramTour";
 import { emitFocus } from "./focusEvents";
+import { linkList } from "./focusLinks";
 import { FOCUS_VIEW_CLASS } from "./focusView";
-import { type DiagramEdge, diagramEdges } from "./mermaid";
+import { type DiagramEdge, diagramEdges, diagramLinks } from "./mermaid";
 import { focusKind, isLoadedImage, locateBlock, unmarkFocusTargets } from "./focusTargets";
 import { TAP_SLOP } from "./tapSlop";
 import { panDelta, wheelPixels, zoomDelta, zoomFactor } from "./wheelGesture";
@@ -92,16 +95,36 @@ type AddButton = (label: string, title: string, action: () => void) => HTMLButto
 /** Safari's `GestureEvent`, which the DOM types do not name. */
 type GestureLike = Event & { scale?: number; clientX?: number; clientY?: number };
 
-let current: { kind: ViewKind; origin: HTMLElement; close: () => void } | null = null;
+/**
+ * The open view. `deck` is the element that React keeps across rebuilds of its deck, and
+ * `slide` the address the block stood on; both are null for a view opened elsewhere.
+ */
+let current: {
+  kind: ViewKind;
+  origin: HTMLElement;
+  deck: Element | null;
+  slide: string | null;
+  close: () => void;
+} | null = null;
 
 /**
  * Closes an open code, table or image view whose block is inside `root`. A
- * rebuild or a change of slide calls it with the deck: the copy comes from a
- * slide that is gone. The diagram view is left as it was (decision 87), and
- * so is a view opened from the document view (decision 129).
+ * rebuild calls it with the deck: the copy comes from a block that is gone.
+ * The diagram view stays open over a rebuild that keeps its slide (decision
+ * 254), and so does a view opened from the document view (decision 129).
  */
 export function closeContentFocus(root: Element): void {
   if (current && current.kind !== "diagram" && root.contains(current.origin)) current.close();
+}
+
+/**
+ * Closes the view of `deck`, a diagram's too, when none of `slides` is the one it was
+ * opened on: the slide changed, or a rebuild lost it (decision 254).
+ */
+export function closeFocusOffSlide(deck: Element, slides: readonly string[]): void {
+  if (current?.deck === deck && current.slide !== null && !slides.includes(current.slide)) {
+    current.close();
+  }
 }
 
 /** Called when a view closes; `byViewer` is true for Escape, Close or Sketch, false for a rebuild or a slide change. */
@@ -274,10 +297,10 @@ function mountView(
     else deckHost?.querySelector<HTMLElement>(".reveal")?.focus({ preventScroll: true });
   }
 
-  current = { kind, origin, close };
+  const where = locateBlock(origin, kind);
+  current = { kind, origin, close, deck: deckHost, slide: where?.slide ?? null };
   // Every kind is mirrored to followers (decisions 88 and 106). The open goes
   // first, so the view a stage reports as it starts belongs to this block.
-  const where = locateBlock(origin, kind);
   if (where) {
     announced = true;
     emitFocus({ kind: "open", ...where });
@@ -411,7 +434,10 @@ function diagramStage(stage: HTMLElement, diagram: HTMLElement, close: () => voi
     count >= TOUR_MIN_NODES
       ? tourControls(stage, copy, diagramEdges(diagram), count, base.fitted ?? Promise.resolve())
       : null;
-  if (source === undefined && !tour) return base;
+  // The addresses of the drawing's `click` and `link` lines, which it cannot hold (253).
+  const addresses = diagramLinks(diagram);
+  const links = addresses.length > 0 ? linkList(addresses) : null;
+  if (source === undefined && !tour && !links) return base;
   return {
     ...base,
     extras(add, toolbar) {
@@ -428,8 +454,13 @@ function diagramStage(stage: HTMLElement, diagram: HTMLElement, close: () => voi
         });
       }
       tour?.mount(add, toolbar);
+      links?.mount(add, toolbar);
     },
-    ...(tour && { key: tour.key, setTour: tour.setTour }),
+    // An open list takes its keys first: Escape closes it before it ends a tour.
+    ...((tour || links) && {
+      key: (event: KeyboardEvent) => (links?.key(event) ?? false) || (tour?.key(event) ?? false),
+    }),
+    ...(tour && { setTour: tour.setTour }),
     dispose() {
       tour?.dispose();
       base.dispose();
@@ -654,6 +685,8 @@ function cleanCopy<T extends HTMLElement>(origin: T): T {
       el.removeAttribute("href");
     }
   }
+  // The note's description went with the references above (decision 245).
+  openElsewhere(copy);
   return copy;
 }
 
@@ -815,8 +848,6 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
   };
   stage.addEventListener("pointerdown", onFingerDown);
   stage.addEventListener("pointermove", onFingerMove);
-  window.addEventListener("pointerup", onFingerUp);
-  window.addEventListener("pointercancel", onFingerUp);
   // The largest size that needs no sideways scroll and, above 1, no vertical scroll. A
   // line or column that is wider than the screen at FIT_MIN scrolls; smaller is not readable.
   const fit = () => {
@@ -835,6 +866,9 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
     report();
   };
   stage.addEventListener("scroll", report, { passive: true });
+  // A grammar that lands while the view is open colours its copy too (decision 278).
+  const colours = () => copyColours(origin, copy);
+  let stopColours: (() => void) | null = null;
 
   const base: Stage = {
     zoomOut: () => zoom(scale - SCALE_STEP),
@@ -849,7 +883,15 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
     },
     getScale: () => scale,
     zoomTo,
-    start: fit,
+    start() {
+      // Here, not above: a stage that throws while it is built is never disposed, so it
+      // must not have put anything on the window by then.
+      window.addEventListener("pointerup", onFingerUp);
+      window.addEventListener("pointercancel", onFingerUp);
+      stopColours = onCodeColoured(colours);
+      colours();
+      fit();
+    },
     setTransform(view) {
       apply(fitted * view.scale);
       const { across, down } = reach();
@@ -857,6 +899,7 @@ function textStage(stage: HTMLElement, origin: HTMLElement, kind: "code" | "tabl
       stage.scrollTop = unit(view.y) * down;
     },
     dispose() {
+      stopColours?.();
       stage.removeEventListener("scroll", report);
       stage.removeEventListener("pointerdown", onFingerDown);
       stage.removeEventListener("pointermove", onFingerMove);

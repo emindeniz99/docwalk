@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { docLink, ready } from "./helpers";
+import { docLink, opfsTest, ready, replaceSource } from "./helpers";
 
 /**
  * Saved marks (decision 105) in the built app. The layer, the store and the
@@ -151,3 +151,63 @@ test("where the browser cannot hash, the layer is still built and nothing is sav
   await expect(marks(page)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+/** The document keys that have saved marks, one entry per saved slide. */
+const markedDocuments = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string[]>((resolve, reject) => {
+        const open = indexedDB.open("docwalk-marks");
+        open.addEventListener("error", () => reject(new Error("no marks database")));
+        open.addEventListener("success", () => {
+          const keys = open.result.transaction("slides").objectStore("slides").getAllKeys();
+          keys.addEventListener("success", () => {
+            open.result.close();
+            resolve(keys.result.map((key) => (key as string[])[0]!));
+          });
+        });
+      }),
+  );
+
+opfsTest(
+  "the open file's marks follow it through a rename and go when it is deleted (decision 277)",
+  async ({ page }) => {
+    await ready(page);
+    await page.locator(".docwalk-files-trigger").click();
+    await page.getByRole("button", { name: "New file" }).first().click();
+    const created = page.getByRole("dialog", { name: "New file" });
+    await created.getByLabel("File name").fill("plan");
+    await created.getByRole("button", { name: "Create file" }).click();
+    await expect(page.locator(".docwalk-ws-banner")).toContainText("plan.md");
+    await replaceSource(page, DOC);
+    await expect(page.locator(".docwalk-statusbar")).toContainText("3 slides");
+    await drawLine(page);
+    await expect(marks(page)).toHaveCount(1);
+    await expect.poll(() => markedDocuments(page)).toEqual(["workspace:opfs:plan.md"]);
+
+    const tree = page.getByRole("treegrid");
+    const rowMenu = async (name: string, item: string) => {
+      await tree.getByRole("row", { name, exact: true }).hover();
+      await page.getByRole("button", { name: `Actions for ${name}` }).click();
+      await page.getByRole("menuitem", { name: item }).click();
+    };
+    await rowMenu("plan.md", "Rename…");
+    const rename = page.getByRole("dialog", { name: "Rename plan.md" });
+    await rename.getByLabel("New name").fill("talk");
+    await rename.getByRole("button", { name: "Rename" }).click();
+    await expect(page.locator(".docwalk-ws-banner")).toContainText("talk.md");
+    await expect(marks(page)).toHaveCount(1);
+    await expect.poll(() => markedDocuments(page)).toEqual(["workspace:opfs:talk.md"]);
+    // A new mark goes under the new name, and nothing comes back under the old one.
+    await drawLine(page);
+    await expect(marks(page)).toHaveCount(2);
+    await expect.poll(() => markedDocuments(page)).toEqual(["workspace:opfs:talk.md"]);
+    await page.reload();
+    await rendered(page);
+    await expect(marks(page)).toHaveCount(2);
+
+    await rowMenu("talk.md", "Delete…");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+    await expect.poll(() => markedDocuments(page)).toEqual([]);
+  },
+);

@@ -566,9 +566,12 @@ describe("placeFrames with stored places (decision 158)", () => {
     expect(away.bounds).toEqual({ width: 300 + FRAME_WIDTH, height: 200 + MIN_FRAME_HEIGHT });
   });
 
-  test("2,000 frames, half of them stored on one spot, are placed in under 50 ms", () => {
+  test("2,000 frames, half of them stored on one spot, take under 50 ms of processor time to place", () => {
     // Row 158 risk: overlap resolution runs on every height report while a
-    // document loads, and a pile of frames on one spot is its worst case.
+    // document loads, and a pile of frames on one spot is its worst case. Starting
+    // over from the top after each push would take 1.8 s here.
+    // Processor time of this thread, not the clock: on a busy machine the clock
+    // also counts the time other processes ran.
     const columns = Array.from({ length: 200 }, (_column, c) =>
       Array.from({ length: 10 }, (_, r) => ({ id: `f${c}-${r}` })),
     );
@@ -578,12 +581,12 @@ describe("placeFrames with stored places (decision 158)", () => {
         .filter((_, i) => i % 2 === 1)
         .map((f) => [f.id, at(640, 0)]),
     );
-    const start = performance.now();
+    const start = process.threadCpuUsage();
     const { frames } = placeFrames(columns, new Map(), places);
-    const took = performance.now() - start;
+    const { user, system } = process.threadCpuUsage(start);
     expect(frames).toHaveLength(2000);
     // Under mutation testing the counting takes the time (vitest.mutation.config.ts).
-    expect(took).toBeLessThan(process.env["INSTRUMENTED"] ? 20_000 : 50);
+    expect((user + system) / 1000).toBeLessThan(process.env["INSTRUMENTED"] ? 20_000 : 50);
   });
 });
 

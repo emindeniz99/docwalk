@@ -207,6 +207,21 @@ describe("frames stand in document order, named by their headings (decision 142,
     }
   });
 
+  test("a frame with no heading and no section title is named by its place, as the status line names it", async () => {
+    // Content above the first heading, or a document without headings: the region had no
+    // name, so a screen reader reached a frame it could not tell from plain text.
+    const { host } = await mount("Lead text.\n\n## Alpha\n\nA.\n");
+    const [lead] = host.children;
+    expect(page.getByRole("region", { name: "Section 1 of 2", exact: true }).elements()).toEqual([
+      lead,
+    ]);
+    const only = await mount("Just text.\n\n---\n\nMore text.\n");
+    expect([...only.host.children].map((el) => el.getAttribute("aria-label"))).toEqual([
+      "Section 1 of 2",
+      "Section 2 of 2",
+    ]);
+  });
+
   test("no two elements in the host share an id, with a footnote used in two frames and one diagram drawn twice", async () => {
     // axe reports duplicate ids only as "incomplete", so the test counts them itself.
     const diagram = "```mermaid\nflowchart LR\n  a --> b\n```";

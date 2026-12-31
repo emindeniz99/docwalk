@@ -29,6 +29,7 @@ colors:
   slide-ink: "#17181c"
   slide-muted: "#5c5e66"
   slide-shadow: "rgba(0, 0, 0, 0.35)"
+  slide-dark: "#000000"
   canvas-dark: "#0f1115"
   surface-dark: "#17191f"
   border-dark: "#2c2f38"
@@ -149,6 +150,8 @@ components:
   slide-shadow:
     backgroundColor: "{colors.slide-shadow}"
     size: 48px
+  slide-filled-dark:
+    backgroundColor: "{colors.slide-dark}"
   stage:
     backgroundColor: "{colors.stage}"
     textColor: "{colors.stage-ink}"
@@ -341,6 +344,9 @@ gains a border, so colour-blind readers see the state too.
   as more page, not as bars; `stage` stays only under the presenting bar.
 - `slide` stays white in both themes. A slide is a document page, and
   presenters expect the projected page to look the same on every laptop.
+  `slide-dark` is the one exception, and only on screen: with dark slides on
+  (decision 273), a filter turns the presented slide's white into it, and the
+  fill frame's ground takes it too. Pictures keep a `slide` ground.
 - `note-*` colours carry diagnostics: content that was split, scaled down
   or is too tall. They are yellow, not red: a note is information, not an
   error.
@@ -353,10 +359,10 @@ gains a border, so colour-blind readers see the state too.
 - `alert-*` colours are GitHub's own for `> [!NOTE]`, `[!TIP]`,
   `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]`: a 4px left edge and a
   coloured title with its octicon, so an alert looks the same here as on
-  GitHub. Slides always use the light set (the slide is white); document
-  mode switches to the `-dark` set with the theme. Every title passes 4.5:1
-  on its surface (lowest: `alert-warning` on white, 4.9:1; computed
-  2026-11-05).
+  GitHub. Slides always use the light set (the slide is white, and dark
+  slides invert the set with it); document mode switches to the `-dark` set
+  with the theme. Every title passes 4.5:1 on its surface (lowest:
+  `alert-warning` on white, 4.9:1; computed 2026-11-05).
 - `code-*` colours are GitHub's own syntax colours for fenced code blocks
   (decision 76): keyword, string, comment, constant, function and parameter,
   plus added and removed lines in a diff, each on its own tinted surface.
@@ -440,11 +446,13 @@ phone controls. Pills (`full`) are only for status chips.
 - **Command palette** (⌘K): jump to any slide by title, run any command,
   change any setting.
 - **Note**: yellow box with a count chip; every note links to the source line.
-- **Slide**: white page, `overline` breadcrumb, `slide-title` heading,
-  "· continued" in `slide-muted` on continuation pages.
+- **Slide**: white page (inverted on screen by dark slides, decision 273),
+  `overline` breadcrumb, `slide-title` heading, "· continued" in
+  `slide-muted` on continuation pages.
 - **Printed slide** (print view and HTML file): the slide on a page of its
   own; in its bottom padding, `n / total` at the end and, when chosen, the
-  document title at the start, in `caption` type and `slide-muted`.
+  document title at the start, in `caption` type and `slide-muted`. A PNG
+  image takes the same `n / total`, and no title, when chosen.
 - **Alert**: GitHub's `> [!NOTE]` family, unchanged from GitHub: left
   edge and title in the alert's colour, body in the normal text colour.
 - **Footnotes**: on a slide, the definitions of the footnotes that slide
@@ -459,7 +467,8 @@ phone controls. Pills (`full`) are only for status chips.
 - **Slide overview** (O, or the grid button beside the slide counter): every
   page as a white thumbnail on the stage, numbered, with a `stage-note`
   "Note" chip on flagged pages. The current slide has an accent border and a
-  "Current" chip. Arrow keys move, Enter jumps, Escape closes.
+  "Current" chip. Arrow keys move, Enter jumps, Escape closes. Dark slides
+  leave the thumbnails white.
 - **Update prompt**: a toast at the bottom end, `surface` with a
   `border-strong` edge and the popover shadow; title, one caption line, a
   primary "Reload" and a dismiss button. It never takes focus, so it cannot
@@ -475,7 +484,9 @@ Components come from React Aria Components, styled only with these tokens.
   or restyle content into cards.
 - Do say what docwalk changed ("split at H3 · 7 slides", "diagram at 26%").
   Don't scale content down without a note.
-- Do keep the slide white and the stage dark in both themes.
+- Do keep the slide white and the stage dark in both themes. Dark slides for a
+  dim room (decision 273) are that white slide through a filter on screen,
+  never a second design: `slide-dark` is what the filter turns `slide` into.
 - Don't use the accent as the only signal of state.
 - Don't load fonts, icons or anything else from a third-party host at
   runtime.

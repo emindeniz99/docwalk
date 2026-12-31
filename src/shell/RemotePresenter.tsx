@@ -7,6 +7,7 @@ import type { LevelOption } from "../sectioning/sectionize";
 import { JoinDialog } from "../remote/JoinDialog";
 import { useRemoteHost } from "../remote/host";
 import { m } from "../paraglide/messages.js";
+import { agentWrites } from "../share/draft";
 import { buildShareLink } from "../share/link";
 import type { Notice } from "./useDocument";
 import { useStageLaser } from "./useStageLaser";
@@ -30,6 +31,8 @@ interface RemotePresenterProps {
   onMapStep: (direction: 1 | -1) => boolean;
   /** A remote's goto reached this section while the presenter is on the map (decision 152). */
   onMapGoTo: (sectionId: string) => void;
+  /** A remote's laser point while the presenter is on the map, or null when it goes off (256). */
+  onMapLaser: (point: { x: number; y: number } | null) => void;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   /** Applies an agent's write the way an edit in the editor would (decision 59). */
@@ -59,6 +62,7 @@ export function RemotePresenter({
   mapNow,
   onMapStep,
   onMapGoTo,
+  onMapLaser,
   isOpen,
   onOpenChange,
   edit,
@@ -89,6 +93,8 @@ export function RemotePresenter({
     (markdown: string, name: string) => {
       // First, so the draft warning an edit can raise replaces it: that one asks for a decision.
       setNotice({ message: m.agent_changed({ name }), tone: "info" });
+      // The drafts tell an agent's rewrite from a person's paste (decision 276).
+      agentWrites(markdown);
       edit(markdown);
     },
     [edit, setNotice],
@@ -127,5 +133,9 @@ export function RemotePresenter({
     onMapGoTo,
   });
   useStageLaser(controller, remote.laser);
+  // The map hides the deck's stage, so the phone's laser is drawn on the map too (decision 256).
+  useEffect(() => {
+    if (mapView) onMapLaser(remote.laser);
+  }, [mapView, remote.laser, onMapLaser]);
   return <JoinDialog isOpen={isOpen} onOpenChange={onOpenChange} host={remote} />;
 }

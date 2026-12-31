@@ -6,10 +6,14 @@ import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import fontUrl from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
 import type { SavedStroke } from "../annotate/savedMarks";
+import { SHOWN_PICTURE } from "../deck/controller";
+import { buildSlide } from "../deck/slides";
+import { loadBlockedImage } from "../render/remoteImages";
+import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { inlineFonts, sameOriginRules } from "./css";
 import { ExportMenu } from "./ExportMenu";
 import { EXPORT_CSP, exportHtml } from "./html";
-import { exportPng, refuseForeignImages, type PngFile } from "./png";
+import { exportPng, refuseForeignImages, slidePictures, type PngFile } from "./png";
 import { printDeck } from "./print";
 import { withBoardPages } from "./boardPages";
 import type { ExportOptions, ExportSlide } from "./types";
@@ -129,6 +133,23 @@ describe("exportHtml", () => {
     }
   });
 
+  // The file is forwarded to people who never saw the document, so it names no host that the
+  // reader's pictures come from: not on the blocked placeholder, not after a click loaded one.
+  test("names no picture's host, whether the picture was blocked or loaded", async () => {
+    const markdown =
+      "## P\n\n![Chart](https://blocked-host.invalid/a.png)\n\n![](https://bare-host.invalid/b.png)\n\n" +
+      "![Photo](https://clicked-host.invalid/c.png)\n\n![Shown](https://shown-host.invalid/d.png)\n";
+    const element = buildSlide(sectionize(parseMarkdown(markdown)).sections[0]!);
+    const [, , clicked, shown] = element.querySelectorAll("img");
+    loadBlockedImage(clicked!);
+    loadBlockedImage(shown!);
+    // As `clonePages` marks what the deck shows; the read of it fails here, as the host is none.
+    shown!.setAttribute(SHOWN_PICTURE, shown!.src);
+    const { doc, text } = await parseExport(deck({ address: "p/1", title: "P", element }));
+    expect(doc.querySelectorAll("img")).toHaveLength(4);
+    expect(text).not.toMatch(/-host\.invalid/);
+  });
+
   test("an image the deck still waits for says nothing about loading in a file, where nothing loads (decision 223)", async () => {
     const frame = `<span class="docwalk-loading-frame" data-docwalk-label="Loading image…" data-docwalk-alt="Queue"><img alt="Queue" src="/queue.png"></span>`;
     const { doc } = await parseExport(deck(slide("a", "Image", `<p>${frame}</p>`)));
@@ -177,6 +198,8 @@ describe("exportHtml", () => {
       const { doc } = await parseExport(deck(slide("a", "Fonts")));
       const css = doc.querySelector("style")?.textContent ?? "";
       expect(css).toMatch(/@font-face \{ src: url\("data:font\/woff2;base64,[A-Za-z0-9+/=]+"\)/);
+      // The face keeps its name, or the text never asks for the embedded bytes.
+      expect(css).toMatch(/@font-face \{ src: url\("data:[^}]*font-family: "Export Test";/);
       expect(css).toContain("Fonts embedded as data: URLs");
     } finally {
       style.remove();
@@ -288,6 +311,17 @@ describe("printDeck", () => {
   });
 });
 
+/** Records the downloads the exporter starts, without starting any. */
+function downloads() {
+  const names: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    names.push(this.download);
+  });
+  return names;
+}
+
 describe("exportPng", () => {
   test("renders a slide to a 2x PNG named after its address, without any request off this origin", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -392,6 +426,45 @@ describe("exportPng", () => {
     expect(focusedHiddenLink).toBe(false);
   });
 
+  test("a cancel stops after the slide being drawn and saves none of the images", async () => {
+    // A half set of images is no export, so none is saved until the last one is drawn.
+    const saved = downloads();
+    const stop = new AbortController();
+    const drawn: number[] = [];
+    await expect(
+      exportPng(
+        { title: "T", slides: [slide("a", "A"), slide("b", "B"), slide("c", "C")], size: SIZE },
+        {
+          onSlide: (current) => {
+            drawn.push(current);
+            if (current === 2) stop.abort();
+          },
+          signal: stop.signal,
+          onSaving: () => expect.unreachable("nothing is left to save"),
+        },
+      ),
+    ).rejects.toThrow(/abort/i);
+    vi.restoreAllMocks();
+    expect(drawn).toEqual([1, 2]);
+    expect(saved).toEqual([]);
+    expect(document.querySelector(".docwalk-export-capture")).toBeNull();
+  });
+
+  test("the images are downloaded once all are drawn, and the caller hears when that starts", async () => {
+    const saved = downloads();
+    const events: string[] = [];
+    await exportPng(
+      { title: "T", slides: [slide("a", "A"), slide("b", "B")], size: SIZE },
+      {
+        onSlide: (current) => events.push(`slide ${current}, ${saved.length} saved`),
+        onSaving: () => events.push(`saving, ${saved.length} saved`),
+      },
+    );
+    vi.restoreAllMocks();
+    expect(events).toEqual(["slide 1, 0 saved", "slide 2, 0 saved", "saving, 0 saved"]);
+    expect(saved).toEqual(["1-a-1.png", "2-b-1.png"]);
+  });
+
   test("the capture's fetch filter refuses foreign and empty image URLs, the second line behind the slide prep", async () => {
     // Empty matters: a blocked image has no src, and "" resolves to the page itself.
     for (const url of ["https://images.example/a.png", "//images.example/a.png", "", "  "]) {
@@ -454,8 +527,11 @@ describe("ExportMenu", () => {
       () => null,
     );
     await userEvent.click(render(asked).querySelector<HTMLElement>(".docwalk-export-trigger")!);
-    // The footer's checkbox is always there (decision 181); the marks' is not.
-    expect(checkboxes().map((item) => item.textContent)).toEqual(["Title in footer"]);
+    // The footer's and the numbers' checkboxes are always there (181, 250); the marks' is not.
+    expect(checkboxes().map((item) => item.textContent)).toEqual([
+      "Title in footer",
+      "Slide numbers on PNG images",
+    ]);
     await userEvent.click(document.querySelector<HTMLElement>('[role="menuitem"]')!);
     expect(asked).toHaveBeenLastCalledWith(false, false);
   });
@@ -1070,6 +1146,99 @@ describe("page numbers and the footer (decision 181)", () => {
     expect(continuedShown).toBe("One · continued");
     const { doc } = await parseExport(deck(...slides));
     expect(outlineHeadings(doc)).toEqual(["One", "Detail", "Two"]);
+  });
+});
+
+/** The footer of each slide as it is captured: its texts, or null. */
+async function capturedFooters(options: ExportOptions) {
+  const seen: (string[] | null)[] = [];
+  const files = await exportPng(options, {
+    save: () => {
+      const footer = document.querySelector(".docwalk-export-capture .docwalk-export-footer");
+      seen.push(footer && [...footer.children].map((c) => c.textContent ?? ""));
+    },
+  });
+  return { seen, files };
+}
+
+async function pixels(blob: Blob): Promise<ImageData> {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(bitmap, 0, 0);
+  return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+}
+
+/** How many pixels of a PNG differ from another in its bottom padding (64 px at 2x), and above it. */
+async function changed(a: Blob, b: Blob) {
+  const [one, other] = [await pixels(a), await pixels(b)];
+  const count = { padding: 0, above: 0 };
+  for (let i = 0; i < one.data.length; i += 4) {
+    if (one.data[i] === other.data[i]) continue;
+    const y = Math.floor(i / 4 / one.width);
+    count[y >= one.height - 64 ? "padding" : "above"]++;
+  }
+  return count;
+}
+
+/** A cover, a slide and that slide's section's whiteboard. */
+function talk(): ExportOptions {
+  const cover = slide("talk", "Talk");
+  cover.element.dataset["kind"] = "cover";
+  const board: SavedStroke[] = [{ tool: "rect", color: "primary", points: [320, 512, 800, 900] }];
+  return deck(...withBoardPages([cover, slide("a", "One")], (id) => (id === "a" ? board : [])));
+}
+
+describe("slide numbers on PNG images (decision 250)", () => {
+  test("asked for, each image carries n / total as the print view writes it, and never the title", async () => {
+    // The cover has none and still counts; a whiteboard is no slide (181, 188). "Title in footer"
+    // is for paper and the HTML file.
+    const { seen, files } = await capturedFooters({ ...talk(), numbers: true, footer: true });
+    expect(seen).toEqual([null, ["2 / 2"], null]);
+    expect(files).toHaveLength(3);
+  });
+
+  test("the number is drawn in the slide's bottom padding, so it covers no content", async () => {
+    const options = deck(slide("a", "One"));
+    const [plain] = await exportPng(options, { save: () => undefined });
+    const [numbered] = await exportPng({ ...options, numbers: true }, { save: () => undefined });
+    const { padding, above } = await changed(plain!.blob, numbered!.blob);
+    expect(padding).toBeGreaterThan(50);
+    expect(above).toBe(0);
+  });
+
+  test("it stands where the print view puts it, in the same type and colour", async () => {
+    let seen: Record<string, boolean> = {};
+    await exportPng(
+      { ...deck(slide("a", "One")), numbers: true },
+      {
+        save: () => {
+          const host = document.querySelector(".docwalk-export-capture")!;
+          const body = host.querySelector(".docwalk-slide-body")!.getBoundingClientRect();
+          const number = host.querySelector(".docwalk-export-number")!;
+          const box = number.getBoundingClientRect();
+          const probe = document.createElement("span");
+          probe.style.color = "var(--dw-color-slide-muted)";
+          probe.style.fontSize = "var(--dw-type-caption-size)";
+          host.append(probe);
+          const style = getComputedStyle(number);
+          seen = {
+            belowBody: box.top >= body.bottom,
+            atItsEnd: box.right === body.right,
+            color: style.color === getComputedStyle(probe).color,
+            size: style.fontSize === getComputedStyle(probe).fontSize,
+          };
+        },
+      },
+    );
+    expect(seen).toEqual({ belowBody: true, atItsEnd: true, color: true, size: true });
+  });
+
+  test("PowerPoint pictures carry none, since PowerPoint numbers its own slides (207)", async () => {
+    const counts: number[] = [];
+    for await (const _ of slidePictures({ ...deck(slide("a", "One")), numbers: true }))
+      counts.push(document.querySelectorAll(".docwalk-export-capture footer").length);
+    expect(counts).toEqual([0]);
   });
 });
 

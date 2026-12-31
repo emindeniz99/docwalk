@@ -28,7 +28,7 @@ export interface ExportSlide {
    * The section's speaker notes (decision 79) as plain strings, set on the
    * section's last page only. Only the print view and the PowerPoint file
    * with notes carry them (decisions 114, 207); the HTML file and the PNGs
-   * never do.
+   * never do. PowerPoint puts them on each of the section's slides (263).
    */
   notes?: readonly string[];
 }
@@ -45,9 +45,22 @@ export interface ExportOptions {
    */
   footer?: boolean;
   /**
+   * Write `n / total` on each PNG image (decision 250), where the print view
+   * writes it: the cover and a whiteboard page get none. The title never goes
+   * on an image, and PowerPoint numbers its own slides.
+   */
+  numbers?: boolean;
+  /**
    * Called, perhaps more than once, when a font or an image did not come and
    * the export went on without it (decision 221): the text is in a fallback
    * font, and a placeholder stands for the image.
    */
   onMissing?: () => void;
+  /**
+   * Called, perhaps more than once, when a picture the deck shows is not in the file
+   * and exporting again changes nothing (decisions 243 and 248): its host does not let
+   * it be read, it is neither a raster picture nor an SVG, or it would take the file
+   * past its limit. Its alt text stands there.
+   */
+  onLeftOut?: () => void;
 }

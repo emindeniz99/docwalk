@@ -10,6 +10,37 @@ import { useWakeLock } from "./wakeLock";
 const pointerKind = (type: string): PointerKind =>
   type === "pen" || type === "touch" ? type : "mouse";
 
+/** True from a click that opens a new tab to the next press or key on this page. */
+function useOpenedElsewhere(): RefObject<boolean> {
+  const opened = useRef(false);
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      // With Ctrl or Cmd the tab opens behind this one, which keeps the full screen.
+      if (event.ctrlKey || event.metaKey) return;
+      if (!(event.target as Element).closest?.('a[target="_blank"]')) return;
+      opened.current = true;
+      // A blocked picture in the link takes its first click to load, and then no tab opens. Known
+      // only once the click has been through the page.
+      setTimeout(() => {
+        if (event.defaultPrevented) opened.current = false;
+      });
+    };
+    const forget = () => {
+      opened.current = false;
+    };
+    // Capture: the focus view and the map stop some of these before they bubble.
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("pointerdown", forget, true);
+    window.addEventListener("keydown", forget, true);
+    return () => {
+      window.removeEventListener("click", onClick, true);
+      window.removeEventListener("pointerdown", forget, true);
+      window.removeEventListener("keydown", forget, true);
+    };
+  }, []);
+  return opened;
+}
+
 /**
  * Presenting: the stage's frame and chrome, the screen kept awake, entering
  * present mode in fullscreen, and leaving it when fullscreen ends. The map is
@@ -83,6 +114,10 @@ export function usePresenting({
       void document.exitFullscreen();
   }, [presentingAny]);
 
+  // Whether the reader's last act opened a link in a new tab (decision 245): the browser leaves
+  // full screen as it switches to that tab. It says so only once this tab shows again, so the
+  // mark lasts until the next press or key here, not for a time.
+  const openedElsewhere = useOpenedElsewhere();
   // Whether this fullscreen session's exit has been acted on; see onFullscreen.
   const fullscreenLeft = useRef(false);
   const goFullscreen = useCallback(async () => {
@@ -154,6 +189,11 @@ export function usePresenting({
       // close a dialog and then leave present mode on the same key.
       if (fullscreenLeft.current) return;
       fullscreenLeft.current = true;
+      // A new tab took the full screen, not the presenter: go on presenting, windowed.
+      if (openedElsewhere.current) {
+        openedElsewhere.current = false;
+        return;
+      }
       // Browsers keep Escape for leaving fullscreen and the page never sees
       // the key. With a dialog open (slide overview, sketch, palette) that
       // Escape was meant for the dialog: hand it over and keep presenting,
@@ -180,7 +220,7 @@ export function usePresenting({
     };
     document.addEventListener("fullscreenchange", onFullscreen);
     return () => document.removeEventListener("fullscreenchange", onFullscreen);
-  }, [show, layerRef, mapPresented, mapLaser, setMapLaser, leaveMap]);
+  }, [show, layerRef, mapPresented, mapLaser, setMapLaser, leaveMap, openedElsewhere]);
 
   return {
     frame,

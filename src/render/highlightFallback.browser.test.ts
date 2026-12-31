@@ -5,7 +5,11 @@ import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import type { DeckController } from "../deck/controller";
 import { Deck } from "../deck/Deck";
+import { openBlockFocus } from "../deck/focus";
+import { markFocusTargets } from "../deck/focusTargets";
+import { SlideOverview } from "../deck/SlideOverview";
 import { purifyHtml } from "../deck/purify";
+import { PresenterView } from "../presenter/PresenterView";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { highlightCode, LATE_HIGHLIGHT_MS, type CodeLanguage, type Tokenize } from "./highlight";
 import { nodesToHtml } from "./toHtml";
@@ -260,4 +264,129 @@ describe("a grammar that arrives after the timeout", () => {
     expect(size()).toEqual(before);
     expect(code.textContent).toBe("const a = 1;\n");
   }, 30_000);
+});
+
+/**
+ * Decision 278: a view that holds a copy of the slides catches up too. A copy
+ * made before the grammar landed stayed plain until the view was opened again.
+ */
+describe("a late grammar and the views that hold copies", () => {
+  test("an open code view is coloured in place and keeps marks, selection, focus and scroll", async () => {
+    const lines = Array.from({ length: 80 }, (_, i) => `const step${i} = ${i};`);
+    const load = controllable();
+    const box = render(`## Code\n\n\`\`\`ts\n${lines.join("\n")}\n\`\`\`\n`);
+    Object.assign(box.style, { width: "900px" });
+    await highlightCode(box, { timeoutMs: 50 });
+    markFocusTargets(box);
+    const close = openBlockFocus(box.querySelector("pre")!);
+    try {
+      const stage = document.querySelector<HTMLElement>(".docwalk-focus [data-mode='sheet']")!;
+      const rows = [...stage.querySelectorAll<HTMLElement>(".docwalk-code-line")];
+      // The view fits itself in its first frame.
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      rows[2]!.click();
+      rows[4]!.tabIndex = 0;
+      rows[4]!.focus({ preventScroll: true });
+      // From inside one line to inside the next, across what will become two elements.
+      getSelection()!.setBaseAndExtent(rows[5]!.firstChild!, 2, rows[6]!.firstChild!, 9);
+      const selected = getSelection()!.toString();
+      stage.scrollTop = 120;
+      const place = () => [stage.scrollTop, stage.scrollHeight, rows[6]!.getBoundingClientRect().y];
+      const before = place();
+      expect(stage.querySelector(".dw-code-keyword")).toBeNull();
+
+      load.settle(markConst);
+      await expect
+        .poll(() => stage.querySelectorAll(".dw-code-keyword").length, { timeout: 10_000 })
+        .toBe(80);
+      expect([...stage.querySelectorAll(".docwalk-code-line")]).toEqual(rows);
+      expect(rows[2]!.getAttribute("aria-pressed")).toBe("true");
+      expect(document.activeElement).toBe(rows[4]);
+      expect(getSelection()!.toString()).toBe(selected);
+      expect(place()).toEqual(before);
+      expect(stage.querySelector("code")!.textContent).toBe(`${lines.join("\n")}\n`);
+    } finally {
+      close();
+    }
+  });
+
+  test("an open slide overview colours its thumbnails", async () => {
+    const load = controllable();
+    const container = document.createElement("div");
+    Object.assign(container.style, { display: "grid", width: "1280px", height: "800px" });
+    document.body.append(container);
+    root = createRoot(container);
+    const ready: DeckController[] = [];
+    root.render(
+      h(Deck, {
+        plan: sectionize(parseMarkdown(MARKDOWN), "auto"),
+        onReady: (c: DeckController | null) => void (c && ready.push(c)),
+      }),
+    );
+    await expect.poll(() => ready.length, { timeout: 20_000 }).toBeGreaterThan(0);
+    const dialog = document.createElement("div");
+    document.body.append(dialog);
+    const overview = createRoot(dialog);
+    overview.render(
+      h(SlideOverview, {
+        isOpen: true,
+        onOpenChange: () => {},
+        controller: ready[0]!,
+        current: "code/1",
+        onGoTo: () => {},
+      }),
+    );
+    try {
+      const thumbnail = () => document.querySelector(".docwalk-overview-canvas pre > code");
+      await expect.poll(thumbnail).not.toBeNull();
+      expect(thumbnail()!.children.length).toBe(0);
+      load.settle(markConst);
+      await expect
+        .poll(() => thumbnail()?.querySelector(".dw-code-keyword")?.textContent, {
+          timeout: 10_000,
+        })
+        .toBe("const");
+    } finally {
+      overview.unmount();
+    }
+  }, 30_000);
+
+  test("the presenter window's preview is coloured, on a page pagination copied too", async () => {
+    const load = controllable();
+    // The code falls on the section's second page, which is a copy of the slide that was built.
+    const text = Array.from({ length: 13 }, (_, i) => `Paragraph ${i + 1} of the section.`);
+    const markdown = `## Long\n\n${text.join("\n\n")}\n\n\`\`\`ts\nconst a = 1;\n\`\`\`\n`;
+    const listeners: ((data: unknown) => void)[] = [];
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    root.render(
+      h(PresenterView, {
+        channel: () => ({
+          postMessage: () => {},
+          listen: (listener) => listeners.push(listener),
+          close: () => {},
+        }),
+      }),
+    );
+    await expect.poll(() => listeners.length).toBeGreaterThan(0);
+    for (const listener of listeners) {
+      listener({
+        type: "state",
+        markdown,
+        level: "auto",
+        current: "long/2",
+        addresses: ["long/1", "long/2"],
+        startedAt: Date.now(),
+      });
+    }
+    const code = () =>
+      container.querySelector(".docwalk-presenter-current .docwalk-presenter-canvas pre > code");
+    await expect.poll(code, { timeout: 20_000 }).not.toBeNull();
+    expect(code()!.children.length).toBe(0);
+    load.settle(markConst);
+    await expect
+      .poll(() => code()?.querySelector(".dw-code-keyword")?.textContent, { timeout: 10_000 })
+      .toBe("const");
+  }, 40_000);
 });

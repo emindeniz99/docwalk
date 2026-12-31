@@ -7,6 +7,7 @@ import { anchorTarget, focusTarget, fragmentTarget } from "../render/fragments";
 import { highlightCode } from "../render/highlight";
 import { renderMath } from "../render/math";
 import { frontMatterTable } from "../render/frontMatterTable";
+import { m } from "../paraglide/messages.js";
 import { enableClickToLoad } from "../render/remoteImages";
 import { nodesToHtml } from "../render/toHtml";
 import type { Section, SectionPlan } from "../sectioning/sectionize";
@@ -78,8 +79,15 @@ function markBlocks(root: ParentNode): void {
  * renders them, in the slide's own classes so the text has its slide size
  * (decision 139). No breadcrumb and no "continued" title: the map's groups
  * show where a frame belongs, and a part is named by its section's title.
+ * With no title to take (text above the first heading, a document with no
+ * headings), `place` names it in the words of the map's status (decision 145).
  */
-function buildFrame(section: Section, plan: SectionPlan, loadRemoteImages: boolean): HTMLElement {
+function buildFrame(
+  section: Section,
+  plan: SectionPlan,
+  loadRemoteImages: boolean,
+  place: { index: number; count: number },
+): HTMLElement {
   const frame = document.createElement("section");
   frame.className = "docwalk-map-frame docwalk-slide";
   frame.dataset["mapFrame"] = section.id;
@@ -105,7 +113,7 @@ function buildFrame(section: Section, plan: SectionPlan, loadRemoteImages: boole
   const anchor = section.heading ? plan.headingIds.get(section.heading) : undefined;
   const heading = anchor ? anchorTarget(body, anchor) : null;
   if (heading) frame.setAttribute("aria-labelledby", heading.id);
-  else if (section.title) frame.setAttribute("aria-label", section.title);
+  else frame.setAttribute("aria-label", section.title || m.map_status_untitled(place));
   return frame;
 }
 
@@ -137,8 +145,9 @@ export function renderFrames(
   { loadRemoteImages = false, onHeights, onNavigate }: FramesOptions = {},
 ): MapFrames {
   const frames = new Map<string, HTMLElement>();
-  for (const section of plan.sections) {
-    frames.set(section.id, buildFrame(section, plan, loadRemoteImages));
+  for (const [i, section] of plan.sections.entries()) {
+    const place = { index: i + 1, count: plan.sections.length };
+    frames.set(section.id, buildFrame(section, plan, loadRemoteImages, place));
   }
   // Above the document's first text, as on GitHub (decision 217).
   const [first] = frames.values();

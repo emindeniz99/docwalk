@@ -1,5 +1,8 @@
 import { m } from "../paraglide/messages.js";
 import { MATH_DISPLAY_CLASS } from "../render/math";
+import { fitPicture } from "../render/pictures";
+import { SOURCE_LINE_ATTR } from "../render/sourceLine";
+import { SHRUNK_LABEL } from "./svgOnly";
 
 /** Pixels of overflow ignored, so sub-pixel rounding never raises a diagnostic. */
 export const OVERFLOW_TOLERANCE_PX = 4;
@@ -18,9 +21,11 @@ export interface SlideMeasurement {
   code: Overflow[];
   /** Overflow of each display equation, in document order. A block scrolls its own equation (decision 101), so the body check alone misses one wider than the slide. */
   math: Overflow[];
-  /** Diagrams scaled below `READABLE_SCALE` to fit the slide. */
+  /** Diagrams with text too small to read, scaled to fit the slide (`tooSmallDiagrams`). */
   tooSmall: number;
   overflows: boolean;
+  /** The source line of the block a note about this page is about, or `null` when no one block is (decision 261). */
+  line: number | null;
 }
 
 /**
@@ -28,6 +33,8 @@ export interface SlideMeasurement {
  * read from across a room. A design choice, not a sourced standard.
  */
 const READABLE_SCALE = 0.65;
+/** The same limit for a label that was set smaller than Mermaid's 16 px (decision 255). */
+const READABLE_PX = 16 * READABLE_SCALE;
 
 /** Share of the slide body a diagram may take, so the text around it stays on the slide. */
 const DIAGRAM_HEIGHT_SHARE = 0.6;
@@ -41,11 +48,20 @@ function overflowOf(el: HTMLElement): Overflow {
   };
 }
 
-/** Diagrams under `root` that `fitDiagrams` scaled below `READABLE_SCALE`. Needs no layout. */
+function unreadable(host: HTMLElement): boolean {
+  const scale = Number(host.dataset["scale"] ?? 1);
+  if (scale < READABLE_SCALE) return true;
+  return [...host.querySelectorAll(`[${SHRUNK_LABEL}]`)].some(
+    (label) => Number(label.getAttribute(SHRUNK_LABEL)) * scale < READABLE_PX,
+  );
+}
+
+/**
+ * Diagrams under `root` that `fitDiagrams` scaled below `READABLE_SCALE`, and those with a
+ * label that was set smaller to fit its box and now shows below `READABLE_PX`. Needs no layout.
+ */
 export function tooSmallDiagrams(root: ParentNode): number {
-  return [...root.querySelectorAll<HTMLElement>(".docwalk-diagram")].filter(
-    (h) => Number(h.dataset["scale"] ?? 1) < READABLE_SCALE,
-  ).length;
+  return [...root.querySelectorAll<HTMLElement>(".docwalk-diagram")].filter(unreadable).length;
 }
 
 const clipped = (o: Overflow) => o.x > 0 || o.y > 0;
@@ -59,7 +75,57 @@ export function measureBody(body: HTMLElement): SlideMeasurement {
   const tooSmall = tooSmallDiagrams(body);
   const overflows =
     clipped(bodyOverflow) || diagrams.some(clipped) || code.some(clipped) || math.some(clipped);
-  return { body: bodyOverflow, diagrams, code, math, tooSmall, overflows };
+  const measured = { body: bodyOverflow, diagrams, code, math, tooSmall, overflows };
+  return { ...measured, line: blamedLine(body, measured) };
+}
+
+/**
+ * The line of the one block to look at: for content that does not fit, the block that sticks out of
+ * the slide, else the first diagram, code block or equation that clips its own; for a note that only
+ * says a diagram is too small, that diagram.
+ */
+function blamedLine(body: HTMLElement, m: Omit<SlideMeasurement, "line">): number | null {
+  const nth = (selector: string, of: Overflow[]) =>
+    body.querySelectorAll(selector)[of.findIndex(clipped)];
+  const culprit = m.overflows
+    ? ((clipped(m.body) ? stickingOut(body) : null) ??
+      nth(".docwalk-diagram", m.diagrams) ??
+      nth("pre", m.code) ??
+      nth(`.${MATH_DISPLAY_CLASS}`, m.math))
+    : [...body.querySelectorAll<HTMLElement>(".docwalk-diagram")].find(unreadable);
+  const line = culprit?.closest(`[${SOURCE_LINE_ATTR}]`)?.getAttribute(SOURCE_LINE_ATTR);
+  return line ? Number(line) : null;
+}
+
+/**
+ * The first block that reaches past the slide's body, and inside it the first block that does, as
+ * deep as they go: of a list, the item; of a table, the row.
+ */
+function stickingOut(body: HTMLElement): Element | null {
+  const box = body.getBoundingClientRect();
+  const left = box.left + body.clientLeft;
+  const right = left + body.clientWidth + OVERFLOW_TOLERANCE_PX;
+  const bottom = box.top + body.clientTop + body.clientHeight + OVERFLOW_TOLERANCE_PX;
+  const reaches = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return (
+      r.bottom > bottom ||
+      r.right > right ||
+      r.left < left - OVERFLOW_TOLERANCE_PX ||
+      // A long word keeps the block's box and runs out of it.
+      (el.scrollWidth - el.clientWidth > OVERFLOW_TOLERANCE_PX &&
+        getComputedStyle(el).overflowX === "visible")
+    );
+  };
+  let found: Element | null = null;
+  for (;;) {
+    const scope: Element = found ?? body;
+    const next: Element | undefined = [...scope.querySelectorAll(`[${SOURCE_LINE_ATTR}]`)].find(
+      reaches,
+    );
+    if (!next) return found;
+    found = next;
+  }
 }
 
 /** The content box of an empty slide body at `size`, measured off-screen. */
@@ -183,12 +249,18 @@ export async function slideFonts(root: ParentNode & Node, onLate?: () => void): 
 }
 
 /**
- * Images that a view stopped waiting for, by address (decision 223): the image once one
- * has come, and `null` until then. A later build waits for none of them again, and one
- * that has come gives its size, so each can ask for one new build and no more.
+ * Images that a view stopped waiting for, or that the reader loaded with a click, by address
+ * (decisions 223 and 268): the image once one has come, and `null` until then. A later build
+ * waits for none of them again, and one that has come gives its size, so each can ask for one
+ * new build and no more.
  */
 const lateImages = new Map<string, HTMLImageElement | null>();
 const addressOf = (img: HTMLImageElement) => img.currentSrc || img.src;
+
+/** An image that came after a click: the build it asks for takes its size from it (decision 268). */
+export function imageArrived(img: HTMLImageElement): void {
+  lateImages.set(addressOf(img), img);
+}
 
 /** Each image's wait, so that its time runs from the first call and not once per slide. */
 const imageWaits = new WeakMap<HTMLImageElement, Promise<boolean>>();
@@ -247,6 +319,7 @@ export async function settled(root: ParentNode & Node, onLate?: () => void): Pro
     const address = addressOf(img);
     const arrived = img.complete ? img : lateImages.get(address);
     if (arrived) {
+      fitPicture(img, arrived);
       pinSize(img, arrived);
       continue;
     }
@@ -299,7 +372,8 @@ const PINNED = "data-docwalk-pinned";
  */
 function pinSize(img: HTMLImageElement, loaded: HTMLImageElement): void {
   const { naturalWidth: width, naturalHeight: height } = loaded;
-  if (width === 0 || height === 0) return;
+  // One that names its height has its shape and follows its width already (`fitPicture`).
+  if (width === 0 || height === 0 || img.style.height === "auto") return;
   // Before the ratio: one without a shape of its own (no `viewBox` either) would then fill it too.
   const fills = fillsWidth(loaded);
   img.style.aspectRatio = `auto ${width} / ${height}`;
@@ -312,6 +386,8 @@ function pinSize(img: HTMLImageElement, loaded: HTMLImageElement): void {
   } else {
     img.setAttribute("width", String(width));
     img.setAttribute("height", String(height));
+    // A copy narrower than that keeps the shape (decision 246).
+    img.style.height = "auto";
   }
   img.setAttribute(PINNED, "size");
 }
@@ -328,6 +404,7 @@ export function releaseImageSizes(roots: Iterable<ParentNode>): void {
       if (img.getAttribute(PINNED) === "size") {
         img.removeAttribute("width");
         img.removeAttribute("height");
+        img.style.removeProperty("height");
       }
       img.style.removeProperty("aspect-ratio");
       if (!img.getAttribute("style")) img.removeAttribute("style");
@@ -357,4 +434,90 @@ export function measureOffscreen(
       return measureBody(cloneBody);
     }),
   );
+}
+
+/** On an `<img>` that `fillLonePictures` enlarged, whose width an export takes off if it has no picture. */
+const FILLED = "data-docwalk-filled";
+/** Smaller in either direction and a picture is an icon or a badge, which keeps its size. */
+const FILL_FROM_PX = 160;
+/** How far past its natural size a picture is enlarged: further and it shows its pixels. */
+const FILL_SCALE = 2;
+
+const hasText = (el: Element) =>
+  [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+
+/**
+ * The picture that is all a slide body holds, headings aside: alone, or wrapped in a paragraph,
+ * a `<div>`, a link or a `<picture>` that hold nothing else.
+ */
+function lonePicture(body: Element): HTMLImageElement | null {
+  const rest = [...body.children].filter((el) => !el.matches("h1, h2, h3, h4, h5, h6"));
+  if (rest.length !== 1 || hasText(body)) return null;
+  let el = rest[0]!;
+  while (el.matches("p, div, a, picture")) {
+    const [only, ...more] = [...el.children].filter((child) => child.localName !== "source");
+    if (!only || more.length > 0 || hasText(el)) return null;
+    el = only;
+  }
+  return el instanceof HTMLImageElement ? el : null;
+}
+
+/** The width that takes `img` to the edge of the room under it, or `null` to leave it as it is. */
+function filledWidth(body: HTMLElement, img: HTMLImageElement): number | null {
+  // `pinSize` pins both sides on a loaded picture whose author named none: the natural size.
+  if (img.getAttribute(PINNED) !== "size") return null;
+  const width = Number(img.getAttribute("width"));
+  const height = Number(img.getAttribute("height"));
+  // A picture that fills its width already has "100%" there.
+  if (!(width >= FILL_FROM_PX && height >= FILL_FROM_PX)) return null;
+  // A slide that overflows already would only overflow more.
+  if (measureBody(body).overflows) return null;
+  const last = body.lastElementChild!;
+  const used =
+    last.getBoundingClientRect().bottom +
+    Number.parseFloat(getComputedStyle(last).marginBottom) -
+    body.getBoundingClientRect().top;
+  const room = img.offsetHeight + Math.floor(body.clientHeight - used);
+  const holder = img.closest<HTMLElement>("p, div") ?? body;
+  const scale = Math.min(FILL_SCALE, holder.clientWidth / width, room / height);
+  const filled = Math.floor(width * scale);
+  return filled > img.offsetWidth ? filled : null;
+}
+
+/**
+ * A picture that is all a slide holds is enlarged until it meets the free width or height, at
+ * most twice its natural size (decision 269). Runs on finished pages, so it changes no page
+ * break, while `settled`'s pins still give each picture its size.
+ */
+export function fillLonePictures(
+  pages: HTMLElement[],
+  size: { width: number; height: number },
+): void {
+  withOffscreenBox(size, (box) => {
+    for (const page of pages) {
+      const body = page.querySelector(".docwalk-slide-body");
+      const img = body && lonePicture(body);
+      if (!img) continue;
+      const copy = (page.querySelector(".docwalk-slide") ?? page).cloneNode(true) as HTMLElement;
+      box.replaceChildren(copy);
+      const copyBody = copy.querySelector<HTMLElement>(".docwalk-slide-body")!;
+      const shown = lonePicture(copyBody)!;
+      const width = filledWidth(copyBody, shown);
+      if (width === null) continue;
+      shown.style.width = `${width}px`;
+      // Rounding must never cost a note.
+      if (measureBody(copyBody).overflows) continue;
+      img.style.width = `${width}px`;
+      img.setAttribute(FILLED, "");
+    }
+    return [];
+  });
+}
+
+/** Takes the enlarged width off a picture that an export cannot show, so its box stays small. */
+export function unfillPicture(img: HTMLImageElement): void {
+  if (!img.hasAttribute(FILLED)) return;
+  img.removeAttribute(FILLED);
+  img.style.removeProperty("width");
+  if (!img.getAttribute("style")) img.removeAttribute("style");
 }

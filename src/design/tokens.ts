@@ -33,6 +33,7 @@ export const tokens = {
     "slide-ink": "#17181c",
     "slide-muted": "#5c5e66",
     "slide-shadow": "rgba(0, 0, 0, 0.35)",
+    "slide-dark": "#000000",
     "canvas-dark": "#0f1115",
     "surface-dark": "#17191f",
     "border-dark": "#2c2f38",

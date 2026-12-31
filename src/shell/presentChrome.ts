@@ -52,6 +52,10 @@ const AGENDA_KEY = "docwalk.agendaSlide";
 const NO_PROGRESS_KEY = "docwalk.hideSectionProgress";
 /** Set ("true") when the viewer turned the slide tone on (decision 209). */
 const TONE_KEY = "docwalk.slideTone";
+/** Set ("true") when the viewer turned dark slides on (decision 273). */
+const DARK_KEY = "docwalk.darkSlides";
+/** Set ("true") when the viewer turned the fade between slides on (decision 274). */
+const FADE_KEY = "docwalk.slideFade";
 
 /** The bar above the slide: counter, address, overview, Exit and the tools. */
 const BAR = ".docwalk-preview-head";
@@ -59,6 +63,15 @@ const BAR = ".docwalk-preview-head";
 const CHROME = `${BAR}, .reveal .controls`;
 /** Open layers that keep the chrome up: the overview, the palette, a menu, diagram focus. */
 const OPEN_LAYER = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
+/**
+ * Whether one of them, or an element of `more`, is open. The update prompt (decision 11) is an
+ * alertdialog too, but it covers no slide and waits until answered, which on an unattended
+ * screen is never.
+ */
+export const layerOpen = (more?: string) =>
+  [...document.querySelectorAll(more ? `${OPEN_LAYER}, ${more}` : OPEN_LAYER)].some(
+    (el) => !el.closest(".docwalk-toast-region"),
+  );
 /** The first-time hint (App.tsx): an empty live region until it shows. */
 const HINT = ".docwalk-chrome-hint";
 /** The slide the room is looking at. */
@@ -296,6 +309,42 @@ export function useSlideToneOn(): boolean {
   return useSyncExternalStore(subscribe, getSlideTone, () => false);
 }
 
+let darkSlides: boolean | null = null;
+
+function getDarkSlides(): boolean {
+  darkSlides ??= read(DARK_KEY);
+  return darkSlides;
+}
+
+/** "Dark slides when presenting" (decision 273): off by default, kept like the settings above. */
+export function setDarkSlides(on: boolean): void {
+  darkSlides = on;
+  write(DARK_KEY, on);
+  for (const listener of listeners) listener();
+}
+
+export function useDarkSlides(): boolean {
+  return useSyncExternalStore(subscribe, getDarkSlides, () => false);
+}
+
+let slideFade: boolean | null = null;
+
+function getSlideFade(): boolean {
+  slideFade ??= read(FADE_KEY);
+  return slideFade;
+}
+
+/** "Fade between slides when presenting" (decision 274): off by default, kept like the settings above. */
+export function setSlideFade(on: boolean): void {
+  slideFade = on;
+  write(FADE_KEY, on);
+  for (const listener of listeners) listener();
+}
+
+export function useSlideFadeOn(): boolean {
+  return useSyncExternalStore(subscribe, getSlideFade, () => false);
+}
+
 // ---- The hook -------------------------------------------------------------
 
 interface PresentChrome {
@@ -381,8 +430,7 @@ export function usePresentChrome({
       const el = document.activeElement;
       return inChrome(el) && el instanceof Element && el.matches(":focus-visible");
     };
-    const held = () =>
-      drawing || overBar || keyboardFocusInChrome() || document.querySelector(OPEN_LAYER) !== null;
+    const held = () => drawing || overBar || keyboardFocusInChrome() || layerOpen();
 
     const set = (next: boolean) => {
       if (next === isHidden) return;
@@ -424,7 +472,7 @@ export function usePresentChrome({
 
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Tab") {
-        if (!isHidden || inChrome(event.target) || document.querySelector(OPEN_LAYER)) {
+        if (!isHidden || inChrome(event.target) || layerOpen()) {
           schedule();
           return;
         }
@@ -490,7 +538,7 @@ export function usePresentChrome({
         return;
       }
       if (!(target instanceof Node) || !root.contains(target)) return;
-      if (document.querySelector(OPEN_LAYER)) return;
+      if (layerOpen()) return;
       if (overSlide(event.clientX, event.clientY)) {
         if (owner.current(event.pointerType) || within(target, SLIDE_TARGET)) return;
       }

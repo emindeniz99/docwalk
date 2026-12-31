@@ -46,8 +46,9 @@ export const MAX_SCALE = 2;
 
 /**
  * The smallest scale whatever the map's size. A map too big to fit above it
- * stops here, so dividing by the scale never overflows. A map 1000 panes
- * across is far beyond any document.
+ * stops here, so dividing by the scale never overflows. The map is one column
+ * (decision 174), so only its height gets there: about 1000 panes, some 1000
+ * frames, and at this scale a frame is a pixel high.
  */
 export const SCALE_FLOOR = 1e-3;
 
@@ -156,10 +157,31 @@ export function fitFrame(
   return clamp(camera, bounds, pane);
 }
 
-/** The map moved by (dx, dy) CSS pixels, clamped. */
+/**
+ * Where a reader's own pan or zoom leaves the camera: clamped, and, zoomed out
+ * past the column's reading scale (decision 190's `0`), centred on each axis
+ * the map fits, so it does not hang past an edge (decision 258). `clamp` alone
+ * does not centre: a frame dropped or a height that settles leaves the camera
+ * where it was (decisions 155 and 158).
+ */
+function settle(camera: Camera, bounds: Size, pane: Size): Camera {
+  const c = clamp(camera, bounds, pane);
+  if (c.scale >= fitScale(bounds.width, pane)) return c;
+  const centred = (pos: number, mapLength: number, paneLength: number) => {
+    const scaled = mapLength * c.scale;
+    return scaled <= paneLength ? (paneLength - scaled) / 2 : pos;
+  };
+  return {
+    x: centred(c.x, bounds.width, pane.width),
+    y: centred(c.y, bounds.height, pane.height),
+    scale: c.scale,
+  };
+}
+
+/** The map moved by (dx, dy) CSS pixels, as far as a hand may move it (`settle`). */
 export function pan(camera: Camera, dx: number, dy: number, bounds: Size, pane: Size): Camera {
   const c = clamp(camera, bounds, pane);
-  return clamp({ x: c.x + dx, y: c.y + dy, scale: c.scale }, bounds, pane);
+  return settle({ x: c.x + dx, y: c.y + dy, scale: c.scale }, bounds, pane);
 }
 
 /**
@@ -183,7 +205,7 @@ export function zoomAt(
   const k = scale / c.scale;
   const px = Number.isFinite(point.x) ? point.x : pane.width / 2;
   const py = Number.isFinite(point.y) ? point.y : pane.height / 2;
-  return clamp({ x: px - (px - c.x) * k, y: py - (py - c.y) * k, scale }, bounds, pane);
+  return settle({ x: px - (px - c.x) * k, y: py - (py - c.y) * k, scale }, bounds, pane);
 }
 
 /**
@@ -225,7 +247,7 @@ export function pinch(
   const k = scale / c.scale;
   const m0 = { x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2 };
   const m1 = { x: (a1.x + b1.x) / 2, y: (a1.y + b1.y) / 2 };
-  return clamp({ x: m1.x - (m0.x - c.x) * k, y: m1.y - (m0.y - c.y) * k, scale }, bounds, pane);
+  return settle({ x: m1.x - (m0.x - c.x) * k, y: m1.y - (m0.y - c.y) * k, scale }, bounds, pane);
 }
 
 /**

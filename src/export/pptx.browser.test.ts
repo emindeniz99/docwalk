@@ -238,8 +238,9 @@ describe("slides", () => {
     );
     const pkg = await open(await exportPptx(deck(...slides)));
     expect(pkg.slides.map((part) => titleOf(pkg, part))).toEqual(["A", "A", "Whiteboard: A", "B"]);
+    // The section's notes are on each of its slides, not on the whiteboard (decision 263).
     expect(pkg.slides.map((part) => notesOf(pkg, part) !== null)).toEqual([
-      false,
+      true,
       true,
       false,
       false,
@@ -264,6 +265,31 @@ describe("speaker notes", () => {
     // The notes page and its slide name each other, or PowerPoint drops the notes.
     const notes = pkg.follow(pkg.slides[0]!, "notesSlide")!;
     expect(pkg.follow(notes, "slide")).toBe(pkg.slides[0]);
+  });
+
+  test("a split section's notes are on each of its slides, as the presenter window shows them", async () => {
+    // Why: PowerPoint's presenter view shows the notes of the slide on screen. With them on the
+    // last page alone, the speaker saw none until the section was almost over (decision 263).
+    const [first, second] = [slide("a/1", "A"), slide("a/2", "A, continued", ["Tell the story"])];
+    const pkg = await open(
+      await exportPptx(
+        deck(
+          ...withBoardPages(
+            [first, second, slide("b/1", "B"), slide("c/1", "C", ["C note"])],
+            (id) =>
+              id === "a" ? [{ tool: "rect", color: "primary", points: [100, 100, 900, 900] }] : [],
+          ),
+        ),
+      ),
+    );
+    // The whiteboard is no slide of the section, and a section without notes has none.
+    expect(pkg.slides.map((part) => notesOf(pkg, part))).toEqual([
+      ["Tell the story"],
+      ["Tell the story"],
+      null,
+      null,
+      ["C note"],
+    ]);
   });
 
   test("hostile text stays text: no element, field, link or relationship comes from a note or a title", async () => {

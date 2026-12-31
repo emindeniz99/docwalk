@@ -120,6 +120,19 @@ test("the first hide says how to get the controls back, and only the first", asy
   await expect(page.locator(".docwalk-chrome-hint")).toBeEmpty();
 });
 
+test("a waiting update prompt does not keep the bar over the slide", async ({ page }) => {
+  // The prompt stays until answered (decision 11), which on a lobby screen is never. The preview
+  // build has no newer version to offer, so its region stands in for it.
+  await present(page);
+  await page.evaluate(() => {
+    const region = document.createElement("div");
+    region.className = "docwalk-toast-region";
+    region.innerHTML = '<div role="alertdialog">A new version is ready</div>';
+    document.body.append(region);
+  });
+  await waitHidden(page);
+});
+
 test("ArrowRight while hidden moves the deck and leaves the slide big", async ({ page }) => {
   await present(page);
   await waitHidden(page);
@@ -552,6 +565,52 @@ for (const width of [1000, 1024, 1219]) {
         expect(c.height, c.name).toBeGreaterThanOrEqual(44 - 0.01);
       }
       expect(layout.pageWidth).toBe(width);
+      expect(layout.headScroll).toBeLessThanOrEqual(0);
+    });
+  });
+}
+
+/**
+ * Advance on a timer (decision 251) puts one more control in the bar, Pause. The row stays
+ * one row at each width held above, with a three-digit counter.
+ */
+for (const viewport of [
+  { width: 667, height: 375 },
+  { width: 734, height: 343 },
+  { width: 844, height: 390 },
+  { width: 1000, height: 768 },
+  { width: 1024, height: 768 },
+  // Here the section mark returns beside the counter, and at 1220 the address.
+  { width: 1120, height: 768 },
+  { width: 1219, height: 768 },
+  { width: 1220, height: 768 },
+  { width: 1280, height: 720 },
+]) {
+  test.describe(`presenting with a timer on a ${viewport.width}x${viewport.height} screen`, () => {
+    test.use({ viewport, hasTouch: viewport.width < 1000 });
+
+    test("the bar keeps one row of 44 px targets with Pause in it", async ({ page }) => {
+      await refuseFullscreen(page);
+      await ready(
+        page,
+        `/?advance=600#doc=${deflateRawSync(Buffer.from(LONG_DOC, "utf8")).toString("base64url")}`,
+      );
+      await expect(page.locator(".docwalk-statusbar")).toContainText(/(^|\D)120 slides/);
+      await startPresenting(page);
+      await page.keyboard.press("End");
+      await expect(bar(page).locator("strong")).toHaveText("120 / 120");
+      await showChrome(page);
+      const layout = await barLayout(page);
+      expect(layout.controls.map((c) => c.name)).toContain("Pause advancing");
+      expect(
+        new Set(layout.controls.map((c) => Math.round(c.top))).size,
+        JSON.stringify(layout.controls),
+      ).toBe(1);
+      for (const c of layout.controls) {
+        expect(c.width, c.name).toBeGreaterThanOrEqual(44 - 0.01);
+        expect(c.height, c.name).toBeGreaterThanOrEqual(44 - 0.01);
+      }
+      expect(layout.pageWidth).toBe(viewport.width);
       expect(layout.headScroll).toBeLessThanOrEqual(0);
     });
   });

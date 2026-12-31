@@ -5,6 +5,7 @@
  * directly, so the shell could change without touching those modules.
  */
 import { anchorTarget } from "../render/fragments";
+import { isLoadedImage } from "./focusTargets";
 import { slideText } from "./slideText";
 
 export interface SlideInfo {
@@ -49,6 +50,23 @@ export interface DeckController {
 export interface ClonedPage {
   info: SlideInfo;
   element: HTMLElement;
+  /** The deck's own page, to read what reaches it later (decision 278); never changed. */
+  source: HTMLElement;
+}
+
+/**
+ * On a copy's `<img>`: the deck shows this picture, and the value is the address it shows, after a
+ * `<picture>` or a `srcset` has chosen. An export puts that picture in its file, or says it did
+ * not (decisions 221 and 248). The deck's own page is asked, since a copy may not have loaded it
+ * yet.
+ */
+export const SHOWN_PICTURE = "data-docwalk-shown";
+
+function markShownPictures(page: HTMLElement, copy: HTMLElement): void {
+  const copies = copy.querySelectorAll("img");
+  page.querySelectorAll("img").forEach((img, i) => {
+    if (isLoadedImage(img)) copies[i]?.setAttribute(SHOWN_PICTURE, img.currentSrc);
+  });
 }
 
 /**
@@ -67,7 +85,9 @@ export function clonePages(controller: DeckController): ClonedPage[] {
   return controller.slides().map((info) => {
     const page = pages.get(info.address);
     if (!page) throw new Error(`Slide ${info.address} is not in the deck.`);
-    return { info, element: page.cloneNode(true) as HTMLElement };
+    const element = page.cloneNode(true) as HTMLElement;
+    markShownPictures(page, element);
+    return { info, element, source: page };
   });
 }
 

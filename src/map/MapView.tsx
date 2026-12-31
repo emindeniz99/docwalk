@@ -18,6 +18,7 @@ import {
   Tooltip,
 } from "react-aria-components";
 import { isTextEntry } from "../annotate/useAnnotationShortcuts";
+import { namingSection } from "../deck/documentText";
 import { FOCUS_ATTR } from "../deck/focusTargets";
 import { wireFocusTargets } from "../deck/focusWiring";
 import { TAP_SLOP } from "../deck/tapSlop";
@@ -26,6 +27,7 @@ import { m } from "../paraglide/messages.js";
 import { useLoadRemoteImages } from "../render/remoteImages";
 import { QuietTooltipTrigger } from "../shell/QuietTooltipTrigger";
 import type { Notice } from "../shell/useDocument";
+import { useFrameTone } from "../shell/slideTone";
 import { useExitEscape } from "../shell/useExitEscape";
 import type { Section, SectionPlan } from "../sectioning/sectionize";
 import {
@@ -107,6 +109,12 @@ export interface MapHandle {
   goTo: (sectionId: string) => void;
   /** Keyboard focus to the pane, so the route's keys work at once (decision 154). */
   focus: () => void;
+  /**
+   * The phone remote's laser (decision 256): a point of its pad, 0..1 across
+   * the pane and down it, or null when it goes off. It shows the map's dot and
+   * trail whether or not the map's own laser is on.
+   */
+  phoneLaser: (point: { x: number; y: number } | null) => void;
 }
 
 /** The presenter's control above the map (decisions 154 and 178): "Present the map", and Exit while presented. */
@@ -198,6 +206,11 @@ export interface MapViewProps {
    */
   presenting?: MapPresenting;
   /**
+   * Whether this browser's slide tone is switched on (decisions 209 and 257): while the
+   * map is presented, each new current frame plays it. A follow screen's map is given none.
+   */
+  tone?: boolean;
+  /**
    * What the app puts at the start of that bar: a phone's outline button, so
    * a narrow screen has one bar above the map, not two (decision 178).
    */
@@ -227,7 +240,10 @@ export interface MapViewProps {
    * app holds it, so the palette's "Reset map layout…" can open it.
    */
   resetOpen?: boolean;
-  /** The bar's "Reset layout" asks to open the dialog; its buttons ask to close it. */
+  /**
+   * The bar's "Reset layout" asks to open the dialog; its buttons ask to close it, and so does
+   * another document that arrives under it.
+   */
   onResetOpenChange?: (open: boolean) => void;
 }
 
@@ -315,7 +331,11 @@ function canScroll(el: Element, { x, y }: { x: number; y: number }): boolean {
   const style = getComputedStyle(el);
   if (x !== 0 && scrolls(style.overflowX)) {
     const max = el.scrollWidth - el.clientWidth;
-    if (x > 0 ? el.scrollLeft < max - 1 : el.scrollLeft > 0) return true;
+    // How far the box has scrolled from its left end. A right-to-left box starts at its
+    // right end, where scrollLeft is 0, and counts down to -max (decision 258).
+    const fromLeft = style.direction === "rtl" ? max + el.scrollLeft : el.scrollLeft;
+    // A pixel of room on either side: the sizes are rounded, the offset is not.
+    if (x > 0 ? fromLeft < max - 1 : fromLeft > 1) return true;
   }
   if (y !== 0 && scrolls(style.overflowY)) {
     const max = el.scrollHeight - el.clientHeight;
@@ -388,6 +408,8 @@ interface MapController {
   focus: () => void;
   /** A section the reader chose in the shell, or a remote's goto: its frame, with the move, whatever is current. */
   request: (sectionId: string) => void;
+  /** The phone remote's laser at this point of the pane, or off (decision 256). */
+  phoneLaser: (point: { x: number; y: number } | null) => void;
   /** The phone remote's Next or Previous (decision 152): the key's move, from wherever focus is. False when the map is not ready. */
   step: (direction: 1 | -1) => boolean;
   /** A follower's roam ends: the map goes to the presenter's section and follows it again (decision 150). */
@@ -515,6 +537,8 @@ function mountMap(
   onLaser: (on: boolean) => void,
   follow: { onRoam: (roaming: boolean) => void } | null,
   onArrange: (on: boolean) => void,
+  /** The current frame changed to the one at `index` of `total` frames (decision 257). */
+  onTurn: (index: number, total: number) => void,
   layout: {
     /** Stores the places for the map's frames `ids` after frame `id` moved, at once. */
     save: (id: string, places: ReadonlyMap<string, Place>, ids: ReadonlySet<string>) => void;
@@ -563,6 +587,8 @@ function mountMap(
   let navigated: HTMLElement | null = null;
   /** The laser's overlay while it is on (decision 149). */
   let laser: MapLaser | null = null;
+  /** The phone remote's overlay, its own, so neither laser hides the other's dot (256). */
+  let phone: MapLaser | null = null;
   /** The finger that points: one that came down alone while the laser is on. */
   let laserTouch: number | null = null;
   /** The last press pointed: its click is swallowed even if the laser went off before the release. */
@@ -743,6 +769,8 @@ function mountMap(
     return next;
   };
 
+  /** The current frame changed: its place among the map's frames, for the tone (decision 257). */
+  const turn = (id: string) => onTurn(order.indexOf(id), order.length);
   const titleOf = (id: string): string => mapSections.find((s) => s.id === id)?.title ?? "";
 
   /** Says the current frame's title and place, politely (decision 145). */
@@ -751,9 +779,16 @@ function mountMap(
     const place = placeOf(order, id);
     if (!place) return;
     const title = titleOf(id);
-    status.textContent = title
-      ? m.map_status({ title, index: place.index, count: place.count })
-      : m.map_status_untitled({ index: place.index, count: place.count });
+    if (!title) {
+      status.textContent = m.map_status_untitled({ index: place.index, count: place.count });
+      return;
+    }
+    status.replaceChildren(
+      ...namingSection(
+        (name) => m.map_status({ title: name, index: place.index, count: place.count }),
+        title,
+      ),
+    );
   };
 
   /**
@@ -797,7 +832,10 @@ function mountMap(
     if (currentFrame !== null) handle?.frames.get(currentFrame)?.removeAttribute("aria-current");
     currentFrame = id;
     handle?.frames.get(id)?.setAttribute("aria-current", "true");
-    if (changed && say) announce(id);
+    if (changed && say) {
+      announce(id);
+      turn(id);
+    }
     // A follower's map moves no deck: the presenter's section stays `deckCurrent` (decision 150).
     const section =
       report && !follow ? sectionForFrame(deckSections, mapSections, id, deckLevels) : null;
@@ -1349,9 +1387,10 @@ function mountMap(
   const onMouseDown = (event: MouseEvent) => {
     if (laser) event.preventDefault();
   };
-  // No long-press menu and no middle click on a link while pointing.
-  const onLaserHold = (event: MouseEvent) => {
-    if (laser) event.preventDefault();
+  // No long-press menu and no middle click on a link while pointing, nor while a press
+  // on a frame picks it up (decisions 149 and 158).
+  const onHold = (event: MouseEvent) => {
+    if (laser || arranging) event.preventDefault();
   };
 
   /**
@@ -1385,9 +1424,15 @@ function mountMap(
       const place = placeOf(order, id);
       if (rect && place) {
         const title = titleOf(id) || m.map_status_untitled(place);
-        status.textContent = burstMoved
-          ? m.map_frame_moved({ title, x: rect.x, y: rect.y })
-          : m.map_frame_no_room({ title });
+        status.replaceChildren(
+          ...namingSection(
+            (name) =>
+              burstMoved
+                ? m.map_frame_moved({ title: name, x: rect.x, y: rect.y })
+                : m.map_frame_no_room({ title: name }),
+            title,
+          ),
+        );
       }
       burstMoved = false;
     }, SAY_MOVE_DELAY_MS);
@@ -1531,8 +1576,8 @@ function mountMap(
   pane.addEventListener("pointermove", onLaserMove);
   pane.addEventListener("pointerleave", onPointerLeave);
   pane.addEventListener("mousedown", onMouseDown);
-  pane.addEventListener("contextmenu", onLaserHold);
-  pane.addEventListener("auxclick", onLaserHold, { capture: true });
+  pane.addEventListener("contextmenu", onHold);
+  pane.addEventListener("auxclick", onHold, { capture: true });
   // Back online: a diagram whose code did not load may load now (decision 148).
   const onOnline = () => {
     handle?.retryFailed();
@@ -1574,6 +1619,7 @@ function mountMap(
       });
       handle = current;
       // The current frame stays current across an edit while it is on the map.
+      const before = currentFrame;
       let jump: string | null = null;
       if (camera) {
         let kept =
@@ -1588,7 +1634,11 @@ function mountMap(
           jump = followed;
         }
         currentFrame = null;
-        if (kept !== null) mark(kept, { say: false, report: false });
+        if (kept !== null) {
+          mark(kept, { say: false, report: false });
+          // A rebuild that keeps the frame is no change; one that loses it is (decision 257).
+          if (before !== null && kept !== before) turn(kept);
+        }
       }
       // Placed and shown at once from the heights the frames have now (decision 144):
       // never the previous render's, and never waiting on a slow image or chunk.
@@ -1629,6 +1679,14 @@ function mountMap(
     focus() {
       pane.focus({ preventScroll: true });
     },
+    phoneLaser(point) {
+      if (!point) {
+        phone?.hide();
+        return;
+      }
+      phone ??= createMapLaser(pane);
+      phone.point(point.x * pane.clientWidth, point.y * pane.clientHeight);
+    },
     request(sectionId) {
       // Nothing else moves during a drag (decision 158): the frame goes back first.
       cancelFrameDrag();
@@ -1644,11 +1702,11 @@ function mountMap(
       const to =
         direction === 1 ? nextFrame(order, currentFrame) : previousFrame(order, currentFrame);
       if (to === null) return false;
-      // As a slide change closes them on the slides, which Next on the last slide is not;
-      // a diagram view stays (decision 152).
+      // As a slide change closes it on the slides, which Next on the last slide is not
+      // (decisions 152 and 254).
       if (to !== currentFrame) {
         const focused = document.activeElement;
-        focusWiring.closeContent();
+        focusWiring.close();
         // A closing view hands focus back to its block, and the focus rule would make that
         // block's frame current again once the step has moved on: the step's frame wins.
         const returned = document.activeElement;
@@ -1774,11 +1832,13 @@ function mountMap(
       pane.removeEventListener("pointermove", onLaserMove);
       pane.removeEventListener("pointerleave", onPointerLeave);
       pane.removeEventListener("mousedown", onMouseDown);
-      pane.removeEventListener("contextmenu", onLaserHold);
-      pane.removeEventListener("auxclick", onLaserHold, { capture: true });
+      pane.removeEventListener("contextmenu", onHold);
+      pane.removeEventListener("auxclick", onHold, { capture: true });
       window.removeEventListener("online", onOnline);
       laser?.dispose();
       laser = null;
+      phone?.dispose();
+      phone = null;
       clearTimeout(pannedTimer);
     },
   };
@@ -1819,12 +1879,15 @@ const noLayoutKey = (drawn: string | null): LayoutAt => ({
 });
 
 /**
- * Starts `act` once the key's read has landed, in the order asked; with no key, nothing runs.
- * It does not wait for the `act` before it: IndexedDB runs them in order by itself, and a page
- * that closes right after a burst of arrow keys must have handed over every write (158).
+ * Starts `act` on `key` once the key's read has landed, in the order asked; with no key, nothing
+ * runs. It does not wait for the `act` before it: IndexedDB runs them in order by itself, and a
+ * page that closes right after a burst of arrow keys must have handed over every write (158).
  */
-function enqueueLayout(at: LayoutAt, act: (store: LayoutStore, key: string) => Promise<void>) {
-  const { key } = at;
+function enqueueLayout(
+  at: LayoutAt,
+  act: (store: LayoutStore, key: string) => Promise<void>,
+  key = at.key,
+) {
   if (key === null) return;
   at.queue = at.queue.then((store) => {
     // The store reports its own failures and never rejects; anything else is a bug, shown.
@@ -1833,12 +1896,15 @@ function enqueueLayout(at: LayoutAt, act: (store: LayoutStore, key: string) => P
   });
 }
 
-/** This page's reset: the record goes, after the read, and the read brings back none of it. */
+/**
+ * This page's reset: the record of the places drawn goes, after the read, and the read brings
+ * back none of it. While the next document's key is worked out, that is still the one before.
+ */
 function clearLayoutAt(at: LayoutAt) {
   at.moved.clear();
   at.latest = null;
   at.cleared = true;
-  enqueueLayout(at, (store, key) => store.clear(key));
+  enqueueLayout(at, (store, key) => store.clear(key), at.drawn);
 }
 
 /**
@@ -1921,6 +1987,7 @@ export default function MapView({
   follow = false,
   presenting,
   barStart,
+  tone = false,
   layoutKey = null,
   layoutUnidentified = false,
   arrange = false,
@@ -1944,6 +2011,8 @@ export default function MapView({
   );
   const askLaser = useEffectEvent((on: boolean) => onLaserChange?.(on));
   const askArrange = useEffectEvent((on: boolean) => onArrangeChange?.(on));
+  const frameTone = useFrameTone(tone && (presenting?.on ?? false));
+  const reportTurn = useEffectEvent((index: number, total: number) => frameTone(index, total));
   // Frames at a stored place (decision 158): the bar's Reset shows while there are any.
   const [moved, setMoved] = useState(0);
   const reportMoved = useEffectEvent((count: number) => {
@@ -1956,6 +2025,7 @@ export default function MapView({
       step: (direction) => controller.current?.step(direction) ?? false,
       goTo: (sectionId) => controller.current?.request(sectionId),
       focus: () => controller.current?.focus(),
+      phoneLaser: (point) => controller.current?.phoneLaser(point),
     }),
     [],
   );
@@ -1985,7 +2055,7 @@ export default function MapView({
     },
     [],
   );
-  /** A confirmed reset, until the dialog has closed and the pane has focus. */
+  /** The reset dialog confirmed, or dropped, until it has closed and the pane has focus. */
   const focusAfterReset = useRef(false);
   /** Confirmed in the dialog: every frame back in the column, and the record deleted (decision 158). */
   const resetLayout = () => {
@@ -1993,10 +2063,20 @@ export default function MapView({
     focusAfterReset.current = true;
     clearLayoutAt((layoutAt.current ??= noLayoutKey(null)));
   };
-  // After a confirmed reset the bar's Reset that opened the dialog has gone, so the dialog cannot
-  // give focus back to it: the pane takes it, so the keys still reach the map. In a passive effect
-  // once the dialog has closed, after React Aria's modal has let go of the page's `inert` (as
-  // usePresenting). A Cancel leaves focus to the dialog, which gives it back to its button.
+  /**
+   * The open reset dialog asks about the document it was opened for, so another one closes it:
+   * a confirm would delete a record the reader was not asked about (decision 158).
+   */
+  const dropReset = useEffectEvent(() => {
+    if (!resetOpen) return;
+    focusAfterReset.current = true;
+    onResetOpenChange?.(false);
+  });
+  // After a confirmed or dropped reset the bar's Reset that opened the dialog has gone, so the
+  // dialog cannot give focus back to it: the pane takes it, so the keys still reach the map. In a
+  // passive effect once the dialog has closed, after React Aria's modal has let go of the page's
+  // `inert` (as usePresenting). A Cancel leaves focus to the dialog, which gives it back to its
+  // button.
   useEffect(() => {
     if (resetOpen || !focusAfterReset.current) return;
     focusAfterReset.current = false;
@@ -2020,6 +2100,7 @@ export default function MapView({
       (on) => askLaser(on),
       follow ? { onRoam: setRoaming } : null,
       (on) => askArrange(on),
+      (index, total) => reportTurn(index, total),
       { save: saveLayout, moved: (count) => reportMoved(count) },
     );
     controller.current = map;
@@ -2066,6 +2147,7 @@ export default function MapView({
         layoutAt.current = { ...noLayoutKey(last.key), queue: last.queue };
       return;
     }
+    if (last !== null && last.drawn !== null && last.drawn !== layoutKey) dropReset();
     let at: LayoutAt = { ...noLayoutKey(layoutKey), key: layoutKey };
     if (last !== null && (last.key === null || last.key === layoutKey)) {
       // This page's moves and reset carry over to the key, to merge with its read.

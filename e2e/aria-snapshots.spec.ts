@@ -13,8 +13,8 @@ import { docLink, ready, SHORT_DOC } from "./helpers";
  * template as a subsequence, so each one names what the three engines agree
  * on and leaves out what they do not:
  * - the shortcut hint in the palette button reads "Ctrl+K" on Chromium and
- *   Firefox and "K" on WebKit, whose Desktop Safari profile counts as a Mac
- *   and draws the command glyph as an aria-hidden icon (src/shell/ModShortcut.tsx);
+ *   Firefox and "Command K" on WebKit, whose Desktop Safari profile counts as
+ *   a Mac and draws the command glyph as an icon (src/shell/ModShortcut.tsx);
  * - the Files panel and the workspace commands are missing on WebKit, which
  *   refuses the origin private file system in a throwaway context;
  * - "Open local folder…" exists only where the File System Access API does

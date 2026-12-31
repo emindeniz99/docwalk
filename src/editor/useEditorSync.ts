@@ -4,6 +4,7 @@ import type { Locale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
 import type { SectionPlan } from "../sectioning/sectionize";
 import type { View } from "../shell/view";
+import { parseViewerUrl } from "../url/state";
 import type { EditorDiagnostic } from "./types";
 
 /**
@@ -98,6 +99,26 @@ export function useEditorSync({
   const onBrowse = useCallback(() => {
     if (cursor.current) cursor.current.browsed = true;
   }, []);
+
+  // A link on a slide and an address typed or gone Back to are the reader's choice too (decision
+  // 272). Without this a deck rebuilt after they asked went to the cursor instead. The outline and
+  // the palette call `onBrowse` themselves.
+  useEffect(() => {
+    const onAddress = () => {
+      if (parseViewerUrl(new URL(window.location.href)).address !== null) onBrowse();
+    };
+    const onClick = (event: MouseEvent) => {
+      if ((event.target as Element).closest?.('.reveal a[href^="#"]')) onBrowse();
+    };
+    window.addEventListener("hashchange", onAddress);
+    window.addEventListener("popstate", onAddress);
+    window.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("hashchange", onAddress);
+      window.removeEventListener("popstate", onAddress);
+      window.removeEventListener("click", onClick, true);
+    };
+  }, [onBrowse]);
 
   return { diagnostics, onCursorLine, onBrowse };
 }

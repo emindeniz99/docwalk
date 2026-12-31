@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { applyAccepted, formatAcceptList, parseAcceptList, type Accepted } from "./accept.ts";
 import { parseArgs, USAGE, type Options } from "./args.ts";
 import { CheckError, MAX_DOCUMENT_BYTES, startChecker, type Checker } from "./render.ts";
 import { exitCode, formatGithub, formatJson, formatText, type FileResult } from "./report.ts";
@@ -9,14 +10,26 @@ import { exitCode, formatGithub, formatJson, formatText, type FileResult } from 
 
 const FORMATTERS = { text: formatText, json: formatJson, github: formatGithub };
 
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** The list at `path`; a missing or malformed one is a broken run, never an empty list. */
+function readAccepted(path: string): Accepted[] {
+  try {
+    return parseAcceptList(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new CheckError(`cannot use ${path} as a list of accepted findings: ${reason(error)}`);
+  }
+}
+
 async function run(options: Options): Promise<number> {
+  // Before the browser starts, so that a bad list fails at once.
+  let accepted = options.accept === undefined ? null : readAccepted(options.accept);
   const documents = options.files.map((file) => {
     let bytes: Buffer;
     try {
       bytes = readFileSync(file);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new CheckError(`cannot read ${file}: ${reason}`);
+      throw new CheckError(`cannot read ${file}: ${reason(error)}`);
     }
     if (bytes.byteLength > MAX_DOCUMENT_BYTES) {
       throw new CheckError(`${file} is larger than docwalk's 2 MB document limit`);
@@ -55,8 +68,19 @@ async function run(options: Options): Promise<number> {
   } finally {
     await checker?.close();
   }
-  process.stdout.write(FORMATTERS[options.format](results));
-  return exitCode(results, options);
+  if (options.writeAccept !== undefined) {
+    // What was found now is what the list accepts, so the report shows it as accepted.
+    const list = formatAcceptList(results);
+    try {
+      writeFileSync(options.writeAccept, list);
+    } catch (error) {
+      throw new CheckError(`cannot write ${options.writeAccept}: ${reason(error)}`);
+    }
+    accepted = parseAcceptList(list);
+  }
+  const report = accepted === null ? results : applyAccepted(results, accepted);
+  process.stdout.write(FORMATTERS[options.format](report));
+  return exitCode(report, options);
 }
 
 const parsed = parseArgs(process.argv.slice(2));
@@ -69,8 +93,7 @@ if (parsed.kind === "help") {
   try {
     process.exitCode = await run(parsed.options);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`docwalk-check: ${message}\n`);
+    process.stderr.write(`docwalk-check: ${reason(error)}\n`);
     process.exitCode = 2;
   }
 }

@@ -21,6 +21,8 @@ import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import "../editor.css";
 import "./monaco.css";
+import { frontMatter } from "../../sectioning/frontMatter";
+import { rightToLeftLines } from "../direction";
 import {
   announceDiagnostics,
   clampLine,
@@ -76,6 +78,35 @@ function setMarkers(model: monaco.ITextModel, groups: readonly LineNotes[]) {
       startColumn: 1,
       endLineNumber: g.line,
       endColumn: model.getLineMaxColumn(g.line),
+    })),
+  );
+}
+
+/** Mutes the front matter (decision 217), which the grammar reads as Markdown; editor.css has the class. */
+function muteFrontMatter(model: monaco.ITextModel, muted: monaco.IEditorDecorationsCollection) {
+  const fenced = model.getLineContent(1).startsWith("---");
+  const end = fenced ? (frontMatter(model.getValue())?.end ?? 0) : 0;
+  muted.set(
+    end === 0
+      ? []
+      : [
+          {
+            range: new Range(1, 1, model.getPositionAt(end - 1).lineNumber, 1),
+            options: { isWholeLine: true, inlineClassName: "dw-front-matter" },
+          },
+        ],
+  );
+}
+
+/**
+ * Each line in the direction of its own text (decision 267). Monaco reads none from the text, so
+ * it gets a decoration on each line that is read from the right.
+ */
+function directLines(model: monaco.ITextModel, directed: monaco.IEditorDecorationsCollection) {
+  directed.set(
+    rightToLeftLines(model.getLinesContent()).map((line) => ({
+      range: new Range(line, 1, line, 1),
+      options: { isWholeLine: true, textDirection: monaco.TextDirection.RTL },
     })),
   );
 }
@@ -178,6 +209,10 @@ export function MonacoEditor({
     editorRef.current = editor;
     notesRef.current = editor.createDecorationsCollection();
     revealRef.current = editor.createDecorationsCollection();
+    const muted = editor.createDecorationsCollection();
+    muteFrontMatter(model, muted);
+    const directed = editor.createDecorationsCollection();
+    directLines(model, directed);
     // The shell can pass the line to start on (an editor switch keeps the
     // viewer's place); like a reveal, it lands in the middle of the pane. This
     // runs before the cursor listener exists: the shell passed the line in, so
@@ -190,6 +225,8 @@ export function MonacoEditor({
     }
 
     const content = editor.onDidChangeModelContent(() => {
+      muteFrontMatter(model, muted);
+      directLines(model, directed);
       // Monaco's markers stay where they were set; move them to the lines the
       // note decorations tracked through the edit, so F8 and hovers stay true.
       const groups = groupsRef.current;

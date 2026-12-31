@@ -47,11 +47,17 @@ over. It is the window's own clock in `sessionStorage`, apart from the
 Elapsed clock that reads the bridge's `startedAt` (80). Code: `Countdown`,
 `src/presenter/pacing.ts`.
 
+**Dark slides**: the white slide shown inverted on screen, with pictures in
+their own colours, while presenting or following. Off by default; the switch
+is this browser's (273). A filter, not a second theme. Code: `useDarkSlides`,
+`data-dim`.
+
 **Diagnostic**: a visible warning that content does not fit or cannot be
 rendered. docwalk shows one instead of clipping or shrinking (19).
 
 **Diagram focus**: the mode a click on a Mermaid diagram opens: fit, zoom,
-pan, reset, fullscreen, pen and laser (3, 28, 29).
+pan, reset, fullscreen, pen and laser (3, 28, 29), and a list of the
+diagram's links (253).
 
 **Diagram tour**: stepping through a diagram's nodes in the diagram focus
 view. The steps form a path, the last one current; it belongs to the open
@@ -112,7 +118,8 @@ or the arrow keys). Only moved frames have a place; a moved frame leaves its
 slot in the column empty, and a frame that would cover an earlier one sits
 below it. It lives in this browser's IndexedDB (`docwalk-map`) under the
 document key comments use, and never reaches the Markdown, the link, the
-room or an export. Reset layout puts every frame back (158). Code:
+room or an export. It follows a workspace file through a rename or move (260).
+Reset layout puts every frame back (158). Code:
 `placeFrames`, `src/map/savedLayout.ts`, `layoutStore.ts`.
 
 **Line mark**: the fill and bar on a code line that the viewer clicked in a
@@ -188,8 +195,9 @@ document's slides, kept in this browser's IndexedDB under the document
 identity comments use and the slide address. A slide shows them again only while its text is the text
 they were drawn on. Exports draw them unless the Export menu's Include
 marks is off; Delete saved marks, in More actions or the palette, removes
-them. They never reach the Markdown (105). Code: `src/annotate/savedMarks.ts`,
-`marksStore.ts`.
+them. They never reach the Markdown (105). They follow a workspace file
+through a rename or move in docwalk and go when it is deleted (277). Code:
+`src/annotate/savedMarks.ts`, `marksStore.ts`.
 
 **Section**: the part of the AST between two slide starts at the base level.
 One section yields one or more **slides**. Its id comes from the heading
@@ -202,6 +210,12 @@ going back from the first stays there. Viewer state in the link as
 `?loop=on` (241). Never "cycle" or "repeat". Code: `loop` in `Deck` and
 `ViewerUrlState`.
 
+**Advance on a timer**: while presenting, each slide stays a chosen number
+of seconds and the next one follows, until the last slide (or round, with
+the loop on). Viewer state in the link as `?advance=<seconds>` (251). The
+control that holds it is **Pause**, and **Resume** lets it go on. Never
+"auto-play". Code: `advance` in `ViewerUrlState`, `useAutoAdvance`.
+
 **Section progress mark**: "Section 3 of 8" in the presenting bar, numbered
 as on the agenda: it counts the chosen sections, never pages, and hides with
 the bar. On by default; the switch is this browser's (183). On a landscape
@@ -213,7 +227,8 @@ words stay for screen readers (188, 194). Code: `sectionProgress`,
 the link as `?sections=<id>,<id>`. With none, or with every section
 picked, the deck shows the whole document. The deck and what reads it
 (outline, palette, overview, presenter list, exports) hold the picked
-sections only; document mode and the editor keep the whole file (100).
+sections only; document mode and the editor keep the whole file (100). A
+share link can carry the choice (271).
 Code: `applySelection`, `SectionPicker`.
 
 **Sketch**: a Mermaid diagram converted into an editable Excalidraw drawing
@@ -226,13 +241,19 @@ to and import from (55). The share link carries the same JSON.
 **Slide**: one screen in presentation mode, addressed as `<section-id>/<n>`
 (21).
 
+**Slide fade**: a blank of the slide's colour that clears from each new
+slide in 200 ms while presenting or following; the slide itself changes at
+once. Off by default; the switch is this browser's (274). Code:
+`useSlideFade`.
+
 **Slide overview**: the grid of every slide's thumbnail, opened with O or
 the grid button; Enter jumps to a slide. It replaces reveal.js's own
 overview. Code: `SlideOverview`.
 
-**Slide tone**: the soft tone on each slide change while presenting, higher
-the further the slide is in the deck. Off by default; the switch is this
-browser's (209). Code: `useSlideTone`, `toneHz`.
+**Slide tone**: the soft tone on each slide change while presenting, and on
+each change of frame while the map is presented (257), higher the further the
+slide or frame is along. Off by default; the switch is this browser's (209).
+Code: `useSlideTone`, `useFrameTone`, `toneHz`.
 
 **Speaker note**: an HTML comment in a section, shown in the presenter
 window under the current slide of that section. Tool directives such as
@@ -255,7 +276,7 @@ the paginated page that holds the words. Diagrams and speaker notes are not
 searched (81). Code: `SlideInfo.text`, `searchText`.
 
 **Title slide**: a slide for a heading above the base level that has its own
-content (15).
+content (15). A comment alone is not content (275).
 
 **Wake lock**: the browser's Screen Wake Lock, held while presenting and
 while the presenter window is open, so the screen does not dim. It fails
@@ -282,7 +303,8 @@ edit one of them cannot write (the file is gone, or other text is on disk) is
 pasted text, an edited file or an edited link. Each has a record of its own
 in `localStorage` (237). The Drafts section of the sidebar lists the ones
 other than the open one. An opened file that nobody edited has a draft too,
-until its page opens another document; its text is on the disk.
+until its page opens another document; its text is on the disk. An agent that
+rewrites its own text goes on in one draft (276).
 
 ## Turkish UI terms
 
@@ -335,6 +357,7 @@ Add a row here before introducing a new one.
 | sketch                      | çizim                       |                                            |
 | laser                       | lazer                       |                                            |
 | loop                        | döngü                       | "sunum döngüsü" for the switch (241)       |
+| advance on a timer          | otomatik ilerleme           | "sn'de bir" for the chosen time (251)      |
 | whiteboard                  | beyaz tahta                 |                                            |
 | rectangle, ellipse          | dikdörtgen, elips           | drawing tools                              |
 | highlighter, line           | vurgulayıcı, çizgi          | drawing tools; "çizim" is a sketch         |

@@ -13,6 +13,15 @@ export function onPartFailure(tell: (message: string) => void): () => void {
 }
 
 /**
+ * The same notice for code a part fetches by itself (the exporters'). False when there is no app
+ * to show it, so the caller says it in its own place.
+ */
+export function tellPartFailed(message: string): boolean {
+  tellApp?.(message);
+  return tellApp !== null;
+}
+
+/**
  * Loads the page again, the lost code included: WebKit keeps a script that failed in its memory
  * cache and a plain reload asks for nothing, so each preloaded script is fetched anew first.
  */

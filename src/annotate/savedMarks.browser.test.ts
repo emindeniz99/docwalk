@@ -1,11 +1,14 @@
+import { act, createElement as h } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { createAnnotationLayer } from "./layer";
-import { openMarksStore } from "./marksStore";
+import { MARKS_DB, openMarksStore, pageMarksStore } from "./marksStore";
 import type { MarkEvent } from "./mirrorTypes";
 import { loadMarks, marksSaver, readSlides, type MarksStore, type StoredSlide } from "./savedMarks";
 import type { AnnotationLayer } from "./types";
+import { useSavedMarks } from "./useSavedMarks";
 import { deleteEveryMark } from "./useSavedMarksLayer";
 
 /**
@@ -14,6 +17,8 @@ import { deleteEveryMark } from "./useSavedMarksLayer";
  * surfaces are destroyed, the store is opened again on a new connection, and
  * a new layer draws what it reads back.
  */
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const DOC = "sha256:browser-test";
 /** The fingerprint of each slide's text, as markKeys would compute it. */
@@ -384,5 +389,73 @@ describe("the IndexedDB store", () => {
     expect(shown(page.host)).toHaveLength(0);
     expect(document.querySelector("img")).toBeNull();
     expect((globalThis as { pwned?: boolean }).pwned).toBeUndefined();
+  });
+});
+
+describe("the open document's marks", () => {
+  test("a file deleted while a folder deck was open does not hand its marks to a new one", async () => {
+    // The deck has no identity, so the file's marks were never replaced in memory: without a
+    // fresh read, a later file of the same name showed the deleted one's (decision 277).
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    let api: ReturnType<typeof useSavedMarks> | null = null;
+    function Harness(props: { documentKey: string | null; documentId: number }) {
+      api = useSavedMarks({
+        ...props,
+        unidentified: props.documentKey === null,
+        enabled: true,
+        setNotice: () => {},
+      });
+      return null;
+    }
+    const open = (documentKey: string | null, documentId: number) =>
+      act(() => root.render(h(Harness, { documentKey, documentId })));
+    const key = `workspace:opfs:${crypto.randomUUID()}.md`;
+
+    open(key, 1);
+    await vi.waitFor(() => expect(api!.marks?.doc).toBe(key));
+    act(
+      () => void api!.marks!.put("a/1", "aa", [{ tool: "pen", color: "primary", points: [1, 1] }]),
+    );
+    await api!.marks!.settled();
+    open(null, 2);
+    await (await pageMarksStore()).clear(key);
+    open(key, 3);
+    await vi.waitFor(() => expect(api!.marks?.doc).toBe(key));
+    expect(api!.count).toBe(0);
+    act(() => root.unmount());
+  });
+
+  // Another tab that deletes the database closes this page's connection to it.
+  test("the open document and the next one save marks after the database was deleted", async () => {
+    const root = createRoot(document.createElement("div"));
+    let api: ReturnType<typeof useSavedMarks> | null = null;
+    const setNotice = vi.fn<() => void>();
+    function Harness(props: { documentKey: string; documentId: number }) {
+      api = useSavedMarks({ ...props, unidentified: false, enabled: true, setNotice });
+      return null;
+    }
+    const mark = async (documentKey: string, documentId: number) => {
+      act(() => root.render(h(Harness, { documentKey, documentId })));
+      await vi.waitFor(() => expect(api!.marks?.doc).toBe(documentKey));
+      act(
+        () =>
+          void api!.marks!.put("a/1", "aa", [{ tool: "pen", color: "primary", points: [1, 1] }]),
+      );
+      await api!.marks!.settled();
+      expect(await (await openMarksStore()).load(documentKey)).toHaveLength(1);
+    };
+    const [open, next] = [crypto.randomUUID(), crypto.randomUUID()];
+    await mark(open, 1);
+    await new Promise((resolve, reject) => {
+      const gone = indexedDB.deleteDatabase(MARKS_DB);
+      gone.addEventListener("success", resolve);
+      gone.addEventListener("error", reject);
+    });
+    await mark(open, 1);
+    await mark(next, 2);
+    expect(setNotice).not.toHaveBeenCalled();
+    act(() => root.unmount());
   });
 });

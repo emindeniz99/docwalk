@@ -203,3 +203,32 @@ test("a follower that joins late gets the presenter's current path, and one that
   await expect(rings(follower)).toHaveCount(0, { timeout: 20_000 });
   await expect(view(follower)).toBeVisible();
 });
+
+/*
+ * Decision 254: a phone remote that turned the slide under an open diagram view left
+ * that view open on the presenter's screen and on every follower's.
+ */
+test("a phone that turns the slide closes the diagram view on the presenter and the follower", async ({
+  context,
+}) => {
+  await fakeRelay(context);
+  const { presenter, followUrl } = await openPresenterRoom(context);
+  await presenter.getByRole("button", { name: "More actions" }).click();
+  await presenter.getByRole("menuitem", { name: "Remote and followers…" }).click();
+  const dialog = presenter.getByRole("dialog", { name: "Remote control" });
+  const remoteUrl = await dialog.getByRole("textbox", { name: "Phone remote link" }).inputValue();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  const follower = await openFollower(context, followUrl);
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await phone.goto(remoteUrl);
+  await expect(phone.getByRole("status").getByText("Connected")).toBeVisible();
+  await openDiagram(presenter, follower);
+
+  await phone.getByRole("button", { name: "Previous" }).click();
+
+  await expect(presenter.locator(".docwalk-preview-head strong")).toHaveText(`2 / ${SLIDES}`);
+  await expect(follower.locator(".docwalk-preview-head strong")).toHaveText(`2 / ${SLIDES}`);
+  await expect(view(presenter)).toHaveCount(0);
+  await expect(view(follower)).toHaveCount(0);
+});

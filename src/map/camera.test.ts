@@ -213,6 +213,51 @@ describe("clamp", () => {
   });
 });
 
+describe("zoomed out past the column (decision 258)", () => {
+  // Zoomed out by hand until the column is narrower than the pane, a map left where the
+  // pointer put it could hang half past an edge. It is centred on each axis it fits.
+  const long = { width: FRAME_WIDTH, height: 5000 };
+  const short = { width: FRAME_WIDTH, height: 720 };
+
+  test("a pan centres a column narrower than the pane across, and still pans a longer one down", () => {
+    const c = pan({ x: 900, y: -700, scale: 0.5 }, 0, 0, long, PANE);
+    expect(c).toEqual({ x: (PANE.width - 640) / 2, y: -700, scale: 0.5 });
+    expect(pan(c, 300, -100, long, PANE)).toEqual({ x: c.x, y: -800, scale: 0.5 });
+  });
+
+  test("a column shorter than the pane too is centred both ways, and a zoom keeps it there", () => {
+    const low = { width: 1000, height: 400 };
+    const centred = { x: (low.width - 640) / 2, y: (low.height - 360) / 2, scale: 0.5 };
+    expect(pan({ x: -400, y: 700, scale: 0.5 }, 5, 5, short, low)).toEqual(centred);
+    // A zoom around a corner of the pane: the corner does not pull the column off.
+    const out = zoomAt(centred, 0.99, { x: 0, y: 0 }, short, low);
+    expect(out.x).toBeCloseTo((low.width - 633.6) / 2, 9);
+    expect(out.y).toBeCloseTo((low.height - 356.4) / 2, 9);
+    const fingers = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+    ] as const;
+    const narrower = [
+      { x: 0, y: 0 },
+      { x: 98, y: 0 },
+    ] as const;
+    expect(pinch(centred, fingers, narrower, short, low).x).toBeCloseTo(
+      (low.width - 1280 * 0.49) / 2,
+      9,
+    );
+  });
+
+  test("at the column's reading scale a pan leaves it where the hand put it", () => {
+    const wide = { width: 2000, height: 800 };
+    expect(pan({ x: 0, y: 0, scale: 1 }, 1e6, 0, long, wide).x).toBe(wide.width - OVERLAP);
+  });
+
+  test("clamp alone centres nothing, so a dropped frame or a settling height moves no camera", () => {
+    const c = { x: 900, y: 100, scale: 0.5 };
+    expect(clamp(c, long, PANE)).toEqual(c);
+  });
+});
+
 describe("pan", () => {
   test("the map moves by the pixels given", () => {
     expect(pan(MIDDLE, 30, -40, BIG, PANE)).toEqual({ x: -1970, y: -1540, scale: 0.5 });

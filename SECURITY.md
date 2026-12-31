@@ -43,9 +43,10 @@ protects:
   and `frame-ancestors 'none'`. A static host gets the same policy from a
   `<meta>` tag, which cannot forbid framing.
 - **The viewer's privacy.** Remote images load only on a click or with the
-  "Always load remote images" setting. A `?src=` link to a host other than
-  GitHub's raw and gist hosts asks before fetching. docwalk sends no
-  analytics or telemetry.
+  "Always load remote images" setting. An address the viewer clicked stays
+  allowed until the page is reloaded, in memory only (decision 268). A
+  `?src=` link to a host other than GitHub's raw and gist hosts asks before
+  fetching. docwalk sends no analytics or telemetry.
 - **GitHub credentials.** A pasted token lives in `sessionStorage` for one
   tab. Sign-in uses a GitHub App with read access to the repositories the
   user picks, PKCE and a fixed redirect URI. The Worker exchanges codes,

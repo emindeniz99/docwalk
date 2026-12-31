@@ -10,6 +10,8 @@
  */
 import type { DocumentSource } from "../inputs/types";
 import { m } from "../paraglide/messages.js";
+import type { LevelOption } from "../sectioning/sectionize";
+import { formatViewerUrl } from "../url/state";
 import { COMMENTS_PARAM, DOC_HASH_PREFIX, encodeDoc } from "./fragment";
 import { FRAGMENT_MAX_CHARS, FRAGMENT_WARN_CHARS, type ShareLink } from "./types";
 
@@ -28,6 +30,16 @@ interface ShareLinkInput {
    * the deletions a link carries (decision 95) never cost it its comments.
    */
   comments?: string | readonly string[] | null;
+  /**
+   * The chosen sections (decision 271), written as `?sections=` within that
+   * parameter's limits. Left out or `null` for the whole deck.
+   */
+  sections?: readonly string[] | null;
+  /**
+   * The reader's slide level, carried only beside `sections`: section ids come
+   * from the headings the level splits on. `auto` is the recipient's default.
+   */
+  level?: LevelOption;
 }
 
 // Message functions: a link's text is read in the UI language when the link is built.
@@ -92,8 +104,19 @@ export async function buildShareLink({
   markdown,
   base,
   comments = null,
+  sections = null,
+  level = "auto",
 }: ShareLinkInput): Promise<ShareLinkResult> {
   const root = appRoot(base);
+  const choose = (url: URL) =>
+    sections === null
+      ? url
+      : formatViewerUrl(url, {
+          sections: [...sections],
+          ...(level === "auto" || level === null
+            ? {}
+            : { level: typeof level === "number" ? level : [...level] }),
+        });
   // Comments ride in the fragment, which never reaches a server, and only
   // while the whole link stays under the cap.
   const withComments = (url: string, separator: string) => {
@@ -105,12 +128,13 @@ export async function buildShareLink({
     return { url, commentsDropped: options.length > 0 };
   };
   if (source.kind === "url" || source.kind === "repo") {
-    const { url, warning } = sourceLink(root, source);
+    const { url: file, warning } = sourceLink(root, source);
+    const url = choose(new URL(file)).href;
     return { ok: true, link: { kind: "source", warning, ...withComments(url, "#") } };
   }
   // Slides of a folder deck start at a level its text alone does not give (decision 215).
   if (source.kind === "folder-deck") root.searchParams.set("level", source.levels.join(","));
-  const docUrl = `${root.href}${DOC_HASH_PREFIX}${await encodeDoc(markdown)}`;
+  const docUrl = `${choose(root).href}${DOC_HASH_PREFIX}${await encodeDoc(markdown)}`;
   if (docUrl.length > FRAGMENT_MAX_CHARS) return { ok: false, message: TOO_LONG_MESSAGE() };
   const { url, commentsDropped } = withComments(docUrl, "&");
   const warning = url.length > FRAGMENT_WARN_CHARS ? LONG_LINK_WARNING() : null;

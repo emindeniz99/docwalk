@@ -7,6 +7,7 @@ import "../styles.css";
 import { ExportMenu, STATUS_FADE_MS, type ExportMenuProps } from "./ExportMenu";
 import { downloadBlob } from "./download";
 import { exportHtml as buildHtml } from "./html";
+import { exportPng } from "./png";
 import { exportPptx } from "./pptx";
 import type { ExportOptions } from "./types";
 
@@ -16,6 +17,7 @@ vi.mock("./html", () => ({
   exportHtml: vi.fn<() => Promise<Blob>>(async () => new Blob(["<!doctype html>"])),
 }));
 vi.mock("./pptx", () => ({ exportPptx: vi.fn<typeof exportPptx>() }));
+vi.mock("./png", () => ({ exportPng: vi.fn<typeof exportPng>() }));
 vi.mock("./download", () => ({ downloadBlob: vi.fn<() => void>() }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -90,6 +92,28 @@ describe("export status on a phone", () => {
     expect(box.left).toBeGreaterThanOrEqual(0);
     expect(box.right).toBeLessThanOrEqual(window.innerWidth);
     expect(status.scrollWidth).toBeLessThanOrEqual(status.clientWidth);
+  });
+
+  test("what a file lacks is said in full, both reasons together, and stays (decision 221)", async () => {
+    // Exporting again brings a late font and never a picture the format does not carry: the
+    // reader needs both sentences, and on a phone the pill is at its longest here.
+    vi.mocked(buildHtml).mockImplementationOnce(async (given) => {
+      given.onMissing?.();
+      given.onLeftOut?.();
+      return new Blob(["<!doctype html>"]);
+    });
+    const status = await exportHtml(mount());
+    expect(status.textContent).toMatch(
+      /^Downloaded \S+\.html\. Pictures on the slides were left out of the download\..* Export again to retry\.$/,
+    );
+    const box = status.getBoundingClientRect();
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(status.scrollWidth).toBeLessThanOrEqual(status.clientWidth);
+    const said = status.textContent;
+    await new Promise((resolve) => setTimeout(resolve, STATUS_FADE_MS + 500));
+    expect(status.textContent).toBe(said);
   });
 
   test("a tap on the pill reaches the control under it", async () => {
@@ -259,6 +283,44 @@ describe("Title in footer (decision 181)", () => {
   });
 });
 
+/** The numbers option an exporter received; the menu hands every job the same settings. */
+async function askedForNumbers() {
+  await download();
+  return vi.mocked(buildHtml).mock.lastCall?.[0].numbers;
+}
+
+const numbers = () => page.getByRole("menuitemcheckbox", { name: /^Slide numbers on PNG images/ });
+const NUMBERS_KEY = "docwalk.exportPngNumbers";
+
+describe("Slide numbers on PNG images (decision 250)", () => {
+  beforeEach(() => localStorage.removeItem(NUMBERS_KEY));
+  afterEach(() => localStorage.removeItem(NUMBERS_KEY));
+
+  test("off until asked for, then this browser's choice, apart from the footer's", async () => {
+    let el = mountWith(options);
+    await userEvent.click(trigger(el));
+    await expect.element(numbers()).toHaveAttribute("aria-checked", "false");
+    expect(await askedForNumbers()).toBe(false);
+    await userEvent.click(trigger(el));
+    await userEvent.click(numbers());
+    await expect.element(numbers()).toHaveAttribute("aria-checked", "true");
+    await expect.element(footer()).toHaveAttribute("aria-checked", "false");
+    expect(localStorage.getItem(NUMBERS_KEY)).toBe("true");
+    expect(localStorage.getItem(FOOTER_KEY)).toBeNull();
+    expect(await askedForNumbers()).toBe(true);
+    act(() => root?.unmount());
+    document.body.replaceChildren();
+
+    // A reload mounts the menu again.
+    el = mountWith(options);
+    await userEvent.click(trigger(el));
+    await expect.element(numbers()).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(numbers());
+    await expect.element(numbers()).toHaveAttribute("aria-checked", "false");
+    expect(localStorage.getItem(NUMBERS_KEY)).toBeNull();
+  });
+});
+
 const downloadPptx = async (el: HTMLElement) => {
   await userEvent.click(trigger(el));
   await userEvent.click(page.getByRole("menuitem", { name: "Download PowerPoint" }));
@@ -315,5 +377,59 @@ describe("Download PowerPoint (decision 207)", () => {
     await expect.poll(() => said(el)).toBe("Export failed: out of memory");
     expect(downloadBlob).not.toHaveBeenCalled();
     await expect.element(cancel()).not.toBeInTheDocument();
+  });
+});
+
+const downloadPng = async (el: HTMLElement) => {
+  await userEvent.click(trigger(el));
+  await userEvent.click(page.getByRole("menuitem", { name: "Download PNG images" }));
+};
+
+/** Cancel, reached from the keyboard: one stop after the Export button the menu gave focus back to. */
+async function focusCancel(el: HTMLElement) {
+  await expect.element(cancel()).toBeInTheDocument();
+  await expect.poll(() => document.activeElement).toBe(trigger(el));
+  await userEvent.keyboard("{Tab}");
+  expect(document.activeElement).toBe(cancel().element());
+}
+
+describe("cancelling Download PNG images", () => {
+  beforeEach(() => vi.mocked(exportPng).mockReset());
+
+  test("Cancel sits beside the progress; the export is stopped, said, and focus goes to Export", async () => {
+    vi.mocked(exportPng).mockImplementationOnce(async (_options, { onSlide, signal } = {}) => {
+      onSlide?.(2, 200);
+      return new Promise((_resolve, reject) =>
+        signal!.addEventListener("abort", () => reject(signal!.reason as Error)),
+      );
+    });
+    const el = mount();
+    await downloadPng(el);
+    await expect.poll(() => said(el)).toBe("Rendering slide 2 of 200…");
+    await focusCancel(el);
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => said(el)).toBe("Export cancelled.");
+    await expect.element(cancel()).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger(el));
+  });
+
+  test("once the images are being saved there is no Cancel: some would be saved already", async () => {
+    let save: (() => void) | undefined;
+    let done: (() => void) | undefined;
+    vi.mocked(exportPng).mockImplementationOnce(async (_options, { onSaving } = {}) => {
+      save = () => onSaving?.();
+      await new Promise<void>((resolve) => (done = resolve));
+      return [];
+    });
+    const el = mount();
+    await downloadPng(el);
+    await focusCancel(el);
+    act(() => save!());
+    await expect.element(cancel()).not.toBeInTheDocument();
+    expect(said(el)).toBe("Saving the images…");
+    // The button that had the focus is gone, so it would fall to the page.
+    expect(document.activeElement).toBe(trigger(el));
+    act(() => done!());
+    await expect.poll(() => said(el)).toBe("Downloaded 0 PNG images.");
   });
 });

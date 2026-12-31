@@ -333,6 +333,32 @@ export class DocumentMarks {
 }
 
 /**
+ * Moves the records of `from` under `doc`, whose saved slides are `slides`, in one transaction
+ * with the delete of `from`, and gives the slides `doc` has then. A slide `doc` already has keeps
+ * its own record (decision 137). Past a cap the move changes nothing, as for comments: keeping
+ * only what fits would drop marks unseen. A `from` with no valid record is cleared all the same:
+ * a key from before decision 120 may carry a query token. Rejects when the store does, and both
+ * keys then stay as they were.
+ */
+export async function moveMarks(
+  store: MarksStore,
+  from: string,
+  doc: string,
+  slides: SavedSlide[],
+): Promise<SavedSlide[]> {
+  const raw = await store.load(from);
+  if (!Array.isArray(raw) || raw.length === 0) return slides;
+  const have = new Set(slides.map((slide) => slide.slide));
+  const moved = readSlides(from, raw)
+    .filter((slide) => !have.has(slide.slide))
+    .map((slide) => ({ doc, ...slide }));
+  const merged = readSlides(doc, [...slides.map((slide) => ({ doc, ...slide })), ...moved]);
+  if (merged.length !== slides.length + moved.length) return slides;
+  await store.clear(from, moved);
+  return merged;
+}
+
+/**
  * The saved marks of `doc`. A store that cannot read them gives a document
  * that saves nothing, so the marks there are never replaced unseen.
  */
@@ -342,10 +368,7 @@ export async function loadMarks(
   onProblem: (problem: MarksProblem) => void,
   /**
    * The key `doc` had before decision 120: at every open its records move
-   * to `doc` in one transaction with the delete of the old key, as comments
-   * do (decision 137). A slide `doc` already has keeps its own record. An
-   * old key with no valid record is cleared all the same: it may carry a
-   * query token.
+   * to `doc`, as comments do (decision 137, `moveMarks`).
    */
   legacy: string | null = null,
 ): Promise<DocumentMarks> {
@@ -357,20 +380,7 @@ export async function loadMarks(
   }
   if (legacy !== null && legacy !== doc) {
     try {
-      const raw = await store.load(legacy);
-      if (Array.isArray(raw) && raw.length > 0) {
-        const have = new Set(slides.map((slide) => slide.slide));
-        const moved = readSlides(legacy, raw)
-          .filter((slide) => !have.has(slide.slide))
-          .map((slide) => ({ doc, ...slide }));
-        const merged = readSlides(doc, [...slides.map((slide) => ({ doc, ...slide })), ...moved]);
-        // Past a cap the move changes nothing, as for comments: keeping only what fits
-        // would drop marks unseen.
-        if (merged.length === slides.length + moved.length) {
-          await store.clear(legacy, moved);
-          slides = merged;
-        }
-      }
+      slides = await moveMarks(store, legacy, doc, slides);
     } catch {
       // Nothing moved and the old records stay; the next open tries again.
     }

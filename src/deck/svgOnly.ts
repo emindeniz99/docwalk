@@ -33,6 +33,8 @@ export function svgOnly(svg: string): string {
 }
 
 const SVG = "http://www.w3.org/2000/svg";
+/** On a label set smaller to fit its box: its font size, in the diagram's own units. */
+export const SHRUNK_LABEL = "data-docwalk-shrunk";
 /** Normal line height of the slides' and Mermaid's fonts. */
 const LINE_HEIGHT = 1.15;
 
@@ -158,12 +160,14 @@ function labelText(label: Element, fontSize: number, widthOf: TextWidths): SVGEl
   const widest = lines.flatMap(({ widths }) => widths).reduce((a, b) => Math.max(a, b), 0);
   const inherited = label.closest("[font-size]")?.getAttribute("font-size") ?? "";
   let size = Number.parseFloat(inherited) || fontSize;
+  let shrunk = false;
   for (let i = 0; i < 30; i++) {
     // The box in the units the words were measured in.
     const room = (width * fontSize) / size;
     const rows = lines.reduce((sum, line) => sum + rowStarts(line, room).length, 0);
     if (widest <= room && rows * size * LINE_HEIGHT <= height) break;
     size *= 0.92;
+    shrunk = true;
   }
   const rows = lines.flatMap((line) =>
     rowStarts(line, (width * fontSize) / size).map((start, i, starts) => ({
@@ -176,6 +180,8 @@ function labelText(label: Element, fontSize: number, widthOf: TextWidths): SVGEl
     ? "white"
     : (label.firstElementChild as HTMLElement | null)?.style.color;
   const group = document.createElementNS(SVG, "g");
+  // What shows below the diagram's own size, for the note on text too small to read (255).
+  if (shrunk) group.setAttribute(SHRUNK_LABEL, String(size));
   for (const [i, row] of rows.entries()) {
     if (!row.text) continue;
     const text = document.createElementNS(SVG, "text");

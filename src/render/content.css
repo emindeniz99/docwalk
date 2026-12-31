@@ -54,6 +54,14 @@
 }
 
 /*
+ * A formula's block too: set from the right, a wide formula ran off its left edge, where no
+ * scroll goes and the measure saw nothing (rule 3). It stays centred.
+ */
+:is(.docwalk-slide-body, .docwalk-document) .docwalk-math-display {
+  direction: ltr;
+}
+
+/*
  * A long address or identifier breaks at the end of the line instead of running off the page,
  * where a reader could not get at the rest. `break-word`, not `anywhere`: a table's columns then
  * stay as wide as their longest word. A diagram's labels keep the breaks Mermaid measured.
@@ -64,6 +72,16 @@
 
 :is(.docwalk-slide, .docwalk-document) .docwalk-diagram {
   overflow-wrap: normal;
+}
+
+/*
+ * A picture wider than the place it stands in is scaled to it, as on GitHub
+ * (decision 246): a screenshot made the slide, or the whole document, too wide.
+ * src/render/pictures.ts keeps the shape of one that names its height, and the
+ * size of a small one in a table.
+ */
+:is(.docwalk-slide-body, .docwalk-document) img {
+  max-width: 100%;
 }
 
 /* ---- Alerts (> [!NOTE] …), as GitHub draws them ------------------------- */

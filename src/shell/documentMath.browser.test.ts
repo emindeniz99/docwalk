@@ -79,6 +79,18 @@ describe("a display equation wider than the page", () => {
       style.remove();
     }
   });
+
+  test("can be scrolled to its end inside right-to-left text (decision 266)", async () => {
+    const terms = Array.from({ length: 60 }, (_, i) => `a_{${i}}`).join(" + ");
+    const { article } = await mount(`<div dir="rtl">\n\n$$\n${terms}\n$$\n\n</div>\n`);
+    const host = article.querySelector<HTMLElement>(`.${MATH_DISPLAY_CLASS}`)!;
+    const math = host.querySelector("math")!;
+    expect(host.scrollWidth).toBeGreaterThan(host.clientWidth + 500);
+    // Its start is on screen, and the rest a scroll to the right away.
+    expect(math.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      host.getBoundingClientRect().left - 1,
+    );
+  });
 });
 
 describe("formulas and shortcodes in the reading view", () => {

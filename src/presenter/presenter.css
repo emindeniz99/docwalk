@@ -177,10 +177,21 @@
 }
 
 .docwalk-presenter-title {
-  overflow: hidden;
+  display: flex;
+  min-width: 0;
   font-weight: 600;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.docwalk-presenter-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.docwalk-presenter-nth {
+  flex: none;
+  /* Keeps the space before the bracket, which a flex item would drop. */
+  white-space: pre;
 }
 
 .docwalk-presenter-frame {

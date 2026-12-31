@@ -34,6 +34,7 @@ import {
   Popover,
   type Key,
 } from "react-aria-components";
+import { inTime } from "../deck/measure";
 import { prepareDiagramSource } from "../deck/mermaid";
 import { downloadBlob } from "../export/download";
 import { getAppLocale, useLocale } from "../i18n/locale";
@@ -56,6 +57,7 @@ type InitialData = NonNullable<Awaited<ExcalidrawProps["initialData"]>>;
 type OnChange = NonNullable<ExcalidrawProps["onChange"]>;
 type OnPaste = NonNullable<ExcalidrawProps["onPaste"]>;
 type Scene = Parameters<OnChange>;
+type Converted = Awaited<ReturnType<typeof convertDiagram>>;
 
 /** Typing and dragging fire onChange constantly; a save waits for this pause. */
 const SAVE_DELAY_MS = 400;
@@ -237,20 +239,49 @@ function SketchBody({ source, index, documentSource, documentTitle, onClose }: S
   }, [docKey, legacyKey, source]);
 
   /**
+   * A font that came after the wait (decision 211): the boxes were sized for the fallback
+   * font, and Excalidraw only redraws on a late font. The diagram is converted again, in
+   * place, unless the reader has changed the sketch meanwhile: theirs stays as it is.
+   */
+  const measureAgain = useCallback(
+    async (excalidraw: Api, font: Promise<FontFace[]>) => {
+      const version = () =>
+        excalidraw
+          .getSceneElementsIncludingDeleted()
+          .map((element) => element.versionNonce)
+          .join();
+      const converted = version();
+      const untouched = () =>
+        live.current && version() === converted && !excalidraw.getAppState().editingTextElement;
+      try {
+        if ((await font).length === 0) return;
+        // A frame on, Excalidraw has dropped the widths it measured in the fallback font.
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        if (!untouched()) return;
+        const { elements, files } = await convertDiagram(source);
+        // The same scroll and zoom: only the sizes are the reader's news.
+        if (untouched()) putOnCanvas(excalidraw, elements, files);
+      } catch {
+        // A font that failed, or a second conversion that did: the first sketch stays.
+      }
+    },
+    [source],
+  );
+
+  /**
    * Converts the diagram into the mounted canvas. It waits for Excalifont:
    * Excalidraw adds its fonts to the page only when it mounts, and the
    * converter sizes every node for its label as measured in that font, so a
    * conversion before it loads gets boxes too narrow for their text.
+   * One that comes after the wait has the diagram measured again.
    */
   const convertInto = useCallback(
     async (excalidraw: Api) => {
       try {
-        await excalifontReady();
+        const { late } = await excalifontReady();
         const { elements, files } = await convertDiagram(source);
         if (!live.current) return;
-        excalidraw.addFiles(Object.values(files));
-        // Not an undoable step: undo must not take the diagram away again.
-        excalidraw.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
+        putOnCanvas(excalidraw, elements, files);
         // Fit the window, but never below half size (on a phone, pan instead of squinting)
         // nor above full size (a two-node diagram is not blown up).
         excalidraw.scrollToContent(undefined, {
@@ -262,6 +293,7 @@ function SketchBody({ source, index, documentSource, documentTitle, onClose }: S
         });
         canSave.current = true;
         setLoad((l) => (l.status === "converting" ? { status: "ready", data: l.data } : l));
+        if (late) void measureAgain(excalidraw, late);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (live.current) {
@@ -270,7 +302,7 @@ function SketchBody({ source, index, documentSource, documentTitle, onClose }: S
         }
       }
     },
-    [source],
+    [source, measureAgain],
   );
 
   const persist = useCallback((scene: Scene) => {
@@ -638,20 +670,28 @@ const SketchCanvas = memo(function SketchCanvas({
 
 const excalifontRegistered = () => [...document.fonts].some((face) => face.family === "Excalifont");
 
+/** Puts a conversion on the canvas. Not an undoable step: undo must not take the diagram away. */
+function putOnCanvas(excalidraw: Api, elements: Converted["elements"], files: Converted["files"]) {
+  excalidraw.addFiles(Object.values(files));
+  excalidraw.updateScene({ elements, captureUpdate: CaptureUpdateAction.NEVER });
+}
+
 /**
  * Resolves once Excalifont, Excalidraw's hand-drawn font, is usable for
  * measuring. Excalidraw registers its font faces as it mounts; give it a
  * second, then measure with whatever is there rather than never converting.
+ * The font gets the time a deck gives its own (decision 221): one that fails
+ * or has not come by then leaves boxes measured in the fallback font, a
+ * little off and still usable. Then the load is still pending, and `late` is
+ * it, so that the caller hears when the font does come. It is wrapped, because
+ * an async function would wait for a promise it returned bare.
  */
-async function excalifontReady(): Promise<void> {
+async function excalifontReady(): Promise<{ late: Promise<FontFace[]> | null }> {
   for (let frame = 0; frame < 60 && !excalifontRegistered(); frame++) {
     await new Promise((resolve) => requestAnimationFrame(resolve));
   }
-  try {
-    await document.fonts.load("20px Excalifont");
-  } catch {
-    // A font that fails to load leaves the fallback font's widths: boxes a little off, still usable.
-  }
+  const load = document.fonts.load("20px Excalifont");
+  return { late: (await inTime(load)) ? null : load };
 }
 
 /** The app's resolved theme: the viewer's choice on `<html data-theme>`, else the system's. */

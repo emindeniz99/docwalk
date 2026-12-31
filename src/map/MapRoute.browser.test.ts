@@ -633,6 +633,37 @@ describe("keys a focused block uses itself (decision 145, Keys)", () => {
     expect(currentIds(m.container)).toEqual(["next"]);
   });
 
+  test("a right-to-left box keeps the arrows that scroll it, and hands over the others", async () => {
+    // Such a box starts at its right end: its scrollLeft runs from 0 down to a negative number.
+    // Read as a left-to-right one, Left walked the route instead of reading on, and Right, with
+    // nothing to scroll, was left to the box. docwalk keeps code left to right, so the test
+    // turns a block itself.
+    const m = await mountRoute(`## Before\n\n${WIDE}`);
+    const pre = frameEl(m.container, "wide").querySelector<HTMLElement>("pre")!;
+    await expect.poll(() => pre.tabIndex, { timeout: 10_000 }).toBe(0);
+    pre.style.direction = "rtl";
+    m.pane.focus();
+    await press("{PageDown}");
+    const at = async (scrollLeft: number) => {
+      pre.focus();
+      pre.scrollLeft = scrollLeft;
+      await frames(1);
+    };
+    await at(0);
+    expect(await press("{ArrowLeft}"), "the block scrolls towards its left end").toBe(false);
+    await expect.poll(() => pre.scrollLeft).toBeLessThan(0);
+    expect(currentIds(m.container)).toEqual(["wide"]);
+    await at(-pre.scrollWidth);
+    expect(await press("{ArrowRight}"), "the block scrolls back").toBe(false);
+    await at(-pre.scrollWidth);
+    expect(await press("{ArrowLeft}"), "at the left end the route takes it").toBe(true);
+    expect(currentIds(m.container)).toEqual(["before"]);
+    await at(0);
+    // The route walks on from "before", where the last key left it.
+    expect(await press("{ArrowRight}"), "at the right end the route takes it").toBe(true);
+    expect(currentIds(m.container)).toEqual(["wide"]);
+  });
+
   test("Enter on a code block opens the focus view and moves nothing; keys in the view stay there", async () => {
     const m = await mountRoute(WIDE);
     const pre = frameEl(m.container, "wide").querySelector<HTMLElement>("pre")!;
@@ -1531,7 +1562,7 @@ describe("a step from the phone remote (decision 152)", () => {
   });
 
   test(
-    "it leaves an open diagram view open, as a slide change does on the slides",
+    "it closes an open diagram view, as a slide change does on the slides (decision 254)",
     { timeout: 60_000 },
     async () => {
       const m = await mountRoute(
@@ -1547,7 +1578,7 @@ describe("a step from the phone remote (decision 152)", () => {
         .toBe("diagram");
       await m.step(1);
       expect(currentIds(m.container)).toEqual(["two"]);
-      expect(document.querySelector(".docwalk-focus")?.getAttribute("data-kind")).toBe("diagram");
+      expect(document.querySelector(".docwalk-focus")).toBeNull();
     },
   );
 });

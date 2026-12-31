@@ -826,7 +826,8 @@ describe("shortcut hints name the viewer's own modifier key", () => {
   test("a Mac sees the Command glyph and Z", async () => {
     platform("macOS");
     const kbd = await undoTip();
-    expect(kbd.textContent).toBe("Z");
+    // The glyph is the icon; the word beside it is for a screen reader alone.
+    expect(kbd.textContent).toBe("Command Z");
     expect(kbd.querySelector("svg")).not.toBeNull();
   });
 });

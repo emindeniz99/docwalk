@@ -363,3 +363,44 @@ describe("a write or a delete the backend refuses (decision 158, as 105)", () =>
     ]);
   });
 });
+
+describe("a layout moved with its file (decision 260)", () => {
+  const places = new Map([["intro", { x: 1400, y: 0 }]]);
+  const NEW = "sha256:renamed";
+
+  test("goes under the new key, or just goes; a document with no layout touches neither", async () => {
+    const { backend, stored } = recording();
+    const store = layoutStore(backend, vi.fn());
+    await store.write(DOC, places, new Set(places.keys()));
+    await store.write(NEW, places, new Set(places.keys()));
+    await store.move("sha256:none", NEW);
+    expect(await store.read(NEW), "nothing to move leaves the target").toEqual(places);
+    await store.clear(NEW);
+    await store.move(DOC, NEW);
+    expect([...stored.keys()]).toEqual([NEW]);
+    expect(await store.read(NEW)).toEqual(places);
+    await store.move(NEW, null);
+    expect(stored.size).toBe(0);
+  });
+
+  test("stays under the old key when the browser refuses the new record", async () => {
+    // Deleting it then would lose the reader's places at the next reload.
+    const { backend, stored } = recording();
+    const onProblem = vi.fn<(problem: LayoutProblem) => void>();
+    const store = layoutStore(
+      {
+        ...backend,
+        put: async (kept) => {
+          if (kept.doc === NEW) throw new Error("full disk");
+          await backend.put(kept);
+        },
+      },
+      onProblem,
+    );
+    await store.write(DOC, places, new Set(places.keys()));
+    await store.move(DOC, NEW);
+    expect([...stored.keys()]).toEqual([DOC]);
+    expect(await store.read(NEW), "the places last for the page").toEqual(places);
+    expect(onProblem.mock.calls).toEqual([["failed"]]);
+  });
+});

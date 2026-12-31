@@ -18,7 +18,7 @@ import { buildAgenda, buildSlides } from "../deck/slides";
 import { ariaLocale, useLocale } from "../i18n/locale";
 import { m } from "../paraglide/messages.js";
 import { renderEmoji } from "../render/emoji";
-import { highlightCode } from "../render/highlight";
+import { copyColours, highlightCode, onCodeColoured } from "../render/highlight";
 import { renderMath } from "../render/math";
 import { AGENDA_ID } from "../sectioning/agenda";
 import { speakerNotes } from "../sectioning/notes";
@@ -272,7 +272,7 @@ export function PresenterView({ channel }: PresenterViewProps) {
               className="docwalk-presenter-current"
               label={m.presenter_now()}
               title={titleOf(state.current, pages)}
-              page={pages?.get(state.current)}
+              page={pageFor(pages, state.current)}
               empty={ready ? m.presenter_no_preview() : ""}
               marks={{ store: mirror, address: state.current }}
             />
@@ -282,8 +282,10 @@ export function PresenterView({ channel }: PresenterViewProps) {
             <SlidePreview
               className="docwalk-presenter-next"
               label={m.presenter_up_next()}
-              title={nextAddress ? titleOf(nextAddress, pages) : m.presenter_end()}
-              page={nextAddress ? pages?.get(nextAddress) : undefined}
+              title={
+                nextAddress ? titleOf(nextAddress, pages) : { name: m.presenter_end(), nth: "" }
+              }
+              page={nextAddress ? pageFor(pages, nextAddress) : undefined}
               empty={ready && nextAddress ? m.presenter_no_preview() : ""}
             />
             <ListBox
@@ -305,11 +307,14 @@ export function PresenterView({ channel }: PresenterViewProps) {
               {(item) => (
                 <ListBoxItem
                   id={item.address}
-                  textValue={item.title}
+                  textValue={slideText(item.title)}
                   className="docwalk-presenter-item"
                 >
                   <span className="docwalk-presenter-item-n">{item.n}</span>
-                  <span>{item.title}</span>
+                  <span>
+                    <bdi>{item.title.name}</bdi>
+                    {item.title.nth}
+                  </span>
                 </ListBoxItem>
               )}
             </ListBox>
@@ -365,7 +370,7 @@ function SpeakerNotes({ notes }: { notes: readonly string[] }) {
 interface SlidePreviewProps {
   className: string;
   label: string;
-  title: string;
+  title: SlideName;
   page: HTMLElement | undefined;
   empty: string;
   /** The audience window's laser and marks, drawn over this slide when it is the one at `address`. */
@@ -409,14 +414,24 @@ function SlidePreview({ className, label, title, page, empty, marks }: SlidePrev
   }, []);
 
   useEffect(() => {
-    canvas.current?.replaceChildren(...(page ? [page.cloneNode(true)] : []));
+    const shown = canvas.current;
+    shown?.replaceChildren(...(page ? [page.cloneNode(true)] : []));
+    // Code coloured after the page was copied reaches the copy (decision 278).
+    if (!shown || !page) return;
+    return onCodeColoured(() => copyColours(page, shown));
   }, [page]);
 
   return (
     <figure className={`docwalk-presenter-preview ${className}`}>
       <figcaption>
         <span className="docwalk-presenter-label">{label}</span>
-        <span className="docwalk-presenter-title">{title}</span>
+        {/* The name is cut at its own end, and the page stays after it (decision 266). */}
+        <span className="docwalk-presenter-title">
+          <span className="docwalk-presenter-name" dir="auto">
+            {title.name}
+          </span>
+          {title.nth && <span className="docwalk-presenter-nth">{title.nth}</span>}
+        </span>
       </figcaption>
       <div ref={frame} className="docwalk-presenter-frame">
         <div
@@ -524,8 +539,10 @@ async function buildPreviews(
     // out again in WebKit: about 4.5 s of pagination and notes for the
     // fixture, against about 1 s with them detached. A stopped build
     // colours no more code and renders no more diagrams.
+    // A grammar that lands later looks for its blocks on the pages the slide became.
+    let built: HTMLElement[] | null = null;
     await Promise.all([
-      highlightCode(slide, { stop: stopped }),
+      highlightCode(slide, { stop: stopped, lateRoots: () => built ?? [slide] }),
       renderMath(slide, { stop: stopped }),
       renderEmoji(slide, { stop: stopped }),
       renderDiagrams(slide, stopped, { seen, pause: yieldToEventLoop }),
@@ -534,7 +551,7 @@ async function buildPreviews(
     // Also a turn of the event loop: it waits for an animation frame.
     await settled(slide, onLateFonts);
     if (stopped()) return null;
-    const built = paginateSlide(slide, { size: SLIDE_SIZE });
+    built = paginateSlide(slide, { size: SLIDE_SIZE });
     // The presenter must see the same notes the audience deck shows, or a
     // clipped slide or an unreadable diagram looks fine in the preview.
     flagPages(built, SLIDE_SIZE);
@@ -549,12 +566,46 @@ async function buildPreviews(
   return pages;
 }
 
-function titleOf(address: string, pages: ReadonlyMap<string, HTMLElement> | null): string {
-  const page = pages?.get(address);
-  if (!page) return address;
-  const title = page.dataset["title"] || address;
-  const n = Number(page.dataset["page"] ?? 1);
-  return n > 1 ? `${title} (${n})` : title;
+/** A slide's name and, from a section's second page on, which page it is. */
+interface SlideName {
+  name: string;
+  nth: string;
+}
+
+const slideText = ({ name, nth }: SlideName) => `${name}${nth}`;
+
+const pageNumber = (address: string) => Number(address.slice(address.lastIndexOf("/") + 1));
+
+/**
+ * The window's page for one of the audience's addresses. The window cuts its own pages, and can
+ * cut them otherwise than the audience, which has a picture the reader loaded (decision 268) or
+ * "always load". For a page it lacks, it shows the section's last page before that number.
+ */
+function pageFor(
+  pages: ReadonlyMap<string, HTMLElement> | null,
+  address: string,
+): HTMLElement | undefined {
+  const exact = pages?.get(address);
+  if (exact || !pages) return exact;
+  let nearest: HTMLElement | undefined;
+  let at = 0;
+  // Over the pages there are: the address comes from another tab, and its number can be anything.
+  for (const [key, page] of pages) {
+    const n = pageNumber(key);
+    if (sectionOf(key) !== sectionOf(address) || n > pageNumber(address) || n <= at) continue;
+    nearest = page;
+    at = n;
+  }
+  return nearest;
+}
+
+function titleOf(address: string, pages: ReadonlyMap<string, HTMLElement> | null): SlideName {
+  const page = pageFor(pages, address);
+  if (!page) return { name: address, nth: "" };
+  const name = page.dataset["title"] || address;
+  // The number is the audience's: that is where the room is.
+  const n = pageNumber(address);
+  return { name, nth: n > 1 ? ` (${n})` : "" };
 }
 
 export const formatElapsed = formatClock;

@@ -6,6 +6,8 @@ import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { buildSlide } from "../deck/slides";
 import { offline, prepareSlide } from "../export/pages";
+import { mapPlan } from "../map/layout";
+import { renderFrames } from "../map/frames";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import { DocumentView } from "../shell/DocumentView";
 import { MoreMenu } from "../shell/MoreMenu";
@@ -19,12 +21,18 @@ import { BLOCKED_IMAGE_CLASS } from "./toHtml";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// `.invalid` never resolves, so loading one of these contacts nobody.
-const REMOTE = "https://images.invalid/chart.png";
+// `.invalid` never resolves, so loading one of these contacts nobody. The page remembers what a
+// reader loaded (decision 268), so each test has addresses of its own.
+let count = 0;
+let REMOTE = "";
+let OTHER = "";
 
 let root: Root | null = null;
 
 beforeEach(() => {
+  count++;
+  REMOTE = `https://images.invalid/chart-${count}.png`;
+  OTHER = `https://images.invalid/other-${count}.png`;
   localStorage.clear();
   setLoadRemoteImages(false);
 });
@@ -173,6 +181,148 @@ describe("a blocked image reads as a placeholder that offers to load", () => {
   });
 });
 
+describe("a picture the reader loaded stays loaded (decision 268)", () => {
+  // No `.invalid` picture can load. For these tests it has, so the page hears no failure.
+  const unheard = (event: Event) => {
+    if (event.target instanceof HTMLImageElement) event.stopImmediatePropagation();
+  };
+  beforeEach(() => window.addEventListener("error", unheard, true));
+  afterEach(() => window.removeEventListener("error", unheard, true));
+
+  const two = () => `## Img\n\n![Chart](${REMOTE})\n\n![Other](${OTHER})\n`;
+  const images = (body: ParentNode) => [...body.querySelectorAll("img")];
+  const isBlocked = (img: HTMLImageElement) =>
+    img.classList.contains(BLOCKED_IMAGE_CLASS) && !img.hasAttribute("src");
+
+  test("a later build shows that address unblocked, and no other", async () => {
+    const { img } = blocked(two());
+    await userEvent.click(img);
+    const [chart, other] = images(slideBody(two()));
+    expect(chart!.getAttribute("src")).toBe(REMOTE);
+    expect(isBlocked(chart!)).toBe(false);
+    expect(chart!.hasAttribute("role")).toBe(false);
+    expect(chart!.closest(".docwalk-blocked-frame")).toBeNull();
+    expect(isBlocked(other!)).toBe(true);
+  });
+
+  test("the document view shows it too", async () => {
+    const { img } = blocked();
+    await userEvent.click(img);
+    const view = render(h(DocumentView, { root: parseMarkdown(`![Chart](${REMOTE})\n`) }));
+    expect(view.querySelector("img")?.getAttribute("src")).toBe(REMOTE);
+  });
+
+  test.each(["{Enter}", " "])("loaded with %j counts as with a click", async (key) => {
+    const { img } = blocked();
+    img.focus();
+    await userEvent.keyboard(key);
+    expect(isBlocked(slideBody(`![Chart](${REMOTE})\n`).querySelector("img")!)).toBe(false);
+  });
+
+  test("an address that no reader loaded stays blocked, whatever set its src", () => {
+    // Only a click, Enter or Space counts: a script that loads one image is not the reader.
+    const { img } = blocked();
+    loadBlockedImage(img);
+    expect(isBlocked(slideBody(`![Chart](${REMOTE})\n`).querySelector("img")!)).toBe(true);
+  });
+
+  test("a protocol-relative source that the reader loaded is the same address later", async () => {
+    const relative = REMOTE.slice("https:".length);
+    const { img } = blocked(`![Chart](${relative})\n`);
+    await userEvent.click(img);
+    expect(slideBody(`![Chart](${relative})\n`).querySelector("img")?.getAttribute("src")).toBe(
+      REMOTE,
+    );
+  });
+
+  test("a <picture> keeps no remote source that the reader did not load", async () => {
+    const markdown = `<picture><source srcset="${OTHER}"><img src="${REMOTE}" alt="Chart"></picture>\n`;
+    const { img } = blocked(markdown);
+    await userEvent.click(img);
+    const again = slideBody(markdown);
+    expect(again.querySelector("img")?.getAttribute("src")).toBe(REMOTE);
+    expect(again.querySelector("source")?.hasAttribute("srcset")).toBe(false);
+  });
+
+  test("the memory is in the page alone: nothing is stored", async () => {
+    const { img } = blocked();
+    await userEvent.click(img);
+    for (const storage of [localStorage, sessionStorage]) {
+      expect(JSON.stringify({ ...storage })).not.toContain("images.invalid");
+    }
+    expect(location.href).not.toContain("images.invalid");
+  });
+});
+
+// A broken picture with no button cannot be asked for again (decision 268).
+describe("a picture that fails is not remembered", () => {
+  const markdown = () => `![Chart](${REMOTE})\n`;
+  const unmount: (() => void)[] = [];
+  afterEach(() => {
+    for (const stop of unmount.splice(0)) stop();
+  });
+
+  /** One build of each view, and the picture it shows. */
+  const VIEWS: [string, () => HTMLImageElement][] = [
+    ["slides", () => blocked(markdown()).img],
+    [
+      "document",
+      () => {
+        const view = render(h(DocumentView, { root: parseMarkdown(markdown()) }));
+        unmount.push(() => {
+          act(() => root?.unmount());
+          root = null;
+          view.remove();
+        });
+        return view.querySelector("img")!;
+      },
+    ],
+    [
+      "map",
+      () => {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const frames = renderFrames(host, mapPlan(parseMarkdown(markdown())));
+        unmount.push(() => {
+          frames.dispose();
+          host.remove();
+        });
+        return host.querySelector("img")!;
+      },
+    ],
+  ];
+  const isBlocked = (img: HTMLImageElement) =>
+    img.classList.contains(BLOCKED_IMAGE_CLASS) && !img.hasAttribute("src");
+  const failed = (img: HTMLImageElement) =>
+    new Promise((resolve) => img.addEventListener("error", resolve, { once: true }));
+
+  test.each(VIEWS)(
+    "after a click in the %s view, the next build offers it again",
+    async (_name, build) => {
+      const img = build();
+      const error = failed(img);
+      await userEvent.click(img);
+      await error;
+      for (const stop of unmount.splice(0)) stop();
+      expect(isBlocked(build())).toBe(true);
+    },
+  );
+
+  test("also when it loaded once and fails in a later build", async () => {
+    const unheard = (event: Event) => event.stopImmediatePropagation();
+    window.addEventListener("error", unheard, true);
+    const { img } = blocked(markdown());
+    await userEvent.click(img);
+    const later = slideBody(markdown()).querySelector("img")!;
+    expect(isBlocked(later)).toBe(false);
+    // The host has gone away by then.
+    window.removeEventListener("error", unheard, true);
+    const again = slideBody(markdown()).querySelector("img")!;
+    await failed(again);
+    expect(isBlocked(slideBody(markdown()).querySelector("img")!)).toBe(true);
+  });
+});
+
 describe("always load remote images", () => {
   test("document mode loads remote images once the setting is on, and blocks them again when off", () => {
     const view = render(h(DocumentView, { root: parseMarkdown(`![Chart](${REMOTE})\n`) }));
@@ -191,7 +341,15 @@ describe("always load remote images", () => {
   });
 
   test("the More menu toggle is a checkbox item and the choice survives a reload", async () => {
-    render(h(MoreMenu, { actions: [], loop: false, onLoopChange: () => {} }));
+    render(
+      h(MoreMenu, {
+        actions: [],
+        loop: false,
+        onLoopChange: () => {},
+        advance: null,
+        onAdvanceChange: () => {},
+      }),
+    );
     await userEvent.click(document.querySelector('button[aria-label="More actions"]')!);
     const item = [...document.querySelectorAll('[role="menuitemcheckbox"]')].find((el) =>
       el.textContent?.includes("Always load remote images"),
@@ -211,6 +369,8 @@ describe("always load remote images", () => {
         actions: [{ id: "a", label: "Do it", Icon, run: () => ran++ }],
         loop: false,
         onLoopChange: () => {},
+        advance: null,
+        onAdvanceChange: () => {},
       }),
     );
     await userEvent.click(document.querySelector('button[aria-label="More actions"]')!);

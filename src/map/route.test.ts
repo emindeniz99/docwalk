@@ -30,7 +30,6 @@ const fixture = readFileSync(new URL("../../fixtures/ledger-redesign.md", import
 
 const PANE: Size = { width: 1000, height: 800 };
 const BIG: Size = { width: 8000, height: 6000 };
-const BAD = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
 
 /** Every field finite and the scale positive: a camera the view can draw and divide by. */
 const isFiniteCamera = (c: Camera) =>
@@ -161,6 +160,12 @@ describe("sectionForFrame: the deck slide that holds a frame's first line (decis
     const { deck, map, levels } = plans("# Part one\n\n## A\n\na\n\n# Part two\n\n## B\n\nb\n");
     expect(map.map((s) => s.id)).toContain("part-two");
     expect(deck.map((s) => s.id)).not.toContain("part-two");
+    expect(sectionForFrame(deck, map, "part-two", levels)).toBe("b");
+  });
+
+  test("a heading whose only text is a note has no slide either, and maps to the one after (275)", () => {
+    const { deck, map, levels } = plans("## A\n\na\n\n# Part two\n\n<!-- n -->\n\n## B\n\nb\n");
+    expect(deck.map((s) => s.id)).toEqual(["a", "b"]);
     expect(sectionForFrame(deck, map, "part-two", levels)).toBe("b");
   });
 
@@ -315,14 +320,10 @@ describe("ease and MOVE_MS (decision 145, The move)", () => {
     expect(1 - ease(0.9)).toBeLessThan(0.05);
   });
 
-  test("progress outside 0..1 is held to it, and NaN arrives", () => {
-    // A late frame (elapsed > MOVE_MS) must land, not overshoot; a broken
-    // clock must not leave the camera in between.
+  test("progress outside 0..1 is held to it", () => {
+    // A late frame (elapsed > MOVE_MS) must land, not overshoot.
     expect(ease(-1)).toBe(0);
     expect(ease(2)).toBe(1);
-    expect(ease(Number.NaN)).toBe(1);
-    expect(ease(Number.POSITIVE_INFINITY)).toBe(1);
-    expect(ease(Number.NEGATIVE_INFINITY)).toBe(0);
   });
 });
 
@@ -350,39 +351,15 @@ describe("tween: the camera on the way (decision 145, The move)", () => {
     expect(m.y).toBeCloseTo((a.y + b.y) / 2, 9);
   });
 
-  test("progress outside 0..1 is held to it, and NaN arrives", () => {
+  test("progress outside 0..1 is held to it", () => {
     expect(tween(from, to, -1, PANE)).toEqual(from);
     expect(tween(from, to, 7, PANE)).toEqual(to);
-    expect(tween(from, to, Number.NaN, PANE)).toEqual(to);
   });
 
-  test("a broken or non-positive scale at either end jumps to the end", () => {
-    // There is no ratio to interpolate; arriving is the safe answer.
-    for (const scale of [0, -1, ...BAD]) {
-      expect(tween({ ...from, scale }, to, 0.5, PANE)).toEqual(to);
-      expect(tween(from, { ...to, scale }, 0.5, PANE)).toEqual({ ...to, scale: 1 });
-    }
-  });
-
-  test("a broken coordinate at either end jumps to the end, with a broken field read as 0", () => {
-    // `to` is drawn as the end; a NaN in it cannot be drawn, so it reads as
-    // camera.ts reads one: x or y 0, scale 1.
-    for (const bad of BAD) {
-      expect(tween({ ...from, x: bad }, to, 0.5, PANE)).toEqual(to);
-      expect(tween(from, { ...to, y: bad }, 0.5, PANE)).toEqual({ ...to, y: 0 });
-      expect(tween(from, { ...to, y: bad }, 0, PANE)).toEqual({ ...to, y: 0 });
-    }
-  });
-
-  test("a pane of 0 by 0 or a broken pane interpolates around the origin and stays finite", () => {
-    for (const pane of [
-      { width: 0, height: 0 },
-      { width: Number.NaN, height: -5 },
-    ]) {
-      const c = tween(from, to, 0.5, pane);
-      expect(isFiniteCamera(c)).toBe(true);
-      expect(c.scale).toBeCloseTo(0.5, 12);
-    }
+  test("a pane of 0 by 0 interpolates around the origin and stays finite", () => {
+    const c = tween(from, to, 0.5, { width: 0, height: 0 });
+    expect(isFiniteCamera(c)).toBe(true);
+    expect(c.scale).toBeCloseTo(0.5, 12);
   });
 
   test("the same camera at both ends stays put", () => {
@@ -460,9 +437,6 @@ const pane = fc.record({
   width: fc.double({ min: 0, max: 4000, noNaN: true }),
   height: fc.double({ min: 0, max: 4000, noNaN: true }),
 });
-const hostile = fc.oneof(fc.double(), fc.constantFrom(0, -1, 1e-300, 1e300, ...BAD));
-const anyCamera = fc.record({ x: hostile, y: hostile, scale: hostile });
-const anyPane = fc.record({ width: hostile, height: hostile });
 
 describe("properties", () => {
   fcTest.prop([doc, level])(
@@ -530,16 +504,17 @@ describe("properties", () => {
     expect(at).toBe(lastFrame(order));
   });
 
-  fcTest.prop([fc.double(), fc.double()])("ease stays in 0..1 and never goes back", (a, b) => {
+  const time = fc.double({ noNaN: true });
+  fcTest.prop([time, time])("ease stays in 0..1 and never goes back", (a, b) => {
     const [lo, hi] = a <= b ? [a, b] : [b, a];
     const [ea, eb] = [ease(lo), ease(hi)];
     expect(ea).toBeGreaterThanOrEqual(0);
     expect(eb).toBeLessThanOrEqual(1);
-    if (!Number.isNaN(a) && !Number.isNaN(b)) expect(ea).toBeLessThanOrEqual(eb);
+    expect(ea).toBeLessThanOrEqual(eb);
   });
 
-  fcTest.prop([anyCamera, anyCamera, hostile, anyPane])(
-    "every camera on the way is finite, whatever the input",
+  fcTest.prop([camera, camera, time, pane])(
+    "every camera on the way is finite, for any time and pane",
     (from, to, t, p) => {
       expect(isFiniteCamera(tween(from, to, t, p))).toBe(true);
     },

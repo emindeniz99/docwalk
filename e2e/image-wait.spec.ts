@@ -1,6 +1,6 @@
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
-import { docLink, fakeRelay, ready } from "./helpers";
+import { countBuilds, docLink, fakeRelay, ready } from "./helpers";
 
 /**
  * An image that does not answer (decision 223). The deck measures after its
@@ -69,20 +69,6 @@ const pagesOf = (page: Page) =>
   page
     .locator(".reveal .slides > section[data-docwalk-id]")
     .evaluateAll((all) => all.map((s) => (s.textContent ?? "").replace(/\s+/g, " ").trim()));
-
-/** Counts the decks built from now on. */
-async function countBuilds(page: Page) {
-  await page.evaluate(() => {
-    const host = document.querySelector(".docwalk-deck-host") as HTMLElement;
-    host.dataset["builds"] = "0";
-    new MutationObserver((records) => {
-      const added = records.flatMap((r) => [...r.addedNodes]).length;
-      host.dataset["builds"] = String(Number(host.dataset["builds"]) + added);
-    }).observe(host, { childList: true });
-  });
-  return () =>
-    page.locator(".docwalk-deck-host").evaluate((el: HTMLElement) => Number(el.dataset["builds"]));
-}
 
 /** Longer than the deck takes to share one build between late images. */
 const settle = (page: Page) => page.waitForTimeout(3000);

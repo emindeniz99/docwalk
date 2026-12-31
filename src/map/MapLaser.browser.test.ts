@@ -10,7 +10,7 @@ import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { LASER_SIZE } from "../annotate/laserTrail";
 import { parseMarkdown } from "../sectioning/sectionize";
-import MapView from "./MapView";
+import MapView, { type MapHandle } from "./MapView";
 import {
   COLUMN_PANE,
   currentIds,
@@ -35,7 +35,10 @@ import {
  * and MapRoute.browser.test.ts run unchanged for that.
  */
 
-const outside: { setLaser: ((on: boolean) => void) | null } = { setLaser: null };
+const outside: {
+  setLaser: ((on: boolean) => void) | null;
+  handle: MapHandle | null;
+} = { setLaser: null, handle: null };
 let reactRoot: ReactRoot | null = null;
 
 afterEach(() => {
@@ -43,6 +46,7 @@ afterEach(() => {
   reactRoot?.unmount();
   reactRoot = null;
   outside.setLaser = null;
+  outside.handle = null;
   window.getSelection()?.removeAllRanges();
   document.body.replaceChildren();
 });
@@ -83,10 +87,15 @@ async function mount(markdown = DOC, size = PANE): Promise<Mounted> {
   const asked: boolean[] = [];
   function Harness() {
     const [laser, setLaser] = useState(false);
+    const [handle, setHandle] = useState<MapHandle | null>(null);
     useEffect(() => {
       outside.setLaser = setLaser;
     }, []);
+    useEffect(() => {
+      outside.handle = handle;
+    }, [handle]);
     return h(MapView, {
+      ref: setHandle,
       root,
       laser,
       onLaserChange: (on: boolean) => {
@@ -654,5 +663,67 @@ describe("after the review of row 149", () => {
     expect(Math.abs(now.x - held.x)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(now.y - held.y)).toBeLessThanOrEqual(0.5);
     touch("pointerup", 1, at.x, at.y);
+  });
+});
+
+/**
+ * Decision 256: the phone remote's pad is the whole visible pane. The deck's
+ * stage, where its laser showed, is hidden while the map shows, so a presenter
+ * pointing from across the room saw nothing.
+ */
+describe("the phone remote's laser on the map (decision 256)", () => {
+  /** A point of the pad as the app hands it on, or null when the laser goes off. */
+  const phone = async (point: { x: number; y: number } | null) => {
+    flushSync(() => outside.handle!.phoneLaser(point));
+    await frames(1);
+  };
+  const dots = (root: ParentNode) => [...root.querySelectorAll(".docwalk-map-laser circle")];
+  /** The pad's point in the page: its share of the pane's width and height. */
+  const onPane = (pane: HTMLElement, x: number, y: number) => {
+    const box = pane.getBoundingClientRect();
+    return {
+      x: box.left + pane.clientLeft + x * pane.clientWidth,
+      y: box.top + pane.clientTop + y * pane.clientHeight,
+    };
+  };
+
+  test("a point shows the map's dot and trail there, with the map's own laser off", async () => {
+    const m = await mount();
+    await phone({ x: 0.25, y: 0.75 });
+    const centre = centreOf(dot(m.pane)!);
+    const at = onPane(m.pane, 0.25, 0.75);
+    expect(Math.abs(centre.x - at.x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(centre.y - at.y)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(centre.size - LASER_SIZE)).toBeLessThanOrEqual(0.5);
+    // The phone's pointing takes neither the presenter's mouse nor the switch.
+    expect(isOn(m.pane)).toBe(false);
+    expect(getComputedStyle(m.pane).cursor).not.toBe("none");
+    expect(m.asked).toEqual([]);
+
+    await phone({ x: 0.5, y: 0.5 });
+    await expect.poll(() => trail(m.pane)?.getAttribute("d") ?? "").not.toBe("");
+    await phone(null);
+    expect(dot(m.pane)).toBeNull();
+    await expect.poll(() => trail(m.pane)).toBeNull();
+  });
+
+  test("the phone's dot and the map's own come and go apart", async () => {
+    const m = await mount();
+    await switchLaser(true);
+    const own = inside(m.pane, 0.6, 0.3);
+    pointer("pointermove", own.x, own.y);
+    await phone({ x: 0.2, y: 0.2 });
+    expect(dots(m.pane)).toHaveLength(2);
+    await phone(null);
+    expect(dots(m.pane)).toHaveLength(1);
+    expect(Math.abs(centreOf(dots(m.pane)[0] as SVGCircleElement).x - own.x)).toBeLessThanOrEqual(
+      0.5,
+    );
+    await phone({ x: 0.2, y: 0.2 });
+    await switchLaser(false);
+    expect(dots(m.pane)).toHaveLength(1);
+    expect(
+      Math.abs(centreOf(dots(m.pane)[0] as SVGCircleElement).x - onPane(m.pane, 0.2, 0.2).x),
+    ).toBeLessThanOrEqual(0.5);
   });
 });

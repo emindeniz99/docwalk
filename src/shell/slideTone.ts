@@ -1,10 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type { DeckController } from "../deck/controller";
 
 /**
  * The slide tone (decision 209): a soft, short tone on each slide change while
  * presenting, higher the further the slide is in the deck, for a presenter who
- * cannot see that the slide moved.
+ * cannot see that the slide moved. The presented map plays it on each change of
+ * frame (decision 257).
  */
 
 /** C4, the first slide's pitch; the last slide sounds two octaves above it. */
@@ -62,13 +63,9 @@ function play(ctx: AudioContext, hz: number, wanted: () => boolean): void {
   );
 }
 
-/** Plays the tone on each change of slide while `on`. */
-export function useSlideTone(controller: DeckController | null, on: boolean): void {
+/** The tone's audio while `on`: made when the talk starts, closed when it ends. */
+function useToneAudio(on: boolean): RefObject<AudioContext | null> {
   const audio = useRef<AudioContext | null>(null);
-  // The slide last heard about, by address. It outlives a rebuild, whose new deck
-  // starts on its first slide and is then put back on this one: no change to report.
-  const last = useRef<string | null>(null);
-
   useEffect(() => {
     if (!on) return;
     // At the start, in the click that presents: Safari plays only from a context a click made,
@@ -77,8 +74,33 @@ export function useSlideTone(controller: DeckController | null, on: boolean): vo
     return () => {
       void audio.current?.close();
       audio.current = null;
-      last.current = null;
     };
+  }, [on]);
+  return audio;
+}
+
+/** One tone for place `index` of `total`, if `current` still holds once the audio is awake. */
+function sound(
+  audio: RefObject<AudioContext | null>,
+  index: number,
+  total: number,
+  current: () => boolean,
+): void {
+  audio.current ??= openAudio();
+  if (!audio.current) return;
+  const asked = performance.now();
+  play(audio.current, toneHz(index, total), () => current() && performance.now() - asked < LATE_MS);
+}
+
+/** Plays the tone on each change of slide while `on`. */
+export function useSlideTone(controller: DeckController | null, on: boolean): void {
+  const audio = useToneAudio(on);
+  // The slide last heard about, by address. It outlives a rebuild, whose new deck
+  // starts on its first slide and is then put back on this one: no change to report.
+  const last = useRef<string | null>(null);
+  // The talk is over: the next one has heard of no slide.
+  useEffect(() => {
+    if (!on) last.current = null;
   }, [on]);
 
   useEffect(() => {
@@ -93,14 +115,26 @@ export function useSlideTone(controller: DeckController | null, on: boolean): vo
       }
       if (slide.address === last.current) return;
       last.current = slide.address;
-      audio.current ??= openAudio();
-      if (!audio.current) return;
-      const asked = performance.now();
-      play(
-        audio.current,
-        toneHz(slide.index, controller.slides().length),
-        () => last.current === slide.address && performance.now() - asked < LATE_MS,
-      );
+      sound(audio, slide.index, controller.slides().length, () => last.current === slide.address);
     });
-  }, [on, controller]);
+  }, [on, controller, audio]);
+}
+
+/**
+ * The tone on the presented map (decision 257): the returned function plays
+ * one for frame `index` of `total`, and does nothing while not `on`. The map
+ * calls it when its current frame changes.
+ */
+export function useFrameTone(on: boolean): (index: number, total: number) => void {
+  const audio = useToneAudio(on);
+  // Only the latest frame sounds, as only the slide on show does.
+  const turns = useRef(0);
+  return useCallback(
+    (index, total) => {
+      if (!on) return;
+      const turn = ++turns.current;
+      sound(audio, index, total, () => turns.current === turn);
+    },
+    [on, audio],
+  );
 }

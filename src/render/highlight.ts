@@ -12,7 +12,8 @@
  * document has a block in one of `CODE_LANGUAGES`; Shiki tokenizes in a Web
  * Worker, so Mermaid renders beside it on this thread. A block in any other
  * language, or one whose grammar fails to load, stays plain. A grammar that
- * lands after the timeout colours its blocks in place (decision 115).
+ * lands after the timeout colours its blocks in place (decision 115), and the
+ * views that hold copies of them hear of it (`onCodeColoured`, decision 278).
  */
 
 /** The grammars docwalk loads, by Shiki's name for them. */
@@ -199,6 +200,8 @@ interface HighlightOptions {
   /** Checked once the grammars are in: a stale build leaves its blocks alone. */
   stop?: () => boolean;
   timeoutMs?: number;
+  /** Where the late pass looks for blocks, when `root` no longer holds them all. */
+  lateRoots?: () => Iterable<ParentNode>;
 }
 
 /**
@@ -211,7 +214,7 @@ interface HighlightOptions {
  */
 export async function highlightCode(
   root: ParentNode,
-  { stop = () => false, timeoutMs = HIGHLIGHT_TIMEOUT_MS }: HighlightOptions = {},
+  { stop = () => false, timeoutMs = HIGHLIGHT_TIMEOUT_MS, lateRoots }: HighlightOptions = {},
 ): Promise<void> {
   const blocks = plainBlocks(root);
   if (blocks.length === 0) return;
@@ -220,7 +223,7 @@ export async function highlightCode(
     if (!stop()) await colourAll(blocks, tokenize, stop);
     return;
   }
-  if (late) void colourLate(root, late, stop);
+  if (late) void colourLate(lateRoots ?? (() => [root]), late, stop);
 }
 
 /** The blocks under `root` that a known grammar could colour and nothing has yet. */
@@ -235,12 +238,12 @@ function plainBlocks(root: ParentNode): { code: HTMLElement; language: CodeLangu
 }
 
 /**
- * The late pass (decision 115). It asks `root` for its blocks again, because
+ * The late pass (decision 115). It asks `roots` for their blocks again, because
  * pagination replaces a split section's elements with copies after the
  * timeout.
  */
 async function colourLate(
-  root: ParentNode,
+  roots: () => Iterable<ParentNode>,
   late: Promise<Tokenize | null>,
   stop: () => boolean,
 ): Promise<void> {
@@ -251,7 +254,7 @@ async function colourLate(
   try {
     const tokenize = await Promise.race([late, cutoff]);
     if (!tokenize || stop()) return;
-    await colourAll(plainBlocks(root), tokenize, stop);
+    await colourAll([...roots()].flatMap(plainBlocks), tokenize, stop);
   } finally {
     clearTimeout(timer);
   }
@@ -264,6 +267,116 @@ async function colourAll(
   stop: () => boolean,
 ): Promise<void> {
   await Promise.all(blocks.map(({ code, language }) => colour(code, language, tokenize, stop)));
+  // Also after a pass that was on time: a view opened while it ran copied plain blocks.
+  for (const listener of listeners) listener();
+}
+
+const listeners = new Set<() => void>();
+
+/**
+ * Calls `listener` each time a pass has coloured blocks, so a view that shows
+ * copies of them can catch up with `copyColours` (decision 278). The listener
+ * runs inside the pass and must not throw.
+ */
+export function onCodeColoured(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+/**
+ * Colours the plain blocks under `to` as their originals under `from` are by
+ * now. `to` is a copy of `from`: the same blocks in the same order, with the
+ * same text, though a block may be cut into lines. Only text nodes are
+ * replaced, so lines, their marks and the focus stay, and a selection is put
+ * back over the same characters. Colour changes no metric (decision 76), so
+ * nothing moves or is measured again.
+ */
+export function copyColours(from: ParentNode, to: ParentNode): void {
+  const originals = from.querySelectorAll("pre > code");
+  to.querySelectorAll("pre > code").forEach((code, i) => {
+    const original = originals[i];
+    if (original) paint(original, code);
+  });
+}
+
+const COLOURED = "[class^='dw-code-']";
+
+function paint(from: Element, to: Element): void {
+  // A coloured block is text and spans (`colour`); each node is one run of one colour.
+  if (!from.querySelector(COLOURED) || to.querySelector(COLOURED)) return;
+  if (from.textContent !== to.textContent) return;
+  const runs = [...from.childNodes].map((node) => ({
+    length: node.textContent?.length ?? 0,
+    className: node instanceof Element ? node.className : "",
+  }));
+  const doc = to.ownerDocument;
+  const restore = keepSelection(to);
+  let run = 0;
+  let used = 0;
+  for (const node of textNodes(to)) {
+    const text = node.data;
+    const out = doc.createDocumentFragment();
+    for (let at = 0; at < text.length && run < runs.length;) {
+      const { length, className } = runs[run]!;
+      const part = text.slice(at, at + length - used);
+      at += part.length;
+      used += part.length;
+      if (used === length) {
+        run++;
+        used = 0;
+      }
+      if (!className) out.append(part);
+      else {
+        const span = doc.createElement("span");
+        span.className = className;
+        span.textContent = part;
+        out.append(span);
+      }
+    }
+    node.replaceWith(out);
+  }
+  restore();
+}
+
+/** The text nodes under `root`, in order, read before any of them is replaced. */
+function textNodes(root: Node): Text[] {
+  const walker = root.ownerDocument!.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  return nodes;
+}
+
+/**
+ * Remembers the ends of a selection that are inside `root` as counts of
+ * characters, and gives a function that sets them again.
+ */
+function keepSelection(root: Element): () => void {
+  const doc = root.ownerDocument;
+  const selection = doc.getSelection();
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection ?? {};
+  const offset = (node: Node | null | undefined, at: number | undefined) => {
+    if (!node || !root.contains(node)) return null;
+    const range = doc.createRange();
+    range.setStart(root, 0);
+    range.setEnd(node, at ?? 0);
+    return range.toString().length;
+  };
+  const anchor = offset(anchorNode, anchorOffset);
+  const focus = offset(focusNode, focusOffset);
+  if (!selection || (anchor === null && focus === null)) return () => {};
+  const point = (count: number): [Node, number] => {
+    let left = count;
+    for (const node of textNodes(root)) {
+      if (left <= node.length) return [node, left];
+      left -= node.length;
+    }
+    return [root, root.childNodes.length];
+  };
+  return () => {
+    const [a, i] = anchor === null ? [anchorNode!, anchorOffset!] : point(anchor);
+    const [f, j] = focus === null ? [focusNode!, focusOffset!] : point(focus);
+    selection.setBaseAndExtent(a, i, f, j);
+  };
 }
 
 async function colour(

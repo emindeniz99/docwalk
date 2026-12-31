@@ -40,6 +40,13 @@ const BLOCKED_IMAGE_FRAME_CLASS = "docwalk-blocked-frame";
  */
 export const BLOCKED_IMAGE_SRC = "data-docwalk-src";
 
+/**
+ * The exact https addresses the reader loaded with a click, Enter or Space (decision 268): the
+ * gate lets these through in every later build of this page. In memory only. Never stored, never
+ * in a link, the room or a message, so a follower and the presenter window ask for themselves.
+ */
+export const loadedPictures = new Set<string>();
+
 export interface HtmlOptions {
   /** Load remote images directly (the "always load images" setting). Default: blocked. */
   loadRemoteImages?: boolean;
@@ -67,6 +74,8 @@ const SANITIZE_SCHEMA = {
   attributes: {
     ...defaultSchema.attributes,
     span: [...(defaultSchema.attributes?.["span"] ?? []), "dataDocwalkTask"],
+    // The placeholder `rehypeMarkLines` leaves on a block; `rehypeDrawLines` checks it.
+    "*": [...(defaultSchema.attributes?.["*"] ?? []), "dataDocwalkLine"],
   },
 };
 
@@ -135,12 +144,13 @@ export function remoteImageUrl(src: string): string | null {
   return null;
 }
 
-const DIRECTED = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol"]);
+const DIRECTED = new Set(["p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "th", "td"]);
 
 /**
  * Each block of text takes its direction from its own first letter, as GitHub sets it (decision
  * 234): left to right, an Arabic sentence with an English word in it showed its parts in the wrong
- * order. A direction the author set holds for everything inside it.
+ * order. So does each table cell (decision 266); the order of the columns stays. A direction the
+ * author set holds for everything inside it.
  */
 function rehypeTextDirection() {
   return (tree: HastRoot) => {
@@ -203,6 +213,10 @@ function rehypeBlockRemoteImages(options: HtmlOptions = {}) {
       if (typeof src !== "string") return;
       const remote = remoteImageUrl(src);
       if (remote === null) return;
+      if (loadedPictures.has(remote)) {
+        node.properties["src"] = remote;
+        return;
+      }
       node.properties[BLOCKED_IMAGE_SRC] = remote;
       delete node.properties["src"];
       const classes = Array.isArray(node.properties["className"])
@@ -293,7 +307,64 @@ function rehypeDrawTasks(nonce: string) {
   };
 }
 
+/** The elements a slide is made of: a finding names the one that causes it. */
+const BLOCK_TAGS = new Set([
+  "blockquote",
+  "dd",
+  "details",
+  "div",
+  "dl",
+  "dt",
+  "figure",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "hr",
+  "li",
+  "ol",
+  "p",
+  "pre",
+  "summary",
+  "table",
+  "tr",
+  "ul",
+]);
+
+/**
+ * Before the sanitizers, as for task marks, and after the raw HTML is parsed, so its elements have
+ * their places too: each block that the parser placed takes the line it starts on, with this
+ * render's nonce. The sanitized tree is parsed again when the document has raw HTML, and positions
+ * do not survive that; an attribute does.
+ */
+function rehypeMarkLines(nonce: string) {
+  return (tree: HastRoot) => {
+    visit(tree, "element", (node: Element) => {
+      const line = node.position?.start.line;
+      if (line !== undefined && BLOCK_TAGS.has(node.tagName))
+        node.properties["dataDocwalkLine"] = `${nonce}:${line}`;
+    });
+  };
+}
+
+/** After the sanitizers: a line with this render's nonce stays, as a number; any other the document wrote. */
+function rehypeDrawLines(nonce: string) {
+  return () => (tree: HastRoot) => {
+    visit(tree, "element", (node: Element) => {
+      const value = node.properties["dataDocwalkLine"];
+      if (value === undefined) return;
+      const [mark, line] = String(value).split(":");
+      if (mark === nonce && line) node.properties["dataDocwalkLine"] = line;
+      else delete node.properties["dataDocwalkLine"];
+    });
+  };
+}
+
 export interface RenderContext extends HtmlOptions {
+  /** Write each block's source line on it (`SOURCE_LINE_ATTR`), as the slides do. */
+  sourceLines?: boolean;
   /** Anchors from `headingIds`, written on each heading as `id="user-content-<anchor>"`, as GitHub does. */
   headingIds?: ReadonlyMap<Heading, string>;
   /**
@@ -368,7 +439,7 @@ function citedDefinitions(
  * DOMPurify runs again in the browser before insertion (`src/deck/purify.ts`).
  */
 export function nodesToHtml(nodes: RootContent[], options: RenderContext = {}): string {
-  const { headingIds, definitions, footnotePrefix = "" } = options;
+  const { headingIds, definitions, footnotePrefix = "", sourceLines = false } = options;
   let children = nodes;
   if (definitions) {
     children = [...nodes.filter((n) => !isDefinition(n)), ...citedDefinitions(nodes, definitions)];
@@ -397,12 +468,15 @@ export function nodesToHtml(nodes: RootContent[], options: RenderContext = {}): 
       })
       .use(rehypeMarkTasks(nonce))
       .use(rawHtml)
+      // unified's on/off switch, as below.
+      .use(() => rehypeMarkLines(nonce), sourceLines)
       .use(rehypePrefixFootnoteLabel, footnotePrefix)
       .use(rehypeSanitize, SANITIZE_SCHEMA)
       // Markdown alone builds a tree the parser would build too; raw HTML may not.
       // unified's on/off switch: `false` leaves the plugin out.
       .use(rehypeSettle, rawHtml === rehypeRaw && hasRawHtml)
       .use(rehypeDrawTasks(nonce))
+      .use(rehypeDrawLines(nonce))
       .use(rehypeGithubAlert)
       .use(rehypeLocalizeAlertTitles)
       .use(rehypeTextDirection)

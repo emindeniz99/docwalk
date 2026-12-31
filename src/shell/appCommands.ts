@@ -16,13 +16,17 @@ import { workspaceCommands } from "../workspace/commands";
 import type { Workspace } from "../workspace/useWorkspace";
 import type { Command } from "./CommandPalette";
 import type { MoreAction } from "./MoreMenu";
+import { isApplePlatform } from "./platform";
 import {
   setAgendaSlide,
+  setDarkSlides,
   setPresentFrame,
   setSectionProgress,
+  setSlideFade,
   setSlideTone,
   type PresentFrame,
 } from "./presentChrome";
+import { ADVANCE_CHOICES } from "./useAutoAdvance";
 import type { ThemeChoice } from "./theme";
 import type { View } from "./view";
 
@@ -80,8 +84,12 @@ export function appCommands({
   agenda,
   sectionProgress,
   slideTone,
+  darkSlides,
+  slideFade,
   loop,
   setLoop,
+  advance,
+  setAdvance,
   resolved,
   setLevel,
   locale,
@@ -108,7 +116,7 @@ export function appCommands({
   coarse: boolean;
   storedEditor: EditorKind;
   share: Opener;
-  exportDeck: ((job: "pptx" | "pptx-notes") => void) | null;
+  exportDeck: ((job: "pdf" | "pptx" | "pptx-notes") => void) | null;
   hasNotes: boolean;
   comments: { command: Command | null; selectionCommand: Command | null };
   saved: { count: number };
@@ -124,8 +132,12 @@ export function appCommands({
   agenda: boolean;
   sectionProgress: boolean;
   slideTone: boolean;
+  darkSlides: boolean;
+  slideFade: boolean;
   loop: boolean;
   setLoop: (on: boolean) => void;
+  advance: number | null;
+  setAdvance: (seconds: number | null) => void;
   resolved: string;
   setLevel: (level: LevelOption) => void;
   locale: Locale;
@@ -191,9 +203,18 @@ export function appCommands({
               },
         ]),
     { id: "share", label: m.cmd_share(), run: share.open },
-    // The Export menu's two PowerPoint jobs (decision 207), with the menu's settings.
+    // The Export menu's print (decision 270) and two PowerPoint jobs (207), with its settings.
+    // In the document view the key prints the document, so the command shows no key there.
     ...(exportDeck
-      ? [{ id: "export-pptx", label: m.export_pptx(), run: () => exportDeck("pptx") }]
+      ? [
+          {
+            id: "export-pdf",
+            label: m.export_pdf(),
+            ...(view === "document" ? {} : { hint: isApplePlatform() ? "⌘P" : "Ctrl+P" }),
+            run: () => exportDeck("pdf"),
+          },
+          { id: "export-pptx", label: m.export_pptx(), run: () => exportDeck("pptx") },
+        ]
       : []),
     ...(exportDeck && hasNotes
       ? [
@@ -231,9 +252,25 @@ export function appCommands({
     slideTone
       ? { id: "tone-off", label: m.cmd_tone_off(), run: () => setSlideTone(false) }
       : { id: "tone-on", label: m.cmd_tone_on(), run: () => setSlideTone(true) },
+    // For a room whose lights go down during the talk (decision 273).
+    darkSlides
+      ? { id: "dark-off", label: m.cmd_dark_off(), run: () => setDarkSlides(false) }
+      : { id: "dark-on", label: m.cmd_dark_on(), run: () => setDarkSlides(true) },
+    slideFade
+      ? { id: "fade-off", label: m.cmd_fade_off(), run: () => setSlideFade(false) }
+      : { id: "fade-on", label: m.cmd_fade_on(), run: () => setSlideFade(true) },
     loop
       ? { id: "loop-off", label: m.cmd_loop_off(), run: () => setLoop(false) }
       : { id: "loop-on", label: m.cmd_loop_on(), run: () => setLoop(true) },
+    // The times not in use (decision 251), so one can be set or dropped during the talk.
+    ...(advance === null
+      ? []
+      : [{ id: "advance-off", label: m.cmd_advance_off(), run: () => setAdvance(null) }]),
+    ...ADVANCE_CHOICES.filter((seconds) => seconds !== advance).map((seconds) => ({
+      id: `advance-${seconds}`,
+      label: m.cmd_advance_every({ seconds }),
+      run: () => setAdvance(seconds),
+    })),
     {
       id: "level-auto",
       label: m.level_command({ level: m.level_auto_resolved({ resolved }) }),

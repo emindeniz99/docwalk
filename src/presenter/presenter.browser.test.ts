@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import "virtual:docwalk-tokens.css";
 import "../styles.css";
 import { MirrorFeed } from "../annotate/mirrorFeed";
+import { drawn, fromRight } from "../deck/testDrawn";
 import { parseMarkdown, sectionize } from "../sectioning/sectionize";
 import {
   DISCONNECT_AFTER_MS,
@@ -234,6 +235,77 @@ describe("presenter view", () => {
     await expect.poll(() => status(el)).not.toMatch(/disconnected/i);
   });
 
+  test("reads a right-to-left section name from the right, with its page after it (decision 266)", async () => {
+    const name = "الدفع عبر API الجديد";
+    const list = Array.from({ length: 60 }, (_, i) => `- ${i}`).join("\n");
+    const markdown = `# Notes\n\nIntro.\n\n## ${name}\n\n${list}\n`;
+    const id = sectionize(parseMarkdown(markdown), "auto").sections[1]!.id;
+    const channel = fakeChannel();
+    const el = renderView(channel.factory);
+    await channel.deliver({
+      type: "state",
+      markdown,
+      level: "auto",
+      current: `${id}/2`,
+      addresses: [`${id}/1`, `${id}/2`],
+      startedAt: Date.now(),
+    });
+    await expect.poll(() => caption(el, "docwalk-presenter-current")).toBe(`${name} (2)`);
+    const title = el.querySelector(".docwalk-presenter-current .docwalk-presenter-title")!;
+    expect(fromRight(title, ["الدفع", "API", "الجديد"])).toEqual(["الدفع", "API", "الجديد"]);
+    const option = el.querySelectorAll('[role="option"]')[1]!;
+    expect(fromRight(option, ["الدفع", "API", "الجديد"])).toEqual(["الدفع", "API", "الجديد"]);
+    for (const shown of [title, option]) {
+      expect(drawn(shown, "(2)").left).toBeGreaterThan(drawn(shown, "الدفع").right - 1);
+    }
+  });
+
+  // The window cuts its own pages, and can cut them otherwise than the audience: a picture the
+  // reader loaded there (decision 268), or "always load". The audience then names a page that
+  // this window does not have, and "No preview" would leave the presenter blind mid-talk.
+  test("shows the section's nearest page for a page its own cuts lack, and none for an unknown section", async () => {
+    const list = Array.from({ length: 30 }, (_, i) => `- ${i}`).join("\n");
+    const markdown = `# Notes\n\nIntro.\n\n## Alpha\n\n${list}\n\n## Beta\n\nText B.\n`;
+    const [cover, alpha, beta] = sectionize(parseMarkdown(markdown), "auto").sections.map(
+      (s) => s.id,
+    );
+    const channel = fakeChannel({ answersHellos: true });
+    const el = renderView(channel.factory);
+    const state = (current: string, addresses: string[]) => ({
+      type: "state",
+      markdown,
+      level: "auto",
+      current,
+      addresses,
+      startedAt: Date.now(),
+    });
+    // The window builds two pages of Alpha; the audience's build has four.
+    const addresses = [`${cover}/1`, ...[1, 2, 3, 4].map((n) => `${alpha}/${n}`), `${beta}/1`];
+    const lastItem = (cls: string) =>
+      el.querySelector(`.${cls} .docwalk-presenter-canvas li:last-child`)?.textContent;
+    const none = (cls: string) =>
+      el.querySelector(`.${cls} .docwalk-presenter-empty`)?.textContent ?? "";
+    await channel.deliver(state(`${alpha}/3`, addresses));
+    await expect.poll(() => lastItem("docwalk-presenter-current")).toBe("29");
+    expect(lastItem("docwalk-presenter-next")).toBe("29");
+    // The page the room is on keeps its own number.
+    expect(caption(el, "docwalk-presenter-current")).toBe("Alpha (3)");
+    expect(caption(el, "docwalk-presenter-next")).toBe("Alpha (4)");
+    expect(none("docwalk-presenter-current")).toBe("");
+    const names = () => [...el.querySelectorAll('[role="option"] bdi')].map((o) => o.textContent);
+    // The list has its last names once the whole document is built.
+    await expect.poll(names).toEqual(["Notes", "Alpha", "Alpha", "Alpha", "Alpha", "Beta"]);
+
+    // A page it has is that page, not a later or an earlier one.
+    await channel.deliver(state(`${alpha}/1`, addresses));
+    await expect.poll(() => caption(el, "docwalk-presenter-current")).toBe("Alpha");
+    expect(lastItem("docwalk-presenter-current")).not.toBe("29");
+
+    await channel.deliver(state("nowhere/2", ["nowhere/2", "nowhere/3"]));
+    await expect.poll(() => none("docwalk-presenter-current")).toBe("No preview for this slide.");
+    expect(none("docwalk-presenter-next")).toBe("No preview for this slide.");
+  });
+
   test("renders Mermaid diagrams in the previews, as the audience sees them", async () => {
     const markdown =
       "# Flows\n\nIntro.\n\n## Pipeline\n\n```mermaid\nflowchart LR\n  A --> B\n```\n";
@@ -377,8 +449,10 @@ describe("presenter view", () => {
     test("brings forward the slide the presenter moves to while the rest are still building", async () => {
       const channel = fakeChannel({ answersHellos: true });
       const el = renderView(channel.factory);
+      // Watched, not polled for a second: on a busy machine the first two previews take longer.
+      const started = whenPreviewShows(el, "docwalk-presenter-current", "Part 1", () => {});
       await channel.deliver(stateAt(addresses[1] as string));
-      await expect.poll(() => previewHeading(el, "docwalk-presenter-current")).toBe("Part 1");
+      await started;
       const shown = whenPreviewShows(el, "docwalk-presenter-current", "Part 40", () => status(el));
       await channel.deliver(stateAt(addresses[40] as string));
       // Built in document order, the last slide would come last, with the status already clear.
@@ -392,9 +466,9 @@ describe("presenter view", () => {
     test("stops building as soon as the previews are no longer wanted", async () => {
       const channel = fakeChannel({ answersHellos: true });
       const el = renderView(channel.factory);
+      const started = whenPreviewShows(el, "docwalk-presenter-current", "Part 1", () => status(el));
       await channel.deliver(stateAt(addresses[1] as string));
-      await expect.poll(() => previewHeading(el, "docwalk-presenter-current")).toBe("Part 1");
-      expect(status(el)).toMatch(/rendering/i);
+      expect(await started).toMatch(/rendering/i);
       // Every slide the build paginates is measured in a box of its own on <body>.
       let measured = 0;
       const observer = new MutationObserver((records) => {

@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DocumentSource } from "../inputs/types";
 import {
+  agentWrites,
   deleteDraft,
   DRAFT_DEBOUNCE_MS,
   draftSaveState,
@@ -310,6 +311,80 @@ describe("text put in place of all of a draft (decision 239)", () => {
       expect(heldDraft()).toBe(id);
       expect(texts()).toEqual([text]);
     }
+  });
+});
+
+describe("an agent that rewrites the document (decision 276)", () => {
+  const MINE = "# My plan\n\n## Context\n\nTyped by a person, over a long afternoon.\n";
+  const version = (n: number) =>
+    `# Draft ${n}\n\n## Scope ${n}\n\nWholly new words of round ${n}, nothing kept.\n`;
+  /** A write as the presenter applies it: noted, then saved by the autosave. */
+  const agent = (markdown: string, source: DocumentSource = PASTE) => {
+    agentWrites(markdown);
+    render(markdown, source);
+    act(() => vi.advanceTimersByTime(DRAFT_DEBOUNCE_MS));
+  };
+  const person = (markdown: string) => {
+    render(markdown, PASTE);
+    act(() => vi.advanceTimersByTime(DRAFT_DEBOUNCE_MS));
+  };
+
+  test("rewrite after rewrite keeps one draft, and the person's text keeps its own", () => {
+    person(MINE);
+    for (let n = 1; n <= 5; n++) agent(version(n));
+    expect(texts()).toEqual([version(5), MINE]);
+  });
+
+  test("writes faster than the autosave keep one draft too", () => {
+    person(MINE);
+    for (let n = 1; n <= 3; n++) {
+      agentWrites(version(n));
+      render(version(n), PASTE);
+    }
+    act(() => vi.advanceTimersByTime(DRAFT_DEBOUNCE_MS));
+    expect(texts()).toEqual([version(3), MINE]);
+  });
+
+  test("an agent's small edit leaves the draft a person's: the rewrite after it takes another", () => {
+    person(MINE);
+    const touched = MINE.replace("long afternoon", "long evening");
+    agent(touched);
+    agent(version(1));
+    agent(version(2));
+    expect(texts()).toEqual([version(2), touched]);
+  });
+
+  test("what a person types on an agent's text is theirs, saved or still waiting", () => {
+    agent(version(1));
+    person(version(1) + "My note.\n");
+    agent(version(2));
+    expect(texts()).toEqual([version(2), version(1) + "My note.\n"]);
+
+    // Not yet saved when the next write arrives: it is saved before it goes.
+    render(version(2) + "Another note.\n", PASTE);
+    agent(version(3));
+    expect(texts()).toEqual([
+      version(3),
+      version(2) + "Another note.\n",
+      version(1) + "My note.\n",
+    ]);
+  });
+
+  test("a paste over an agent's text still starts a draft of its own (decision 239)", () => {
+    agent(version(1));
+    person(MINE);
+    expect(texts()).toEqual([MINE, version(1)]);
+  });
+
+  test("an opened file nobody edited is on the disk, so the agent's rewrites stay in its draft", () => {
+    person(MINE);
+    const file = { kind: "file", name: "plan.md" } as const;
+    releaseDraft();
+    render(MINE + "From disk.\n", file);
+    act(() => vi.advanceTimersByTime(DRAFT_DEBOUNCE_MS));
+    agent(version(1), { ...file, edited: true });
+    agent(version(2), { ...file, edited: true });
+    expect(texts()).toEqual([version(2), MINE]);
   });
 });
 

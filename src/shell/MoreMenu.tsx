@@ -1,8 +1,10 @@
 import {
+  Blend,
   Ellipsis,
   ImageOff,
   ListOrdered,
   Maximize,
+  MoonStar,
   Music,
   PanelTopDashed,
   PenLine,
@@ -27,16 +29,21 @@ import { setLoadRemoteImages, useLoadRemoteImages } from "../render/remoteImages
 import { IconButton } from "./IconButton";
 import {
   setAgendaSlide,
+  setDarkSlides,
   setKeepChromeVisible,
   setPresentFrame,
   setSectionProgress,
+  setSlideFade,
   setSlideTone,
   useAgendaSlide,
+  useDarkSlides,
   useKeepChromeVisible,
   usePresentFrame,
   useSectionProgress,
+  useSlideFadeOn,
   useSlideToneOn,
 } from "./presentChrome";
+import { ADVANCE_CHOICES } from "./useAutoAdvance";
 import { useMediaQuery } from "./useMediaQuery";
 
 export interface MoreAction {
@@ -53,18 +60,26 @@ const STYLUS_DRAWS = "stylus-draws";
 const AGENDA_SLIDE = "agenda-slide";
 const SECTION_PROGRESS = "section-progress";
 const SLIDE_TONE = "slide-tone";
+const DARK_SLIDES = "dark-slides";
+const SLIDE_FADE = "slide-fade";
 const LOOP = "loop";
+const ADVANCE_OFF = "advance-off";
 
 /** Secondary header actions in one React Aria menu, so the header fits a phone. */
 export function MoreMenu({
   actions,
   loop,
   onLoopChange,
+  advance,
+  onAdvanceChange,
 }: {
   actions: MoreAction[];
   /** Loop the deck (decision 241): the link's state, so the app holds it. */
   loop: boolean;
   onLoopChange: (on: boolean) => void;
+  /** Seconds per slide (decision 251), or null; the link's state too. */
+  advance: number | null;
+  onAdvanceChange: (seconds: number | null) => void;
 }) {
   const loadRemoteImages = useLoadRemoteImages();
   const keepControls = useKeepChromeVisible();
@@ -73,9 +88,15 @@ export function MoreMenu({
   const agendaSlide = useAgendaSlide();
   const sectionProgress = useSectionProgress();
   const slideTone = useSlideToneOn();
+  const darkSlides = useDarkSlides();
+  const slideFade = useSlideFadeOn();
   const editor = useStoredEditorChoice();
   const coarse = useMediaQuery(COARSE_POINTER);
   const locale = useLocale();
+  // A link may carry a time of its own, shown with the rest so that one is always checked.
+  const times = [...new Set([...ADVANCE_CHOICES, ...(advance === null ? [] : [advance])])].toSorted(
+    (a, b) => a - b,
+  );
   return (
     <MenuTrigger>
       <IconButton label={m.more_actions()}>
@@ -97,7 +118,8 @@ export function MoreMenu({
           </MenuSection>
           {/* Checkbox items (decision 33's "always load" setting, decision 75's
               presenting controls, decision 77's frame, decision 183's agenda and
-              progress mark, decision 209's tone, decision 241's loop), so their state is announced. */}
+              progress mark, decision 209's tone, decision 241's loop, decision 273's dark
+              slides, decision 274's fade), so their state is announced. */}
           <MenuSection
             selectionMode="multiple"
             selectedKeys={[
@@ -108,6 +130,8 @@ export function MoreMenu({
               ...(agendaSlide ? [AGENDA_SLIDE] : []),
               ...(sectionProgress ? [SECTION_PROGRESS] : []),
               ...(slideTone ? [SLIDE_TONE] : []),
+              ...(darkSlides ? [DARK_SLIDES] : []),
+              ...(slideFade ? [SLIDE_FADE] : []),
               ...(loop ? [LOOP] : []),
             ]}
             onSelectionChange={(keys) => {
@@ -122,6 +146,8 @@ export function MoreMenu({
               if (on(SECTION_PROGRESS) !== sectionProgress)
                 setSectionProgress(on(SECTION_PROGRESS));
               if (on(SLIDE_TONE) !== slideTone) setSlideTone(on(SLIDE_TONE));
+              if (on(DARK_SLIDES) !== darkSlides) setDarkSlides(on(DARK_SLIDES));
+              if (on(SLIDE_FADE) !== slideFade) setSlideFade(on(SLIDE_FADE));
               if (on(LOOP) !== loop) onLoopChange(on(LOOP));
             }}
           >
@@ -170,10 +196,49 @@ export function MoreMenu({
               <Music size={16} aria-hidden="true" />
               {m.more_tone()}
             </MenuItem>
+            <MenuItem id={DARK_SLIDES} textValue={m.more_dark()} className="docwalk-menu-item">
+              <MoonStar size={16} aria-hidden="true" />
+              {m.more_dark()}
+            </MenuItem>
+            <MenuItem id={SLIDE_FADE} textValue={m.more_fade()} className="docwalk-menu-item">
+              <Blend size={16} aria-hidden="true" />
+              {m.more_fade()}
+            </MenuItem>
             <MenuItem id={LOOP} textValue={m.more_loop()} className="docwalk-menu-item">
               <Repeat size={16} aria-hidden="true" />
               {m.more_loop()}
             </MenuItem>
+          </MenuSection>
+          {/* Radio items (decision 251), so the time in use is announced. */}
+          <Separator className="docwalk-menu-separator" />
+          <MenuSection
+            aria-label={m.more_advance()}
+            selectionMode="single"
+            disallowEmptySelection
+            selectedKeys={[advance ?? ADVANCE_OFF]}
+            onSelectionChange={(keys) => {
+              const [key] = keys === "all" ? [] : [...keys];
+              if (key !== undefined) onAdvanceChange(typeof key === "number" ? key : null);
+            }}
+          >
+            <Header className="docwalk-menu-header">{m.more_advance()}</Header>
+            <MenuItem
+              id={ADVANCE_OFF}
+              textValue={m.more_advance_off()}
+              className="docwalk-menu-item docwalk-menu-item-inset"
+            >
+              {m.more_advance_off()}
+            </MenuItem>
+            {times.map((seconds) => (
+              <MenuItem
+                key={seconds}
+                id={seconds}
+                textValue={m.more_advance_every({ seconds })}
+                className="docwalk-menu-item docwalk-menu-item-inset"
+              >
+                {m.more_advance_every({ seconds })}
+              </MenuItem>
+            ))}
           </MenuSection>
           {/* Radio items (decision 53), so the current editor is announced; touch
               screens keep CodeMirror and never see the choice. */}

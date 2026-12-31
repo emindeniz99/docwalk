@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { m } from "../paraglide/messages.js";
 import type { Notice } from "../shell/useDocument";
-import { openMarksStore } from "./marksStore";
+import { pageMarksStore } from "./marksStore";
 import { DocumentMarks, loadMarks, type MarksProblem } from "./savedMarks";
 
 const PROBLEM: Record<MarksProblem, () => string> = {
@@ -48,11 +48,14 @@ export function useSavedMarks({
   enabled: boolean;
   setNotice: (notice: Notice | null) => void;
 }): SavedMarksApi {
-  const [store] = useState(() => (enabled ? openMarksStore() : null));
+  const [store] = useState(() => (enabled ? pageMarksStore() : null));
   const unsavedFor = unidentified ? documentId : null;
   const [unsaved, setUnsaved] = useState(() => ({ id: unsavedFor, marks: unsavedMarks() }));
   if (unsaved.id !== unsavedFor) setUnsaved({ id: unsavedFor, marks: unsavedMarks() });
-  const [loaded, setLoaded] = useState<DocumentMarks | null>(null);
+  const [loaded, setLoaded] = useState<{ id: number; marks: DocumentMarks } | null>(null);
+  // Marks loaded for a document that was open before are read again: its file may be gone by
+  // now, and its records with it (decision 277).
+  const held = loaded?.id === documentId ? loaded.marks : null;
   const notify = useRef(setNotice);
   // Read when a document's marks load, not a reason to load them again.
   const legacy = useRef(legacyKey);
@@ -67,20 +70,20 @@ export function useSavedMarks({
 
   useEffect(() => {
     // A key that goes away and comes back the same (a file reloaded from disk) keeps its marks.
-    if (!store || documentKey === null || loaded?.doc === documentKey) return;
+    // A rename changes the key of the open document, and its marks are read from the new one.
+    if (!store || documentKey === null || held?.doc === documentKey) return;
     let live = true;
     void store
       .then((s) => loadMarks(s, documentKey, onProblem, legacy.current))
       .then((next) => {
-        if (live) setLoaded(next);
+        if (live) setLoaded({ id: documentId, marks: next });
       });
     return () => {
       live = false;
     };
-  }, [store, documentKey, loaded, onProblem]);
+  }, [store, documentKey, documentId, held, onProblem]);
 
-  const marks =
-    !enabled || unidentified ? unsaved.marks : loaded?.doc === documentKey ? loaded : null;
+  const marks = !enabled || unidentified ? unsaved.marks : held?.doc === documentKey ? held : null;
   const subscribe = useCallback(
     (onChange: () => void) => (marks ? marks.subscribe(onChange) : noSubscription()),
     [marks],
