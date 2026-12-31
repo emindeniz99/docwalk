@@ -499,9 +499,10 @@ Later rounds:
   fast-check 5 are majors inside their 30 days, and `@types/node` 26 and
   Node 26 stay out while the project runs Node 24. Playwright 1.66.1 is old
   enough, but its browser builds could not be installed where the update ran.
-  `@lhci/cli` belongs to `deps/lhci-latest`. Not verified: Firefox and WebKit
-  with Shiki 4.8.2's new grammars, DOMPurify 3.5.2 and the export's
-  `@font-face` loop.
+  `@lhci/cli` belongs to `deps/lhci-latest`. The sanitizer
+  corpus and the end-to-end suite passed on Firefox and WebKit with the new
+  versions on 2026-12-31. Not verified there: Shiki 4.8.2's new grammars and
+  the export's `@font-face` loop.
 - The second half of the 2026-12-24 bug hunt (decisions 227 to 231,
   `fix/bug-hunt-2`) leaves these open:
   - Report reveal.js's uncleared interval upstream with the patch in
@@ -560,10 +561,12 @@ Later rounds:
 
 - Left open by the third round of 2026-12-30 (rows 253 to 278, on
   `feat/roadmap-round-3`; they wait for the owner):
-  - The full end-to-end run on three engines has not happened on this branch.
-    The tests ran on Chromium alone, so Firefox and WebKit are unverified for
-    every row. Text widths differ between engines, so the label size at which
-    the too-small note starts (255) may differ there too.
+  - CI passed on Chromium, Firefox and WebKit on 2026-12-31 (run 52887842486 in
+    the fork, commit 79fc013). The 43 end-to-end tests that Firefox and WebKit
+    skip ran on Chromium alone. Text widths differ between engines, so the label
+    size at which the too-small note starts (255) may differ there too.
+  - The WebKit end-to-end job took up to 44.5 minutes over the last runs, and it
+    is stopped at 45. Split it in two before more tests are added.
   - Diagram links (253): a phone, a screen reader and a mail client on a
     `mailto:` link are not verified.
   - Printing with Ctrl+P (270): nobody has seen a real print dialog, or whether a
