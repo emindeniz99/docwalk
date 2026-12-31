@@ -11,8 +11,8 @@ import { docLink, fakeRelay, ready } from "./helpers";
  */
 
 // The colours are read from frames of the screen (`screen` below). A trace shares them and shrinks
-// them to 800 px. A window larger than the screen is cut to it, and a headless Firefox has 768 px of
-// height. Still taller than 16:9, so the fill frame paints ground above and below the slide.
+// them to 800 px. A headless Firefox has a screen of 1366 by 768, so the window is smaller; still
+// taller than 16:9, so the fill frame paints ground above and below the slide.
 test.use({ trace: "off", viewport: { width: 1024, height: 640 } });
 
 const DOC =
@@ -25,7 +25,12 @@ async function prepare(context: BrowserContext) {
   await context.route("**/stage-e2e.svg", (route) =>
     route.fulfill({ contentType: "image/svg+xml", body: PICTURE }),
   );
-  await context.addInitScript(() => localStorage.setItem("docwalk.darkSlides", "true"));
+  await context.addInitScript(() => {
+    localStorage.setItem("docwalk.darkSlides", "true");
+    // Firefox really goes full screen: the page grows to the screen, and its frames stay the
+    // window's size and show a part of it. Refused, docwalk presents in the window.
+    Element.prototype.requestFullscreen = () => Promise.reject(new Error("refused"));
+  });
 }
 
 /**
@@ -61,7 +66,7 @@ async function look(page: Page, x: number, y: number) {
       canvas.drawImage(image, -Math.round(left * across), -Math.round(top * down));
       return {
         colour: [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3),
-        frame: `${image.width} by ${image.height}`,
+        frame: `${image.width} by ${image.height}, page ${window.innerWidth} by ${window.innerHeight}`,
       };
     },
     [frame.toString("base64"), x, y] as const,
