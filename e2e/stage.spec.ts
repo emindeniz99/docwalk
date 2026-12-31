@@ -10,6 +10,10 @@ import { docLink, fakeRelay, ready } from "./helpers";
  * src/shell/slideFade.browser.test.ts.
  */
 
+// A trace takes its pictures from the same screencast: `screen` then got frames of 800 px, and
+// old ones, and a point on them was not the point on the page.
+test.use({ trace: "off" });
+
 const DOC =
   "# Dim room\n\n## Evidence\n\n```js\nconst lights = false;\n```\n\n```mermaid\nflowchart LR\n  A[Dim] --> B[Room]\n```\n\n![Chart](/stage-e2e.svg)\n";
 
@@ -41,28 +45,39 @@ async function screen(page: Page): Promise<Buffer> {
   }
 }
 
-/** The colour of one screen pixel. */
-async function pixel(page: Page, x: number, y: number): Promise<number[]> {
+/** The colour of one screen pixel, and the size of the frame it was read from. */
+async function look(page: Page, x: number, y: number) {
   const frame = await screen(page);
   return page.evaluate(
     async ([base64, left, top]) => {
       const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
       const image = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
       const canvas = new OffscreenCanvas(1, 1).getContext("2d")!;
-      const scale = image.width / window.innerWidth;
-      canvas.drawImage(image, -Math.round(left * scale), -Math.round(top * scale));
-      return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      const [across, down] = [image.width / window.innerWidth, image.height / window.innerHeight];
+      canvas.drawImage(image, -Math.round(left * across), -Math.round(top * down));
+      return {
+        colour: [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3),
+        frame: `${image.width} by ${image.height}`,
+      };
     },
     [frame.toString("base64"), x, y] as const,
   );
 }
 
+type Point = { x: number; y: number };
+
 /** Each channel within 12 of `expected`: a frame is a JPEG, and colour management rounds. */
 async function shows(page: Page, x: number, y: number, expected: number[]) {
+  await showsAt(page, () => Promise.resolve({ x, y }), expected);
+}
+
+/** The same at a point that is found again for each try, since a slide can still move. */
+async function showsAt(page: Page, point: () => Promise<Point>, expected: number[]) {
   await expect(async () => {
-    const seen = await pixel(page, x, y);
-    const near = seen.map((c, i) => (Math.abs(c - expected[i]!) <= 12 ? expected[i] : c));
-    expect(near).toEqual(expected);
+    const { x, y } = await point();
+    const { colour, frame } = await look(page, x, y);
+    const near = colour.map((c, i) => (Math.abs(c - expected[i]!) <= 12 ? expected[i] : c));
+    expect(near, `at ${x}, ${y} in a frame of ${frame}`).toEqual(expected);
   }).toPass({ timeout: 10_000 });
 }
 
@@ -98,8 +113,7 @@ async function pictureShowsItsOwnColours(page: Page, selector: string) {
     [215, 20, WHITE],
     [250, 50, BLACK],
   ] as const) {
-    const point = await at(page, selector, x, y);
-    await shows(page, point.x, point.y, colour);
+    await showsAt(page, () => at(page, selector, x, y), colour);
   }
 }
 
@@ -126,7 +140,7 @@ test("the room sees light on black, and pictures in their own colours", async ({
   await page.mouse.move(box.x + 500, y, { steps: 12 });
   await page.mouse.up();
   await expect
-    .poll(async () => Math.min(...(await pixel(page, box.x + 350, y))))
+    .poll(async () => Math.min(...(await look(page, box.x + 350, y)).colour))
     .toBeGreaterThan(180);
 
   // Forced colours are the viewer's own pair, so the slide is left to them.
