@@ -23,27 +23,47 @@ async function prepare(context: BrowserContext) {
   await context.addInitScript(() => localStorage.setItem("docwalk.darkSlides", "true"));
 }
 
-/** The colour of one screen pixel. */
-async function pixel(page: Page, x: number, y: number): Promise<number[]> {
-  const shot = await page.screenshot({
-    clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 },
+/**
+ * What the page puts on the screen now. Not a screenshot: Firefox paints one apart from the screen
+ * and leaves `backdrop-filter` out (Mozilla bug 2024121), and WebKit's did not show it either.
+ */
+async function screen(page: Page): Promise<Buffer> {
+  const { promise, resolve } = Promise.withResolvers<Buffer>();
+  await page.screencast.start({
+    size: page.viewportSize()!,
+    quality: 100,
+    onFrame: ({ data }) => resolve(data),
   });
-  return page.evaluate(async (base64) => {
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-    const canvas = new OffscreenCanvas(1, 1).getContext("2d")!;
-    canvas.drawImage(image, 0, 0);
-    return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
-  }, shot.toString("base64"));
+  try {
+    return await promise;
+  } finally {
+    await page.screencast.stop();
+  }
 }
 
-/** Each channel within 8 of `expected`: screens and colour management round. */
+/** The colour of one screen pixel. */
+async function pixel(page: Page, x: number, y: number): Promise<number[]> {
+  const frame = await screen(page);
+  return page.evaluate(
+    async ([base64, left, top]) => {
+      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+      const canvas = new OffscreenCanvas(1, 1).getContext("2d")!;
+      const scale = image.width / window.innerWidth;
+      canvas.drawImage(image, -Math.round(left * scale), -Math.round(top * scale));
+      return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    },
+    [frame.toString("base64"), x, y] as const,
+  );
+}
+
+/** Each channel within 12 of `expected`: a frame is a JPEG, and colour management rounds. */
 async function shows(page: Page, x: number, y: number, expected: number[]) {
-  await expect
-    .poll(async () =>
-      (await pixel(page, x, y)).map((channel, i) => Math.abs(channel - expected[i]!) <= 8),
-    )
-    .toEqual([true, true, true]);
+  await expect(async () => {
+    const seen = await pixel(page, x, y);
+    const near = seen.map((c, i) => (Math.abs(c - expected[i]!) <= 12 ? expected[i] : c));
+    expect(near).toEqual(expected);
+  }).toPass({ timeout: 10_000 });
 }
 
 /** A point of the picture, by where it is in the drawing's own 300 by 100. */
